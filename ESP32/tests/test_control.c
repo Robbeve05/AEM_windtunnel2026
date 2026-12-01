@@ -541,6 +541,31 @@ static void test_connection_and_first_fault(void)
     puts("PASS 10min RUN, heartbeat race/deadline/wrap, disconnect/reconnect, first-fault before DO1, no restart");
 }
 
+static void test_bounded_write_verification(void)
+{
+    ControlContext c;
+    healthy_context(&c); c.machine.state=STATE_RUNNING; c.status.mode=MODE_MANUAL;
+    c.motor.operation_enabled=true; c.motor.tick=c.now_tick;
+    c.status.manual_hz=15; c.motor.actual_hz=15;
+    Control_UpdateController(&c); assert(c.frequency_running);
+    c.motor.communication_ok=c.motor.ok=false;
+    c.motor.write_verification_pending=true;
+    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
+    Control_UpdateController(&c);
+    assert(c.machine.state==STATE_RUNNING && c.machine.permissive);
+    c.started_us=fake_us;
+    Control_UpdateDiagnostics(&c);
+    assert(c.machine.state==STATE_RUNNING);
+    c.motor.write_verification_pending=false;
+    Control_UpdateDiagnostics(&c);
+    assert(c.machine.state==STATE_FAULT && c.machine.fault==FAULT_MODBUS);
+    healthy_context(&c); c.machine.state=STATE_RUNNING; c.started_us=fake_us;
+    c.motor.communication_ok=false; c.motor.status_valid=true; c.motor.status=0x023f;
+    Control_UpdateDiagnostics(&c);
+    assert(c.machine.fault==FAULT_VFD);
+    puts("PASS bounded write uncertainty crosses ControlTask without false inhibit; terminal failure faults");
+}
+
 int main(void)
 {
     const unsigned sizes[] = {sizeof(PiCommand),   sizeof(PitotSample),    sizeof(MotorRequest),
@@ -548,6 +573,7 @@ int main(void)
                               sizeof(PiHeartbeat), sizeof(PressureTapSample)};
     for (unsigned i = 0; i < 8; i++)
         q[i].size = sizes[i];
+    test_bounded_write_verification();
     test_start_configuration();
     test_connection_and_first_fault();
     ControlContext c;

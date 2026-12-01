@@ -129,6 +129,26 @@ static void PrintLiveStatus(bool *initialized, SystemState_t *last_state,
     static MotorStatus motor;
     if (xQueuePeek(telemetry, &state, 0) != pdTRUE)
         return;
+    static uint32_t reported_recoveries;
+    if (xQueuePeek(motor_status, &motor, 0) == pdTRUE) {
+        const ModbusRecoveryDiagnostics *r = &motor.recovery;
+        const uint32_t completed = r->write_readback_recovered + r->write_readback_failed;
+        if (completed != reported_recoveries) {
+            reported_recoveries = completed;
+            printf("MODBUS_RECOVERY operation=WRITE_CONTROL reason=TIMEOUT readback=%s"
+                   " failure_reason=%s status_word=0x%04x actual_hz=%.2f elapsed_ms=%lu"
+                   " watchdog_budget_ms=%lu write_ack_timeouts=%lu write_readback_attempts=%lu"
+                   " write_readback_recovered=%lu write_readback_failed=%lu"
+                   " tx_bytes=%u expected_rx=%u\n",
+                   r->failure_reason && strcmp(r->failure_reason, "NONE") == 0 ? "SUCCESS" : "FAILED",
+                   r->failure_reason ? r->failure_reason : "UNKNOWN", (unsigned)r->status_word,
+                   (double)r->actual_hz, (unsigned long)r->elapsed_ms,
+                   (unsigned long)r->watchdog_budget_ms, (unsigned long)r->write_ack_timeouts,
+                   (unsigned long)r->write_readback_attempts, (unsigned long)r->write_readback_recovered,
+                   (unsigned long)r->write_readback_failed, (unsigned)r->original_write.tx_bytes,
+                   (unsigned)r->original_write.expected_rx_bytes);
+        }
+    }
     const TickType_t now = xTaskGetTickCount();
     const bool changed = !*initialized || state.state != *last_state ||
                          state.mode != *last_mode || state.fault != *last_fault;
@@ -148,7 +168,7 @@ static void PrintLiveStatus(bool *initialized, SystemState_t *last_state,
     (void)xQueuePeek(motor_status, &motor, 0);
     printf("LIVE state=%s mode=%s pi=%u sensor=%u safety=%u relay=%u outputs=%u"
            " v20_status=0x%04x v20_comm=%u hz_cmd=%.2f hz_actual=%.2f"
-           " mb_errors=%lu mb_timeouts=%lu mb_retries=%lu mb_final=%lu"
+           " mb_errors=%lu mb_timeouts=%lu mb_retries=%lu mb_final=%lu uart_flags=0x%lx"
            " ctrl_us=%lu jitter_us=%lu missed=%lu\n",
            StateMachine_Name(state.state), state.mode == MODE_MANUAL ? "MANUAL" : "AUTO",
            (unsigned)state.pi_ok, (unsigned)state.sensor_ok,
@@ -157,7 +177,8 @@ static void PrintLiveStatus(bool *initialized, SystemState_t *last_state,
            (unsigned)motor.communication_ok, (double)state.applied_hz,
            (double)motor.actual_hz, (unsigned long)motor.errors,
            (unsigned long)motor.timeouts, (unsigned long)motor.retries,
-           (unsigned long)motor.final_comm_errors, (unsigned long)state.execution_us,
+           (unsigned long)motor.final_comm_errors, (unsigned long)motor.bus.uart_error_flags,
+           (unsigned long)state.execution_us,
            (unsigned long)state.max_jitter_us, (unsigned long)state.missed_deadlines);
 }
 

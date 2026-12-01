@@ -56,7 +56,8 @@ int main(void)
     assert(V20Modbus_Init());
     assert(V20Modbus_Simulate("V20_RELAY_REQUIRED",true));
     pump_machine(&m,100);
-    assert(m.state==STATE_WAIT && !m.permissive && snapshot().off2_active && plant_output==0);
+    assert(m.state==STATE_FAULT && m.fault==FAULT_STARTUP_RESET_REQUIRED &&
+           !m.permissive && snapshot().off2_active && plant_output==0);
     cycle(&m,true,false,false); pump_machine(&m,100);
     assert(m.state==STATE_READY && m.permissive && !snapshot().operation_enabled && plant_output==0);
     pump_machine(&m,20); assert(m.state==STATE_READY); /* RESET/relay restoration never starts. */

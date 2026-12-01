@@ -618,6 +618,7 @@ static void Control_CheckSafety(ControlContext *ctx)
                         .drive_fault_free = ctx->motor.drive_fault_free,
                         .drive_fault = ctx->motor.status_valid && (ctx->motor.status & 0x0008u) != 0,
                         .drive_run_locked = ctx->motor.run_locked,
+                        .drive_write_verification_pending = ctx->motor.write_verification_pending,
                         .drive_operation_enabled = ctx->motor.operation_enabled,
                         .stop_command_acknowledged = ctx->motor.stopped_command_acknowledged,
                         .drive_communication_ok = ctx->motor.communication_ok,
@@ -1209,10 +1210,12 @@ static void Control_UpdateDiagnostics(ControlContext *ctx)
      * loss is acted upon here immediately after service; never relabel a VFD trip. */
     if (!ctx->v20_initialized ||
         (!ctx->motor.communication_ok &&
+         !(ctx->machine.state == STATE_RUNNING && ctx->motor.write_verification_pending) &&
          (ctx->machine.state == STATE_STARTING || ctx->machine.state == STATE_RUNNING ||
           ctx->machine.state == STATE_READY || ctx->machine.state == STATE_STOP)))
     {
-        Control_Fault(ctx, FAULT_MODBUS, "control");
+        Control_Fault(ctx, ctx->motor.status_valid && (ctx->motor.status & 0x0008u) != 0 ?
+            FAULT_VFD : FAULT_MODBUS, "control");
         V20Modbus_Disarm();
     }
     ctx->status.overruns = ctx->timing_stats.overruns;

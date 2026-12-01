@@ -68,7 +68,11 @@ bool V20Modbus_Init(void);
  */
 void V20Modbus_Service(const MotorRequest *request, bool safety_ok);
 
-/* Snapshot for the existing one-element motor_status queue. */
+/* Snapshot for the existing one-element motor_status queue.
+ * write_verification_pending is bounded uncertainty, never a write ACK or a
+ * healthy communication claim. Only established RUNNING may tolerate it while
+ * retaining every safety/process permissive. Recovery diagnostics retain the
+ * original unconfirmed write separately from the fresh status transaction. */
 void V20Modbus_GetStatus(MotorStatus *status);
 
 /*

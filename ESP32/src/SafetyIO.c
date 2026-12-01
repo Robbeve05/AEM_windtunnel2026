@@ -350,6 +350,9 @@ void SafetyIO_PublishButtonEvents(const SafetySnapshot *current, const SafetySna
         xEventGroupSetBits(handle_ButtonEventGroup, bits);
 }
 
+///////////////////////////////////////////////////////////////////////////////
+// SafetyIO_GetLastEvent()
+
 void SafetyIO_GetLastEvent(SafetyGPIOEvent *event)
 {
     if (!event) return;
@@ -357,6 +360,9 @@ void SafetyIO_GetLastEvent(SafetyGPIOEvent *event)
     *event = last_gpio_event;
     portEXIT_CRITICAL(&lock);
 }
+///////////////////////////////////////////////////////////////////////////////
+// SafetyIO_ReadEvents()
+
 unsigned SafetyIO_ReadEvents(SafetyGPIOEvent *events, unsigned capacity, uint32_t *overwritten)
 {
     if (!events) return 0;

@@ -87,10 +87,24 @@ typedef struct
     uint32_t write_cycle_us, status_cycle_us, max_status_cycle_us;
     uint32_t max_write_jitter_us, write_deadline_misses, max_transaction_us;
     uint32_t last_idle_us, min_idle_us, max_idle_us, max_service_gap_us;
+    uint32_t uart_error_flags; /* OR of FIFO overflow, buffer full, parity, framing. */
 } ModbusBusDiagnostics;
 
 typedef struct
 {
+    uint32_t write_ack_timeouts, write_readback_attempts;
+    uint32_t write_readback_recovered, write_readback_failed;
+    uint32_t elapsed_ms, watchdog_budget_ms;
+    const char *failure_reason;
+    uint16_t status_word;
+    float actual_hz;
+    ModbusTransactionDiagnostics original_write;
+} ModbusRecoveryDiagnostics;
+
+typedef struct
+{
+    bool write_verification_pending;
+    ModbusRecoveryDiagnostics recovery;
     bool ready, ok, initialized, response_received, status_healthy, communication_ok;
     bool drive_fault_free, operational_ready, run_authorized;
     bool ready_to_switch_on, ready_to_operate, operation_enabled, off2_active, off3_active;

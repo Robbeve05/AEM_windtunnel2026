@@ -64,6 +64,7 @@ static StatusIndicator status_indicators;
 ///////////////////////////////////////////////////////////////////////////////
 // Function prototypes
 
+static void missing_ack_event(void);
 static void set_output(uint8_t *image, unsigned bit, bool active, int active_level);
 static uint8_t compose(void);
 static bool write_image(uint8_t image, I2CTransactionEvent *event);
@@ -172,6 +173,9 @@ static bool write_image(uint8_t image, I2CTransactionEvent *event)
 // DigitalOutputs_Set()
 
 /* Missing software acknowledgement is not a physical relay observation. */
+///////////////////////////////////////////////////////////////////////////////
+// missing_ack_event()
+
 static void missing_ack_event(void)
 {
     portENTER_CRITICAL(&state_lock);

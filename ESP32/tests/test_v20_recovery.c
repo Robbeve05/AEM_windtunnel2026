@@ -238,8 +238,195 @@ static void test_model(void)
     V20Simulation_Step(&v,10); assert(v.actual_hz==0);
 }
 
+/* Lose exactly one established heartbeat, preserving the fake's applied RUN.
+ * Every assertion uses the production driver's public API. */
+static MotorRequest lost_heartbeat(void)
+{
+    boot();
+    MotorRequest r = request(true, 30);
+    assert(V20Modbus_Arm());
+    fake.status = 0x0237;
+    pump(&r, 35);
+    assert(status().operation_enabled && status().run_authorized);
+    unsigned runs = fake.run_commands;
+    while (fake.run_commands == runs) step(&r, true, true);
+    fake.rx_size = fake.rx_offset = 0;
+    for (unsigned n = 0; n < 12 && !status().write_verification_pending; ++n)
+        step(&r, true, true);
+    assert(status().write_verification_pending);
+    assert(!status().communication_ok && !status().control_word_acknowledged_valid);
+    assert(status().recovery.write_ack_timeouts == 1);
+    assert(status().recovery.original_write.tx_bytes == 13);
+    assert(status().recovery.original_write.expected_rx_bytes == 8);
+    return r;
+}
+
+static void test_heartbeat_readback(void)
+{
+    for (unsigned damage = 0; damage <= 3; ++damage) {
+        MotorRequest r = lost_heartbeat();
+        unsigned runs = fake.run_commands, reads = fake.reads;
+        MotorStatus before = status();
+        fake.damage = damage == 1 ? 1 : damage == 2 ? 5 : damage == 3 ? 3 : 0;
+        for (unsigned n = 0; n < 45 && status().write_verification_pending; ++n) {
+            step(&r, true, true);
+            assert(fake.run_commands == runs);
+        }
+        MotorStatus after = status();
+        assert(!after.write_verification_pending && fake.reads == reads + 1);
+        assert(after.valid_writes == before.valid_writes);
+        assert(after.last_valid_process_data_ms == before.last_valid_process_data_ms);
+        assert(!after.control_word_acknowledged_valid); /* Read is never a write ACK. */
+        if (damage == 0) {
+            assert(after.communication_ok && !after.run_locked);
+            assert(after.recovery.write_readback_recovered == 1 && after.final_comm_errors == 0);
+        } else {
+            assert(after.run_locked && after.final_comm_errors == 1);
+            assert(after.recovery.write_readback_failed == 1 && !V20Modbus_Arm());
+        }
+    }
+    /* Fresh Modbus replies with unsafe drive state cannot recover RUN. */
+    const uint16_t unsafe[] = {0x023f, 0x0233, 0x0227, 0x0217, 0x0277, 0x0037};
+    for (unsigned n = 0; n < sizeof(unsafe)/sizeof(unsafe[0]); ++n) {
+        MotorRequest r = lost_heartbeat();
+        fake.status = unsafe[n];
+        unsigned runs = fake.run_commands;
+        while (status().write_verification_pending) step(&r, true, true);
+        assert(status().run_locked && fake.run_commands == runs);
+        assert(status().recovery.write_readback_failed == 1);
+    }
+}
+
+static void test_readback_full_response_window(void)
+{
+    MotorRequest r = lost_heartbeat();
+    unsigned runs=fake.run_commands;
+    fake.response_delay_us=70000;
+    while(status().write_verification_pending) {
+        step(&r,true,true); assert(fake.run_commands == runs);
+    }
+    assert(status().recovery.write_readback_recovered == 1);
+}
+
+static void test_repeated_ambiguity_requires_new_ack(void)
+{
+    MotorRequest r = lost_heartbeat();
+    while (status().write_verification_pending) step(&r,true,true);
+    assert(status().recovery.write_readback_recovered == 1);
+    unsigned runs=fake.run_commands;
+    while(fake.run_commands == runs) step(&r,true,true);
+    fake.rx_size=fake.rx_offset=0;
+    pump(&r,10);
+    assert(status().run_locked && status().recovery.write_readback_attempts == 1);
+}
+
+static void test_heartbeat_cancellation(void)
+{
+    /* Cancellation both during quarantine and after READ_STATUS was sent. */
+    for (unsigned phase = 0; phase < 2; ++phase)
+    for (unsigned reason = 0; reason < 6; ++reason) {
+        MotorRequest r = lost_heartbeat();
+        if (phase) {
+            unsigned reads = fake.reads;
+            while (fake.reads == reads) step(&r, true, true);
+        }
+        unsigned runs = fake.run_commands;
+        if (reason == 0) { V20Modbus_Disarm(); r.run = false; }
+        if (reason == 1) r.output = 40;
+        if (reason == 2) r.epoch++;
+        if (reason == 3) r.permissive = false;
+        if (reason == 4) r.coast = true;
+        step(&r, true, reason != 5); /* physical E-stop safety loss */
+        assert(!status().write_verification_pending && status().run_locked);
+        pump(&r, 70);
+        assert(fake.run_commands == runs && !V20Modbus_Arm());
+    }
+    MotorRequest r = lost_heartbeat();
+    unsigned runs = fake.run_commands;
+    /* A late write echo is drained, never treated as the status read. */
+    uint8_t late[] = {1,16,0,99,0,2,0,0};
+    uint16_t crc = V20Modbus_Crc16(late,6);
+    late[6]=(uint8_t)crc; late[7]=(uint8_t)(crc>>8);
+    memcpy(fake.rx,late,sizeof(late)); fake.rx_size=sizeof(late); fake.rx_offset=0;
+    step(&r,true,true);
+    assert(status().write_verification_pending && status().late_replies == 1);
+    while (status().write_verification_pending) {
+        step(&r,true,true); assert(fake.run_commands == runs);
+    }
+    assert(status().recovery.write_readback_recovered + status().recovery.write_readback_failed == 1);
+    assert(status().valid_writes > 0 && !status().control_word_acknowledged_valid);
+
+    r = lost_heartbeat(); runs = fake.run_commands;
+    now_us += 400000; /* Scheduling stall consumes watchdog/status budget. */
+    step(&r,true,true);
+    assert(status().run_locked && !status().write_verification_pending);
+    pump(&r,80); assert(fake.run_commands == runs);
+}
+
+static void test_changed_hsw_missing_ack(void)
+{
+    boot();
+    MotorRequest r = request(true, 50);
+    assert(V20Modbus_Arm()); fake.status=0x0237; pump(&r,35);
+    r.output=60;
+    unsigned runs=fake.run_commands;
+    while(fake.run_commands == runs) step(&r,true,true);
+    fake.rx_size=fake.rx_offset=0;
+    pump(&r,10);
+    assert(status().run_locked && !status().write_verification_pending);
+    assert(status().recovery.write_readback_attempts == 0);
+}
+
+static void test_verification_state_machine(void)
+{
+    MachineInputs i = inputs();
+    StateMachine m = {.state=STATE_RUNNING, .reset_accepted=true};
+    i.drive_operation_enabled = i.v20_status_valid = true;
+    i.drive_write_verification_pending = true;
+    i.drive_communication_ok = i.drive_ok = false;
+    StateMachine_Step(&m,&i);
+    assert(m.state == STATE_RUNNING && m.permissive);
+    i.stop = true;
+    StateMachine_Step(&m,&i);
+    assert(m.state == STATE_STOP);
+    m=(StateMachine){.state=STATE_RUNNING}; i.stop=false; i.safety.estop_pressed=true;
+    StateMachine_Step(&m,&i);
+    assert(m.fault == FAULT_EMERGENCY_STOP && !m.permissive);
+    i.safety.estop_pressed=false; i.drive_write_verification_pending=false;
+    StateMachine_Step(&m,&i);
+    assert(m.state == STATE_FAULT); /* release alone never resets */
+    m=(StateMachine){.state=STATE_STARTING}; i.drive_write_verification_pending=true;
+    StateMachine_Step(&m,&i);
+    assert(m.fault == FAULT_MODBUS); /* no START inferred from uncertainty */
+    m=(StateMachine){.state=STATE_RUNNING}; i.drive_fault=true;
+    StateMachine_Step(&m,&i);
+    assert(m.fault == FAULT_VFD);
+}
+
+static void test_heartbeat_entry_budget_and_stale_status(void)
+{
+    for (unsigned stale = 0; stale < 2; ++stale) {
+        boot(); MotorRequest r = request(true,30);
+        assert(V20Modbus_Arm()); fake.status=0x0237; pump(&r,35);
+        unsigned runs=fake.run_commands;
+        while(fake.run_commands == runs) step(&r,true,true);
+        fake.rx_size=fake.rx_offset=0;
+        now_us += stale ? (int64_t)MOTOR_STATUS_TIMEOUT_MS * 1000 : 160000;
+        step(&r,true,true);
+        assert(status().run_locked && !status().write_verification_pending);
+        assert(status().recovery.write_readback_attempts == 0);
+    }
+}
+
 int main(void)
 {
+    test_verification_state_machine();
+    test_heartbeat_entry_budget_and_stale_status();
+    test_heartbeat_readback();
+    test_readback_full_response_window();
+    test_repeated_ambiguity_requires_new_ack();
+    test_heartbeat_cancellation();
+    test_changed_hsw_missing_ack();
     test_safe_stop_after_fault();
     test_enabled_feedback_and_delayed_reply();
     test_fault_ack_gate();

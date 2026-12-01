@@ -24,11 +24,17 @@ static int capture_fputs(const char *text,FILE *stream) { (void)stream;return ca
 #undef printf
 #undef puts
 #undef fputs
-static Queue q;
-QueueHandle_t telemetry=&q;
+static Queue q, mq;
+QueueHandle_t telemetry=&q, motor_status=&mq;
+TickType_t xTaskGetTickCount(void) { return 100; }
+const char *V20Modbus_ErrorName(V20CommError error) { (void)error; return "TIMEOUT"; }
+const char *V20Modbus_OperationName(V20Operation operation) { (void)operation; return "WRITE_CONTROL"; }
 int xQueuePeek(QueueHandle_t queue,void *out,TickType_t wait)
 {
-    assert(queue==telemetry && wait==0);memcpy(out,q.data,sizeof(Telemetry));return pdTRUE;
+    assert(wait==0);
+    if(queue==motor_status) memcpy(out,mq.data,sizeof(MotorStatus));
+    else { assert(queue==telemetry); memcpy(out,q.data,sizeof(Telemetry)); }
+    return pdTRUE;
 }
 size_t FaultSnapshot_Format(const FirstFaultSnapshot *fault,char *buffer,size_t size)
 {
@@ -53,6 +59,19 @@ int main(void)
     Command("FAULT DETAIL");assert(detail_calls==1 && strstr(output,"FULL_CAPTURED_DETAIL"));
     state.first_fault.triggering_inputs.now_ms++;memcpy(q.data,&state,sizeof(state));
     Command("FAULT DETAIL");assert(detail_calls==1 && strstr(output,"full detail unavailable"));
+    MotorStatus motor={0};
+    motor.recovery=(ModbusRecoveryDiagnostics){.write_ack_timeouts=1,.write_readback_attempts=1,
+        .write_readback_recovered=1,.failure_reason="NONE",.status_word=0xeb37,.actual_hz=15,
+        .elapsed_ms=180,.watchdog_budget_ms=320,.original_write={.tx_bytes=13,.expected_rx_bytes=8}};
+    memcpy(mq.data,&motor,sizeof(motor));
+    bool initialized=false; SystemState_t last_state=STATE_INIT;
+    OperatingMode last_mode=MODE_AUTO; FaultReason_t last_fault=FAULT_NONE; TickType_t last_tick=0;
+    PrintLiveStatus(&initialized,&last_state,&last_mode,&last_fault,&last_tick);
+    assert(strstr(output,"MODBUS_RECOVERY operation=WRITE_CONTROL reason=TIMEOUT readback=SUCCESS"));
+    assert(strstr(output,"tx_bytes=13 expected_rx=8"));
+    capture_used=0; output[0]=0;
+    PrintLiveStatus(&initialized,&last_state,&last_mode,&last_fault,&last_tick);
+    assert(!strstr(output,"MODBUS_RECOVERY")); /* completion reported once */
     puts("PASS compact default, FAULT?/HISTORY/DETAIL, retained decision and no live-data substitution");
     return 0;
 }

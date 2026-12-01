@@ -166,7 +166,8 @@ int main(void)
     inhibited.v20_configuration_valid = false;
     machine = (StateMachine){.state = STATE_INIT, .boot_ms = 0};
     StateMachine_Step(&machine, &inhibited);
-    assert(machine.state == STATE_WAIT && machine.fault == FAULT_NONE);
+    assert(machine.state == STATE_FAULT && machine.fault == FAULT_STARTUP_RESET_REQUIRED);
+    machine.state = STATE_WAIT; /* Inspect readiness blockers after the startup gate. */
     const uint32_t init_blockers = StateMachine_GetBlockingReasons(&machine, &inhibited);
     assert((init_blockers & WAIT_BLOCK_SAFETY_NOT_COMMISSIONED) &&
            (init_blockers & WAIT_BLOCK_V20_RUN_LOCK) &&
@@ -178,20 +179,20 @@ int main(void)
     inhibited.v20_diagnostics_complete = false;
     inhibited.now_ms = INIT_TIMEOUT_MS;
     StateMachine_Step(&machine, &inhibited);
-    assert(machine.state == STATE_INIT && machine.fault == FAULT_NONE);
+    assert(machine.state == STATE_FAULT && machine.fault == FAULT_STARTUP_RESET_REQUIRED);
 
     MachineInputs startup = ready_inputs();
     machine = (StateMachine){0};
     StateMachine_Init(&machine, 0);
     StateMachine_Step(&machine, &startup);
-    assert(machine.state == STATE_WAIT && !machine.reset_accepted);
+    assert(machine.state == STATE_FAULT && machine.fault == FAULT_STARTUP_RESET_REQUIRED && !machine.reset_accepted);
     startup.now_ms++;
     StateMachine_Step(&machine, &startup);
-    assert(machine.state == STATE_WAIT && !machine.reset_accepted);
+    assert(machine.state == STATE_FAULT && machine.fault == FAULT_STARTUP_RESET_REQUIRED && !machine.reset_accepted);
     startup.reset = true;
     startup.now_ms++;
     StateMachine_Step(&machine, &startup);
-    assert(machine.state == STATE_WAIT && machine.reset_pending);
+    assert(machine.state == STATE_WAIT && machine.reset_accepted && !machine.reset_pending);
     startup.reset = false;
     startup.now_ms++;
     StateMachine_Step(&machine, &startup);

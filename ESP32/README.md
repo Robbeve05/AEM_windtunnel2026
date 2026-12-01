@@ -145,3 +145,42 @@ These tests use mocked hardware; they include V20 asynchronous responses, OFF1/s
 **Do not treat this README as electrical approval or a safety assessment.** Physical commissioning requires qualified personnel and documented verification of the installed hardware.
 
 See [Pitot feedback in MANUAL and AUTO](../docs/MANUAL-PITOT.md) for the operating policy and limitations.
+
+
+### Unconfirmed RUN heartbeat read-back
+
+A missing FC16 acknowledgement remains a timeout. Only a previously acknowledged,
+identical STW/HSW RUN heartbeat with independently observed operation-enabled status
+may enter bounded verification. START, changed HSW, STOP, invalid/stale demands,
+unsafe status and exhausted watchdog budgets retain fail-safe handling. A second
+ambiguous write requires a new positive write acknowledgement first.
+
+Verification quarantines late bytes and sends one FC03 status/actual-frequency
+read, without another RUN telegram. It requires fresh ready/remote/operation-enabled
+feedback, inactive OFF2/OFF3, no inhibit/fault and actual frequency within 0 to 50 Hz.
+STOP, E-stop, loss of permissive, epoch/setpoint changes or stale status cancel it.
+The existing relay safety chain, startup fault 0704, physical RESET and separate
+START requirements remain enforced.
+
+The watchdog budget starts at the last **acknowledged** process-data request's
+enqueue timestamp, never the ambiguous write or a successful read. It reserves
+quarantine, the read response window, 8E1 wire times, RTU silence, 30 ms scheduling/
+next-write allowance and 20 ms below configured P2014 (500 ms). It is checked at
+entry, throughout quarantine and the read, and on completion. Late noise can
+consume this budget and force a fault. The response timeout itself retains its
+existing conservative enqueue origin; no blocking TX-completion wait was added.
+
+`MotorStatus.write_verification_pending` explicitly reports uncertainty while
+`communication_ok` is false. Only established RUNNING tolerates this bounded
+state, retaining all other safety/process checks. A successful read never updates
+write acknowledgement history. `recovery.original_write` retains the timed-out
+13-byte request and expected 8-byte response. Four `write_*` counters and a
+low-priority `MODBUS_RECOVERY` record distinguish attempts, recoveries and failures.
+UART overflow/buffer/parity/framing flags are retained cumulatively, including
+errors outside a pending transaction. Hardware RTS half-duplex on GPIO21 and the
+single-transaction scheduler are unchanged.
+
+Physical acceptance still requires measured RS-485 TX/DE timing, dropped ACKs,
+late-response quarantine, STOP/E-stop/relay behavior during verification, actual
+P2014 behavior and RESET/START testing on the commissioned wind tunnel. Host tests
+and compilation are not hardware validation.

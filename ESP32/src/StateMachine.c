@@ -27,6 +27,7 @@
 static void transition(StateMachine *m, SystemState_t s, uint32_t now);
 static bool safety_healthy(const MachineInputs *i);
 static bool pitot_permits(const MachineInputs *i);
+static void interlock_fault(StateMachine *m, const MachineInputs *i, uint32_t reasons);
 
 ///////////////////////////////////////////////////////////////////////////////
 // StateMachine_PitotRequired()
@@ -228,6 +229,9 @@ static bool safety_healthy(const MachineInputs *i)
 // StateMachine_Step()
 
 /* Capture before Fault changes state; never overwrite within an episode. */
+///////////////////////////////////////////////////////////////////////////////
+// interlock_fault()
+
 static void interlock_fault(StateMachine *m, const MachineInputs *i, uint32_t reasons)
 {
     if (!m->interlock_decision_valid && m->state != STATE_FAULT)
@@ -249,11 +253,16 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
     m->permissive = false;
     bool fresh = SafetyTime_Fresh(&i->safety, i->now_ms);
     bool healthy = safety_healthy(i);
+    /* Only established RUNNING may tolerate bounded uncertainty. All drive,
+     * safety and process predicates below remain active. */
+    const bool verifying = m->state == STATE_RUNNING && i->drive_write_verification_pending &&
+        !i->drive_run_locked && i->v20_status_valid && i->drive_operation_enabled &&
+        i->drive_ready && i->drive_fault_free;
     bool stopped_process = pitot_permits(i) && i->v20_diagnostics_complete &&
-                   i->drive_communication_ok && !i->drive_run_locked &&
+                   (i->drive_communication_ok || verifying) && !i->drive_run_locked &&
                    i->drive_fault_free && i->pi_ok &&
                    i->v20_configuration_valid && (SIMULATION_MODE || i->v20_run_commissioned);
-    bool process = stopped_process && i->drive_ready && i->drive_ok;
+    bool process = stopped_process && i->drive_ready && (i->drive_ok || verifying);
     /* Emergency has priority over the first latched non-emergency cause. */
     if (i->safety.estop_pressed)
     {
@@ -284,11 +293,11 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
 
         else if (i->drive_fault)
             StateMachine_Fault(m, FAULT_VFD, i->now_ms);
-        else if (!i->drive_communication_ok)
+        else if (!i->drive_communication_ok && !verifying)
             StateMachine_Fault(m, FAULT_MODBUS, i->now_ms);
         else if (!i->v20_configuration_valid)
             StateMachine_Fault(m, FAULT_CONFIGURATION, i->now_ms);
-        else if (((!i->drive_ready || !i->drive_ok) && m->state != STATE_STOPPED_PREPARE &&
+        else if (((!i->drive_ready || (!i->drive_ok && !verifying)) && m->state != STATE_STOPPED_PREPARE &&
                   !i->drive_run_locked) ||
                  (m->state == STATE_RUNNING && !i->drive_operation_enabled) ||
                  (m->state == STATE_READY && i->drive_operation_enabled))

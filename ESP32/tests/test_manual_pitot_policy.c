@@ -20,7 +20,8 @@ int main(void) {
             if(states[n]==STATE_WAIT || states[n]==STATE_STOPPED_PREPARE)
                 assert(((StateMachine_GetBlockingReasons(&c.machine,&c.inputs)&WAIT_BLOCK_SENSOR)!=0)==!optional);
             StateMachine_Step(&c.machine,&c.inputs);
-            if(n<2) assert((c.machine.state!=states[n])==optional);
+            if(states[n]==STATE_INIT) assert(c.machine.fault==FAULT_STARTUP_RESET_REQUIRED);
+            else if(states[n]==STATE_WAIT) assert((c.machine.state!=states[n])==optional);
             else assert((c.machine.fault==FAULT_SENSOR)==!optional);
             assert(!c.status.sensor_ok && !c.sample.valid);
         }

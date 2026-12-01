@@ -58,6 +58,7 @@ _Static_assert(V20_REFERENCE_HZ == 50.0f && MANUAL_MAX_HZ <= 50.0f,
 #define V20_FC_WRITE_MULTI 16u
 #define V20_MAX_FRAME 32u
 _Static_assert(V20_RESPONSE_TIMEOUT_MS <= 100u, "Response timeout must fit P2014=500 ms");
+_Static_assert(V20_EXPECTED_WATCHDOG_PARAMETER_MS > 50u, "Recovery requires watchdog margins");
 #define V20_MAX_REQUEST_AGE_MS 50u
 #define US_PER_MS 1000LL
 #define V20_TX_BUFFER 256
@@ -85,6 +86,12 @@ typedef struct
     V20Operation retry_operation;
     unsigned retry_attempt;
     bool verify_unknown_write;
+    bool heartbeat_verification, active_heartbeat_confirmed, service_recovery_permission;
+    int64_t acknowledged_process_tx_us;
+    uint16_t acknowledged_hsw;
+    uint32_t active_epoch, service_epoch;
+    int64_t recovery_started_us;
+    ModbusRecoveryDiagnostics recovery;
     uint32_t retries, recovered_transactions, final_comm_errors;
     bool uart_ok;
     bool transport_error;
@@ -177,6 +184,8 @@ static void simulate_response(int64_t now_us);
 static void receive_pending(int64_t now_us);
 static void restart_commissioning(void);
 static void finish_transaction(V20CommError result, int64_t now_us);
+static bool heartbeat_budget(int64_t now_us, bool quarantine);
+static void finish_heartbeat(bool success, const char *reason, int64_t now_us);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Initialization
@@ -447,17 +456,94 @@ static void finish_transaction(V20CommError result, int64_t now_us)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// heartbeat_budget()
+
+/* Reserve 20 ms below P2014, plus 30 ms for scheduling and the following
+ * process-data write. Include both RTU frames and silent intervals explicitly.
+ * Start from the last positively acknowledged process-data enqueue, never the
+ * ambiguous write: a slave need not refresh P2014 for an unanswered request. */
+static bool heartbeat_budget(int64_t now_us, bool quarantine)
+{
+    const int64_t wire_us = (8LL + 9LL + 13LL) * 11000000LL / MODBUS_BAUD;
+    int64_t response_us = (int64_t)V20_RESPONSE_TIMEOUT_MS * US_PER_MS;
+    if (d.heartbeat_verification && d.phase == PH_WAIT_RESPONSE &&
+        d.active_operation == V20_OP_READ_STATUS) {
+        response_us = d.tx_started_us + response_us - now_us;
+        if (response_us < 0) response_us = 0;
+    }
+    const int64_t reserve = response_us + (30LL +
+        (quarantine ? V20_LATE_REPLY_QUARANTINE_MS : 0)) * US_PER_MS +
+        wire_us + 3 * V20_FRAME_GAP_US;
+    const int64_t deadline = d.acknowledged_process_tx_us +
+        (int64_t)(V20_EXPECTED_WATCHDOG_PARAMETER_MS - 20u) * US_PER_MS;
+    return d.acknowledged_process_tx_us > 0 && now_us + reserve < deadline;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// finish_heartbeat()
+
+static void finish_heartbeat(bool success, const char *reason, int64_t now_us)
+{
+    d.heartbeat_verification = false;
+    d.recovery.elapsed_ms = (uint32_t)((now_us - d.recovery_started_us) / US_PER_MS);
+    d.recovery.failure_reason = reason;
+    d.recovery.status_word = d.status_word;
+    d.recovery.actual_hz = d.actual_hz;
+    if (success) {
+        d.recovery.write_readback_recovered++;
+        d.recovered_transactions++;
+    } else {
+        d.recovery.write_readback_failed++;
+        d.final_comm_errors++;
+        d.armed = d.demand_run = false;
+        d.latched_fault = d.transport_error = true;
+        d.pending_stop = true;
+        d.stop_attempts = 0;
+    }
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // fail_transaction()
 
 static void fail_transaction(V20CommError error, int64_t now_us, uint16_t actual,
                              uint32_t exception_code)
 {
+    const bool verifying = d.heartbeat_verification;
     finish_transaction(error, now_us);
+    if (verifying)
+        finish_heartbeat(false, V20Modbus_ErrorName(error), now_us);
     d.errors++;
     if (error == V20_COMM_CRC_ERROR) d.crc_errors++;
     if (error == V20_COMM_INVALID_FRAME) d.invalid_frames++;
     if (error == V20_COMM_TIMEOUT)
         d.timeouts++;
+    if (d.active_operation == V20_OP_WRITE_CONTROL && error == V20_COMM_TIMEOUT) {
+        d.recovery.write_ack_timeouts++;
+        if (d.active_heartbeat_confirmed && d.service_recovery_permission &&
+            d.active_stw == V20_WORD_RUN && d.last_run_command &&
+            d.control_word_acknowledged == d.active_stw && d.acknowledged_hsw == d.active_hsw &&
+            d.last_run_ack_us > 0 && d.operation_seen && !d.operation_lost &&
+            d.armed && d.demand_run && !d.latched_fault && !d.pending_stop &&
+            !d.recheck_pending && d.active_epoch == d.service_epoch &&
+            d.status_valid && d.drive_ready && d.drive_fault_free &&
+            (d.status_word & 0x0006u) == 0x0006u &&
+            now_us - d.last_status_us < (int64_t)MOTOR_STATUS_TIMEOUT_MS * US_PER_MS &&
+            heartbeat_budget(now_us, true)) {
+            d.heartbeat_verification = true;
+            d.recovery_started_us = now_us;
+            d.recovery.write_readback_attempts++;
+            d.recovery.original_write = d.transaction;
+            d.recovery.watchdog_budget_ms = (uint32_t)((d.acknowledged_process_tx_us +
+                (int64_t)V20_EXPECTED_WATCHDOG_PARAMETER_MS * US_PER_MS - now_us) / US_PER_MS);
+            d.transport_error = true;
+            record_error(error, actual, exception_code);
+            d.phase = PH_RECOVERY;
+            d.bus_quiet_until_us = now_us + (int64_t)V20_LATE_REPLY_QUARANTINE_MS * US_PER_MS;
+            d.rx_used = 0;
+            d.active_operation = V20_OP_NONE;
+            return;
+        }
+    }
     if (d.active_operation == V20_OP_WRITE_CONTROL)
         d.control_word_acknowledged_valid = false;
     record_error(error, actual, exception_code);
@@ -467,7 +553,7 @@ static void fail_transaction(V20CommError error, int64_t now_us, uint16_t actual
         d.active_operation == V20_OP_READ_REFERENCE || d.active_operation == V20_OP_READ_WATCHDOG;
     const bool budget = !d.demand_run || now_us - d.last_process_data_tx_us +
         (int64_t)(V20_LATE_REPLY_QUARANTINE_MS + V20_RESPONSE_TIMEOUT_MS + 30u) * US_PER_MS < 450000;
-    if (read && d.retry_attempt == 0 && budget &&
+    if (!verifying && read && d.retry_attempt == 0 && budget &&
         (error == V20_COMM_TIMEOUT || error == V20_COMM_CRC_ERROR || error == V20_COMM_UART_RX_FAILED))
     {
         d.retry_operation = d.active_operation;
@@ -478,7 +564,7 @@ static void fail_transaction(V20CommError error, int64_t now_us, uint16_t actual
         d.active_operation = V20_OP_NONE;
         return;
     }
-    d.final_comm_errors++;
+    if (!verifying) d.final_comm_errors++;
     d.retry_operation = V20_OP_NONE;
     d.retry_attempt = 0;
     if (d.active_operation == V20_OP_WRITE_CONTROL)
@@ -509,6 +595,11 @@ static void fail_transaction(V20CommError error, int64_t now_us, uint16_t actual
 
 static void accept_exception(int64_t now_us, uint32_t exception_code)
 {
+    if (d.heartbeat_verification) {
+        d.exceptions++;
+        fail_transaction(V20_COMM_MODBUS_EXCEPTION, now_us, 0, exception_code);
+        return;
+    }
     finish_transaction(V20_COMM_MODBUS_EXCEPTION, now_us);
     d.errors++;
     d.exceptions++;
@@ -578,8 +669,11 @@ static bool send_operation(V20Operation operation, bool run, float percent, int6
             d.stop_attempts++;
         uint16_t hsw = run ? (uint16_t)lroundf(percent * 16384.0f / 100.0f) : 0;
         size = build_command(d.tx, stw, hsw);
+        d.active_epoch = d.service_epoch;
         d.active_stw = stw;
         d.active_hsw = hsw;
+        d.active_heartbeat_confirmed = d.control_word_acknowledged_valid &&
+            d.control_word_acknowledged == stw && d.acknowledged_hsw == hsw;
         d.control_word_requested = stw;
         d.control_word_requested_valid = true;
         d.control_word_acknowledged_valid = false;
@@ -726,6 +820,7 @@ static void accept_reply(int64_t now_us)
             if (gap > d.max_process_data_gap_ms) d.max_process_data_gap_ms = gap;
         }
         d.last_process_data_us = now_us;
+        d.acknowledged_process_tx_us = d.tx_started_us;
         d.valid_writes++;
     }
     else
@@ -792,6 +887,7 @@ static void accept_reply(int64_t now_us)
     case V20_OP_WRITE_CONTROL:
         d.last_run_command = d.active_stw == V20_WORD_RUN;
         d.control_word_acknowledged = d.active_stw;
+        d.acknowledged_hsw = d.active_hsw;
         d.control_word_acknowledged_valid = true;
         if (!d.last_run_command)
         {
@@ -810,6 +906,17 @@ static void accept_reply(int64_t now_us)
         break;
     default:
         break;
+    }
+    if (d.heartbeat_verification) {
+        const bool good = d.armed && d.demand_run && !d.pending_stop && !d.operation_lost &&
+            d.drive_ready && d.drive_fault_free && (d.status_word & 0x0006u) == 0x0006u &&
+            isfinite(d.actual_hz) && d.actual_hz >= 0.0f && d.actual_hz <= MANUAL_MAX_HZ &&
+            d.status_request_us > d.recovery_started_us &&
+            now_us + 30000 + 13LL * 11000000LL / MODBUS_BAUD + V20_FRAME_GAP_US <
+                d.acknowledged_process_tx_us +
+                (int64_t)(V20_EXPECTED_WATCHDOG_PARAMETER_MS - 20u) * US_PER_MS;
+        finish_heartbeat(good, good ? "NONE" :
+            !d.drive_fault_free ? "V20_FAULT" : "UNSAFE_STATUS_OR_BUDGET", now_us);
     }
     advance_bootstrap(d.active_operation);
     d.active_operation = V20_OP_NONE;
@@ -927,6 +1034,7 @@ static void restart_commissioning(void)
     d.retry_operation = V20_OP_NONE;
     d.retry_attempt = 0;
     d.verify_unknown_write = false;
+    d.heartbeat_verification = false;
     d.latched_fault = false;
     d.transport_error = false;
     d.operation_seen = d.operation_lost = false;
@@ -1041,6 +1149,7 @@ void V20Modbus_Service(const MotorRequest *request, bool safety_ok)
         else if (event.type == UART_PARITY_ERR) uart_errors |= 4u;
         else if (event.type == UART_FRAME_ERR) uart_errors |= 8u;
     }
+    d.bus.uart_error_flags |= uart_errors;
     if (uart_errors && d.phase == PH_WAIT_RESPONSE)
     {
         d.transaction.uart_error_flags |= uart_errors;
@@ -1073,6 +1182,9 @@ void V20Modbus_Service(const MotorRequest *request, bool safety_ok)
                                request->output >= 0.0f &&
                                request->output <= (100.0f * MANUAL_MAX_HZ / V20_REFERENCE_HZ);
     const bool requested_run = fresh && valid_percent && request->run;
+    d.service_epoch = request ? request->epoch : 0;
+    d.service_recovery_permission = request && request->permissive && !request->coast &&
+        valid_percent && (uint16_t)lroundf(request->output * 16384.0f / 100.0f) == d.active_hsw;
     if (!safety_ok || !fresh || !valid_percent || !requested_run)
     {
         /* A normal non-running request disarms motor output, never re-arms it. */
@@ -1082,6 +1194,25 @@ void V20Modbus_Service(const MotorRequest *request, bool safety_ok)
     if (d.latched_fault)
         d.armed = false;
     d.demand_run = d.armed && requested_run && safety_ok && d.configured && !d.latched_fault && !d.operation_lost;
+
+    if (d.heartbeat_verification) {
+        const bool unchanged = request && request->permissive && !request->coast &&
+            d.service_epoch == d.active_epoch && valid_percent &&
+            (uint16_t)lroundf(request->output * 16384.0f / 100.0f) == d.acknowledged_hsw;
+        if (!d.demand_run || !unchanged || !heartbeat_budget(now_us, false) ||
+            now_us - d.last_status_us >= (int64_t)MOTOR_STATUS_TIMEOUT_MS * US_PER_MS) {
+            finish_heartbeat(false, "CANCELLED_UNSAFE_STALE_OR_BUDGET", now_us);
+            /* Abandon the read immediately; quarantine its late bytes. Hardware
+             * safety acts independently, with no wait for this read response. */
+            if (d.phase == PH_WAIT_RESPONSE) {
+                finish_transaction(V20_COMM_STALE_RESPONSE, now_us);
+                d.phase = PH_RECOVERY;
+                d.bus_quiet_until_us = now_us + (int64_t)V20_LATE_REPLY_QUARANTINE_MS * US_PER_MS;
+                d.active_operation = V20_OP_NONE;
+                d.rx_used = 0;
+            }
+        }
+    }
 
     if (!safety_ok && d.fault_ack_phase != 0)
     {
@@ -1140,6 +1271,10 @@ void V20Modbus_Service(const MotorRequest *request, bool safety_ok)
     }
     if (now_us < d.bus_quiet_until_us)
         return;
+    if (d.heartbeat_verification) {
+        (void)send_operation(V20_OP_READ_STATUS, false, 0, now_us);
+        return;
+    }
     if (d.retry_operation != V20_OP_NONE)
     {
         if (d.diagnostics_complete && (((SIMULATION_MODE || V20_RUN_COMMISSIONED) && d.pending_stop) ||
@@ -1269,6 +1404,8 @@ void V20Modbus_GetStatus(MotorStatus *status)
         d.bus.transactions_per_minute = (uint32_t)((uint64_t)d.bus.transactions * 60000000ULL / elapsed);
     }
     *status = (MotorStatus){
+        .write_verification_pending = d.heartbeat_verification,
+        .recovery = d.recovery,
         .run_locked = d.latched_fault || d.operation_lost || d.recheck_pending,
         /* Repeating OFF1 must not drop relay permission while its echo is
          * pending. Preserve the established stopped-command history, but never
