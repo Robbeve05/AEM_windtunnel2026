@@ -834,4 +834,3 @@ _Static_assert(sizeof(OTA_SHARED_SECRET) >= 33, "OTA secret must contain at leas
 #error OTA requires distinct physical inputs and binary polarities
 #endif
 #endif
-

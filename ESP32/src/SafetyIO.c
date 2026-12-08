@@ -136,21 +136,31 @@ static void IRAM_ATTR input_isr(void *arg)
         stop_latch = true;
     /* Existing latches run first. Bounded storage; consumers never block ISR. */
     const int gpio = (int)(intptr_t)arg;
-    SafetyGPIOEvent event = {.valid = true, .timestamp_us = (uint64_t)esp_timer_get_time(),
-        .generation = ++event_generation, .unsafe_generation = unsafe_generation,
-        .gpio = gpio, .raw_level = gpio_get_level(gpio),
-        .active_level = gpio == ESTOP_PRESSED_GPIO ? ESTOP_PRESSED_ACTIVE_LEVEL :
-                        gpio == SAFETY_RELAY_OK_GPIO ? SAFETY_RELAY_OK_ACTIVE_LEVEL : STOP_BUTTON_OK_ACTIVE_LEVEL,
-        .estop_raw = gpio_get_level(ESTOP_PRESSED_GPIO),
-        .relay_raw = gpio_get_level(SAFETY_RELAY_OK_GPIO),
-        .stop_raw = gpio_get_level(STOP_BUTTON_OK_GPIO),
-        .estop_polarity = ESTOP_PRESSED_ACTIVE_LEVEL, .relay_polarity = SAFETY_RELAY_OK_ACTIVE_LEVEL,
-        .stop_polarity = STOP_BUTTON_OK_ACTIVE_LEVEL,
-        .emergency_latch = emergency_latch, .relay_latch = relay_latch, .stop_latch = stop_latch};
+    SafetyGPIOEvent event = {.valid = true,
+                             .timestamp_us = (uint64_t)esp_timer_get_time(),
+                             .generation = ++event_generation,
+                             .unsafe_generation = unsafe_generation,
+                             .gpio = gpio,
+                             .raw_level = gpio_get_level(gpio),
+                             .active_level = gpio == ESTOP_PRESSED_GPIO ? ESTOP_PRESSED_ACTIVE_LEVEL
+                                             : gpio == SAFETY_RELAY_OK_GPIO
+                                                 ? SAFETY_RELAY_OK_ACTIVE_LEVEL
+                                                 : STOP_BUTTON_OK_ACTIVE_LEVEL,
+                             .estop_raw = gpio_get_level(ESTOP_PRESSED_GPIO),
+                             .relay_raw = gpio_get_level(SAFETY_RELAY_OK_GPIO),
+                             .stop_raw = gpio_get_level(STOP_BUTTON_OK_GPIO),
+                             .estop_polarity = ESTOP_PRESSED_ACTIVE_LEVEL,
+                             .relay_polarity = SAFETY_RELAY_OK_ACTIVE_LEVEL,
+                             .stop_polarity = STOP_BUTTON_OK_ACTIVE_LEVEL,
+                             .emergency_latch = emergency_latch,
+                             .relay_latch = relay_latch,
+                             .stop_latch = stop_latch};
     gpio_events[event_head] = last_gpio_event = event;
     event_head = (event_head + 1u) % SAFETY_GPIO_EVENT_CAPACITY;
-    if (event_count < SAFETY_GPIO_EVENT_CAPACITY) event_count++;
-    else event_overwritten++;
+    if (event_count < SAFETY_GPIO_EVENT_CAPACITY)
+        event_count++;
+    else
+        event_overwritten++;
     portEXIT_CRITICAL_ISR(&lock);
 }
 #endif
@@ -366,7 +376,8 @@ void SafetyIO_PublishButtonEvents(const SafetySnapshot *current, const SafetySna
 
 void SafetyIO_GetLastEvent(SafetyGPIOEvent *event)
 {
-    if (!event) return;
+    if (!event)
+        return;
     portENTER_CRITICAL(&lock);
     *event = last_gpio_event;
     portEXIT_CRITICAL(&lock);
@@ -376,14 +387,18 @@ void SafetyIO_GetLastEvent(SafetyGPIOEvent *event)
 
 unsigned SafetyIO_ReadEvents(SafetyGPIOEvent *events, unsigned capacity, uint32_t *overwritten)
 {
-    if (!events) return 0;
+    if (!events)
+        return 0;
     portENTER_CRITICAL(&lock);
     unsigned count = event_count < capacity ? event_count : capacity;
-    for (unsigned i = 0; i < count; ++i) {
-        events[i] = gpio_events[(event_head + SAFETY_GPIO_EVENT_CAPACITY - event_count) % SAFETY_GPIO_EVENT_CAPACITY];
+    for (unsigned i = 0; i < count; ++i)
+    {
+        events[i] = gpio_events[(event_head + SAFETY_GPIO_EVENT_CAPACITY - event_count) %
+                                SAFETY_GPIO_EVENT_CAPACITY];
         event_count--;
     }
-    if (overwritten) *overwritten = event_overwritten;
+    if (overwritten)
+        *overwritten = event_overwritten;
     portEXIT_CRITICAL(&lock);
     return count;
 }

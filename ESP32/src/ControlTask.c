@@ -335,7 +335,8 @@ static void Control_HoldInitializationFault(ControlContext *ctx)
         Control_PublishStatus(ctx);
         Control_UpdateMotor(ctx);
         Control_PublishStatus(ctx);
-        if ((xEventGroupGetBits(handle_ThreadEventGroup) & EVT_ALL_TASKS_READY) == EVT_ALL_TASKS_READY)
+        if ((xEventGroupGetBits(handle_ThreadEventGroup) & EVT_ALL_TASKS_READY) ==
+            EVT_ALL_TASKS_READY)
         {
             /* Restored initialization is not reset acceptance or run permission. */
             ctx->tasks_ready = true;
@@ -395,8 +396,8 @@ static void Control_ReadInputs(ControlContext *ctx)
     ctx->ethernet_link = Ethernet_LinkUp();
     ctx->status.pi_ok =
         !PI_HEARTBEAT_REQUIRED ||
-        (ctx->ethernet_link && !ctx->disconnected_since_read &&
-         ctx->heartbeat.tcp_connected && ctx->heartbeat.connected &&
+        (ctx->ethernet_link && !ctx->disconnected_since_read && ctx->heartbeat.tcp_connected &&
+         ctx->heartbeat.connected &&
          (TickType_t)(observed_tick - ctx->heartbeat.tick) < pdMS_TO_TICKS(COMMAND_TIMEOUT_MS));
     ctx->status.safety = ctx->safety;
 }
@@ -441,11 +442,13 @@ static void Control_AcquirePitot(ControlContext *ctx)
     xQueueOverwrite(pitot_samples, &ctx->sample);
     /* Account for safety/heartbeat changes during the bounded I2C call. Do not
      * extend a heartbeat that expired while this core waited for the driver. */
-    ctx->status.pi_ok = ctx->status.pi_ok && (!PI_HEARTBEAT_REQUIRED ||
-        (Ethernet_LinkUp() && (TickType_t)(ctx->now_tick - ctx->heartbeat.tick) < pdMS_TO_TICKS(COMMAND_TIMEOUT_MS)));
+    ctx->status.pi_ok = ctx->status.pi_ok &&
+                        (!PI_HEARTBEAT_REQUIRED ||
+                         (Ethernet_LinkUp() && (TickType_t)(ctx->now_tick - ctx->heartbeat.tick) <
+                                                   pdMS_TO_TICKS(COMMAND_TIMEOUT_MS)));
     ctx->status.safety = ctx->safety;
     ctx->stop = ctx->stop || SafetyIO_Stop() ||
-        (xEventGroupWaitBits(events, STOP_REQUEST, pdTRUE, pdFALSE, 0) & STOP_REQUEST) != 0;
+                (xEventGroupWaitBits(events, STOP_REQUEST, pdTRUE, pdFALSE, 0) & STOP_REQUEST) != 0;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -485,7 +488,8 @@ static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits)
         switch (command.type)
         {
         case CMD_MODE:
-            if (ctx->machine.state != STATE_STARTING && ctx->machine.state != STATE_RUNNING && ctx->machine.state != STATE_STOP)
+            if (ctx->machine.state != STATE_STARTING && ctx->machine.state != STATE_RUNNING &&
+                ctx->machine.state != STATE_STOP)
             {
                 ctx->status.mode = (OperatingMode)(int)command.values[0];
                 ctx->status.manual_hz = ctx->status.applied_hz = ctx->status.output = 0;
@@ -504,7 +508,8 @@ static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits)
             break;
         case CMD_PID:
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
-            if (ctx->machine.state != STATE_STARTING && ctx->machine.state != STATE_RUNNING && ctx->machine.state != STATE_STOP)
+            if (ctx->machine.state != STATE_STARTING && ctx->machine.state != STATE_RUNNING &&
+                ctx->machine.state != STATE_STOP)
             {
                 RegelaarParameters parameters;
                 /* Wire protocol remains legacy Kp/Ki/Kd, converted at this boundary. */
@@ -533,8 +538,11 @@ static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits)
 static void Control_UpdateConfiguration(ControlContext *ctx)
 {
     ConfigurationDiagnostics *d = &ctx->status.configuration;
-    *d = (ConfigurationDiagnostics){.failure_reason = "NONE", .mode = ctx->status.mode,
-        .control_type = CONTROL_TYPE, .watchdog_mapping_required = V20_WATCHDOG_REGISTER_MAPPING_CONFIRMED};
+    *d = (ConfigurationDiagnostics){.failure_reason = "NONE",
+                                    .mode = ctx->status.mode,
+                                    .control_type = CONTROL_TYPE,
+                                    .watchdog_mapping_required =
+                                        V20_WATCHDOG_REGISTER_MAPPING_CONFIRMED};
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
     d->controller_ready = ctx->torque_model_ready;
     d->model_commissioned = SIMULATION_MODE || MOTOR_MODEL_TORQUE_TO_V20_ENABLED;
@@ -559,10 +567,13 @@ static void Control_UpdateConfiguration(ControlContext *ctx)
     else if (ctx->status.mode == MODE_AUTO)
     {
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
-        if (!d->controller_ready) d->failure_reason = "TORQUE_CONTROLLER_INVALID";
-        else if (!d->model_commissioned) d->failure_reason = "TORQUE_MODEL_NOT_COMMISSIONED";
+        if (!d->controller_ready)
+            d->failure_reason = "TORQUE_CONTROLLER_INVALID";
+        else if (!d->model_commissioned)
+            d->failure_reason = "TORQUE_MODEL_NOT_COMMISSIONED";
 #elif CONTROL_TYPE == CONTROL_FREQUENCY_PI
-        if (!d->model_identified) d->failure_reason = "FREQUENCY_MODEL_NOT_IDENTIFIED";
+        if (!d->model_identified)
+            d->failure_reason = "FREQUENCY_MODEL_NOT_IDENTIFIED";
         else if (!isfinite(d->model_gain) || d->model_gain <= 0)
             d->failure_reason = "FREQUENCY_MODEL_GAIN_INVALID";
         else if (!isfinite(d->model_tau_s) || d->model_tau_s <= 0)
@@ -571,9 +582,12 @@ static void Control_UpdateConfiguration(ControlContext *ctx)
             d->failure_reason = "FREQUENCY_MODEL_DELAY_INVALID";
         else if (!isfinite(d->model_lambda_s) || d->model_lambda_s <= 0)
             d->failure_reason = "FREQUENCY_MODEL_LAMBDA_INVALID";
-        else if (!d->controller_ready) d->failure_reason = "FREQUENCY_CONTROLLER_INVALID";
-        else if (!d->calibration_valid) d->failure_reason = "FAN_CALIBRATION_MISSING";
-        else if (!d->model_commissioned) d->failure_reason = "FREQUENCY_MODEL_NOT_COMMISSIONED";
+        else if (!d->controller_ready)
+            d->failure_reason = "FREQUENCY_CONTROLLER_INVALID";
+        else if (!d->calibration_valid)
+            d->failure_reason = "FAN_CALIBRATION_MISSING";
+        else if (!d->model_commissioned)
+            d->failure_reason = "FREQUENCY_MODEL_NOT_COMMISSIONED";
 #endif
     }
     d->start_ready = !strcmp(d->failure_reason, "NONE");
@@ -590,7 +604,8 @@ static void Control_CheckSafety(ControlContext *ctx)
 {
     Control_UpdateConfiguration(ctx);
     /* Physical reset clears a timing latch only when the input is healthy. */
-    const bool reset_timing = ctx->reset && ctx->clock_fault == FAULT_NONE && ctx->safety.valid &&
+    const bool reset_timing =
+        ctx->reset && ctx->clock_fault == FAULT_NONE && ctx->safety.valid &&
         !ctx->safety.estop_pressed &&
         (ctx->machine.state == STATE_WAIT || ctx->machine.state == STATE_FAULT);
     if (reset_timing)
@@ -607,9 +622,8 @@ static void Control_CheckSafety(ControlContext *ctx)
 
     if (ctx->reset && (ctx->machine.state == STATE_WAIT || ctx->machine.state == STATE_FAULT) &&
         ctx->safety.valid && ctx->safety.commissioned && ctx->safety.outputs_ok &&
-        SafetyTime_Fresh(&ctx->safety, ctx->now_ms) &&
-        !ctx->safety.estop_pressed && !ctx->safety.reset_pressed && ctx->safety.stop_ok &&
-        ctx->safety.relay_ok &&
+        SafetyTime_Fresh(&ctx->safety, ctx->now_ms) && !ctx->safety.estop_pressed &&
+        !ctx->safety.reset_pressed && ctx->safety.stop_ok && ctx->safety.relay_ok &&
         (!ctx->safety.contactor_available || ctx->safety.contactor_ok))
         SafetyIO_Acknowledge();
 
@@ -621,48 +635,48 @@ static void Control_CheckSafety(ControlContext *ctx)
 
     DigitalOutputs_GetStatus(&ctx->decision_outputs);
     SafetyIO_GetLastEvent(&ctx->decision_gpio_event);
-    ctx->inputs =
-        (MachineInputs){.now_ms = ctx->now_ms,
-                        .timestamp_us = (uint64_t)esp_timer_get_time(),
-                        .do1_shutdown_requested_us = ctx->decision_outputs.shutdown_requested_us,
-                        .do_last_ack_us = ctx->decision_outputs.last_ack_us,
-                        .do1_requested = ctx->decision_outputs.vfd_requested,
-                        .do1_acknowledged = ctx->decision_outputs.vfd_acknowledged,
-                        .do_ack_valid = ctx->decision_outputs.confirmed_valid,
-                        .motor_hz = ctx->motor.actual_hz, .v20_status = ctx->motor.status,
-                        .v20_status_valid = ctx->motor.status_valid,
-                        .safety = ctx->safety,
-                        .sensor_ok = ctx->status.sensor_ok,
-                        .manual_mode = ctx->status.mode == MODE_MANUAL,
-                        .drive_ready = ctx->motor.operational_ready,
-                        .drive_ok = ctx->motor.ok,
-                        .drive_fault_free = ctx->motor.drive_fault_free,
-                        .drive_fault = ctx->motor.status_valid && (ctx->motor.status & V20_STATUS_FAULT_BIT) != 0,
-                        .drive_run_locked = ctx->motor.run_locked,
-                        .drive_write_verification_pending = ctx->motor.write_verification_pending,
-                        .drive_operation_enabled = ctx->motor.operation_enabled,
-                        .stop_command_acknowledged = ctx->motor.stopped_command_acknowledged,
-                        .drive_communication_ok = ctx->motor.communication_ok,
-                        .v20_response_received = ctx->motor.status_valid,
-                        .v20_status_healthy = ctx->motor.status_healthy,
-                        .v20_modbus_initialized = ctx->motor.initialized,
-                        .v20_run_commissioned = V20_RUN_COMMISSIONED,
-                        .v20_diagnostics_complete = ctx->motor.diagnostics_complete,
-                        .v20_configuration_valid = ctx->motor.reference_config_valid &&
-                                                   (!V20_WATCHDOG_REGISTER_MAPPING_CONFIRMED ||
-                                                    ctx->motor.watchdog_config_valid),
-                        .start_configuration_invalid = !ctx->status.configuration.start_ready,
-                        .pi_ok = ctx->status.pi_ok,
-                        .stop = ctx->stop,
-                        .start = ctx->start,
-                        .reset = ctx->reset,
-                        .urgent_fault = SafetyIO_Fault(),
-                        .timing_fault = ctx->latched_timing_fault,
-                        .stop_confirmed = stop_confirmed,
-                        .stopped_prepared = ModbusTask_StopConfirmed(
-                            (int64_t)ctx->machine.entered_ms * 1000LL, STOP_CONFIRM_HZ),
-                        .start_confirmed = ModbusTask_StartConfirmed(
-                            (int64_t)ctx->machine.entered_ms * 1000LL)};
+    ctx->inputs = (MachineInputs){
+        .now_ms = ctx->now_ms,
+        .timestamp_us = (uint64_t)esp_timer_get_time(),
+        .do1_shutdown_requested_us = ctx->decision_outputs.shutdown_requested_us,
+        .do_last_ack_us = ctx->decision_outputs.last_ack_us,
+        .do1_requested = ctx->decision_outputs.vfd_requested,
+        .do1_acknowledged = ctx->decision_outputs.vfd_acknowledged,
+        .do_ack_valid = ctx->decision_outputs.confirmed_valid,
+        .motor_hz = ctx->motor.actual_hz,
+        .v20_status = ctx->motor.status,
+        .v20_status_valid = ctx->motor.status_valid,
+        .safety = ctx->safety,
+        .sensor_ok = ctx->status.sensor_ok,
+        .manual_mode = ctx->status.mode == MODE_MANUAL,
+        .drive_ready = ctx->motor.operational_ready,
+        .drive_ok = ctx->motor.ok,
+        .drive_fault_free = ctx->motor.drive_fault_free,
+        .drive_fault = ctx->motor.status_valid && (ctx->motor.status & V20_STATUS_FAULT_BIT) != 0,
+        .drive_run_locked = ctx->motor.run_locked,
+        .drive_write_verification_pending = ctx->motor.write_verification_pending,
+        .drive_operation_enabled = ctx->motor.operation_enabled,
+        .stop_command_acknowledged = ctx->motor.stopped_command_acknowledged,
+        .drive_communication_ok = ctx->motor.communication_ok,
+        .v20_response_received = ctx->motor.status_valid,
+        .v20_status_healthy = ctx->motor.status_healthy,
+        .v20_modbus_initialized = ctx->motor.initialized,
+        .v20_run_commissioned = V20_RUN_COMMISSIONED,
+        .v20_diagnostics_complete = ctx->motor.diagnostics_complete,
+        .v20_configuration_valid =
+            ctx->motor.reference_config_valid &&
+            (!V20_WATCHDOG_REGISTER_MAPPING_CONFIRMED || ctx->motor.watchdog_config_valid),
+        .start_configuration_invalid = !ctx->status.configuration.start_ready,
+        .pi_ok = ctx->status.pi_ok,
+        .stop = ctx->stop,
+        .start = ctx->start,
+        .reset = ctx->reset,
+        .urgent_fault = SafetyIO_Fault(),
+        .timing_fault = ctx->latched_timing_fault,
+        .stop_confirmed = stop_confirmed,
+        .stopped_prepared =
+            ModbusTask_StopConfirmed((int64_t)ctx->machine.entered_ms * 1000LL, STOP_CONFIRM_HZ),
+        .start_confirmed = ModbusTask_StartConfirmed((int64_t)ctx->machine.entered_ms * 1000LL)};
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -678,13 +692,14 @@ static void Control_UpdateStateMachine(ControlContext *ctx)
     ctx->inputs.timestamp_us = (uint64_t)esp_timer_get_time();
     StateMachine_Step(&ctx->machine, &ctx->inputs);
     if (ctx->machine.state == STATE_FAULT)
-        Control_CaptureFault(ctx, previous_state,
-            ctx->machine.fault == FAULT_CONFIGURATION && ctx->inputs.start_configuration_invalid ?
-                "control_configuration" :
-            ctx->machine.fault != FAULT_PI_CONNECTION ? "state_machine" :
-            !ctx->ethernet_link ? "pi_link_down" :
-            (ctx->disconnected_since_read || !ctx->heartbeat.tcp_connected) ? "pi_tcp_disconnect" :
-            "pi_heartbeat");
+        Control_CaptureFault(
+            ctx, previous_state,
+            ctx->machine.fault == FAULT_CONFIGURATION && ctx->inputs.start_configuration_invalid
+                ? "control_configuration"
+            : ctx->machine.fault != FAULT_PI_CONNECTION                       ? "state_machine"
+            : !ctx->ethernet_link                                             ? "pi_link_down"
+            : (ctx->disconnected_since_read || !ctx->heartbeat.tcp_connected) ? "pi_tcp_disconnect"
+                                                                              : "pi_heartbeat");
     else if (previous_state == STATE_FAULT)
     {
         /* Only the existing physical-reset state-machine path can leave FAULT. */
@@ -740,7 +755,8 @@ static void Control_UpdateController(ControlContext *ctx)
         ModbusTask_Disarm();
     }
     if (ctx->machine.state == STATE_RUNNING && !ctx->stop &&
-        (ctx->status.sensor_ok || !StateMachine_PitotRequired(ctx->status.mode == MODE_MANUAL)) && ctx->clock_fault == FAULT_NONE)
+        (ctx->status.sensor_ok || !StateMachine_PitotRequired(ctx->status.mode == MODE_MANUAL)) &&
+        ctx->clock_fault == FAULT_NONE)
     {
         if (ctx->status.mode == MODE_MANUAL)
         {
@@ -879,7 +895,8 @@ static void Control_UpdateController(ControlContext *ctx)
 static void Control_UpdateMotor(ControlContext *ctx)
 {
     const int64_t service_started_us = esp_timer_get_time();
-    if (!ctx->v20_initialized && ctx->now_ms - ctx->v20_init_retry_ms >= 1000u) {
+    if (!ctx->v20_initialized && ctx->now_ms - ctx->v20_init_retry_ms >= 1000u)
+    {
         ctx->v20_init_retry_ms = ctx->now_ms;
         ctx->v20_initialized = ModbusTask_Init();
     }
@@ -972,17 +989,25 @@ static void Control_RecordEvent(ControlContext *ctx)
     DigitalOutputStatus outputs = {0};
     DigitalOutputs_GetStatus(&outputs);
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
-    const FaultEvent event = {.timestamp_ms = now, .state = ctx->machine.state,
-        .statusword = ctx->motor.status, .status_valid = ctx->motor.status_valid,
-        .do1_requested = outputs.vfd_requested, .do1_acknowledged = outputs.vfd_acknowledged,
-        .do1_valid = outputs.confirmed_valid, .tcp_connected = ctx->heartbeat.tcp_connected,
-        .heartbeat_valid = ctx->status.pi_ok};
-    const FaultEvent *previous = ctx->history_count ?
-        &ctx->history[(ctx->history_next + FAULT_HISTORY_SIZE - 1u) % FAULT_HISTORY_SIZE] : NULL;
+    const FaultEvent event = {.timestamp_ms = now,
+                              .state = ctx->machine.state,
+                              .statusword = ctx->motor.status,
+                              .status_valid = ctx->motor.status_valid,
+                              .do1_requested = outputs.vfd_requested,
+                              .do1_acknowledged = outputs.vfd_acknowledged,
+                              .do1_valid = outputs.confirmed_valid,
+                              .tcp_connected = ctx->heartbeat.tcp_connected,
+                              .heartbeat_valid = ctx->status.pi_ok};
+    const FaultEvent *previous =
+        ctx->history_count
+            ? &ctx->history[(ctx->history_next + FAULT_HISTORY_SIZE - 1u) % FAULT_HISTORY_SIZE]
+            : NULL;
     if (!previous || previous->state != event.state || previous->statusword != event.statusword ||
-        previous->status_valid != event.status_valid || previous->do1_requested != event.do1_requested ||
-        previous->do1_acknowledged != event.do1_acknowledged || previous->do1_valid != event.do1_valid ||
-        previous->tcp_connected != event.tcp_connected || previous->heartbeat_valid != event.heartbeat_valid)
+        previous->status_valid != event.status_valid ||
+        previous->do1_requested != event.do1_requested ||
+        previous->do1_acknowledged != event.do1_acknowledged ||
+        previous->do1_valid != event.do1_valid || previous->tcp_connected != event.tcp_connected ||
+        previous->heartbeat_valid != event.heartbeat_valid)
     {
         ctx->history[ctx->history_next] = event;
         ctx->history_next = (ctx->history_next + 1u) % FAULT_HISTORY_SIZE;
@@ -997,7 +1022,8 @@ static void Control_RecordEvent(ControlContext *ctx)
         if (!ctx->status.fault_do1_off_observed_ms && outputs.confirmed_valid &&
             !outputs.vfd_acknowledged)
             ctx->status.fault_do1_off_observed_ms = now;
-        if (!ctx->status.fault_off2_observed_ms && ctx->motor.status_valid && ctx->motor.off2_active)
+        if (!ctx->status.fault_off2_observed_ms && ctx->motor.status_valid &&
+            ctx->motor.off2_active)
             ctx->status.fault_off2_observed_ms = now;
     }
 }
@@ -1009,11 +1035,14 @@ static void Control_CaptureFault(ControlContext *ctx, SystemState_t previous, co
 {
     FirstFaultSnapshot *f = &ctx->status.first_fault;
     if (ctx->machine.state == STATE_FAULT)
-        FaultRecorder_Capture(ctx->machine.fault, previous,
-            ctx->machine.fault == FAULT_INTERLOCK && ctx->machine.interlock_decision_valid ?
-                &ctx->machine.interlock_inputs : &ctx->inputs,
-            ctx->machine.fault == FAULT_INTERLOCK && ctx->machine.interlock_decision_valid ?
-                ctx->machine.interlock_reason : 0);
+        FaultRecorder_Capture(
+            ctx->machine.fault, previous,
+            ctx->machine.fault == FAULT_INTERLOCK && ctx->machine.interlock_decision_valid
+                ? &ctx->machine.interlock_inputs
+                : &ctx->inputs,
+            ctx->machine.fault == FAULT_INTERLOCK && ctx->machine.interlock_decision_valid
+                ? ctx->machine.interlock_reason
+                : 0);
     if (ctx->fault_episode_active || ctx->machine.state != STATE_FAULT)
         return;
     ctx->fault_episode_active = true;
@@ -1032,8 +1061,10 @@ static void Control_CaptureFault(ControlContext *ctx, SystemState_t previous, co
     f->code = ctx->machine.fault;
     f->source = source;
     f->heartbeat_timeout_ms = COMMAND_TIMEOUT_MS;
-    f->heartbeat_age_ms = ctx->heartbeat.connected ?
-        (uint32_t)(xTaskGetTickCount() - ctx->heartbeat.tick) * portTICK_PERIOD_MS : UINT32_MAX;
+    f->heartbeat_age_ms =
+        ctx->heartbeat.connected
+            ? (uint32_t)(xTaskGetTickCount() - ctx->heartbeat.tick) * portTICK_PERIOD_MS
+            : UINT32_MAX;
     f->heartbeat_valid = ctx->status.pi_ok;
     f->ethernet_link = ctx->ethernet_link;
     f->heartbeat = ctx->heartbeat;
@@ -1051,23 +1082,27 @@ static void Control_CaptureFault(ControlContext *ctx, SystemState_t previous, co
     f->pitot_age_ms = ctx->status.pitot_age_ms;
     /* These are the already assembled decision inputs, never refreshed GPIO/DO. */
     f->timestamp_us = ctx->inputs.timestamp_us;
-    f->triggering_inputs = ctx->machine.interlock_decision_valid ?
-        ctx->machine.interlock_inputs : ctx->inputs;
+    f->triggering_inputs =
+        ctx->machine.interlock_decision_valid ? ctx->machine.interlock_inputs : ctx->inputs;
     f->interlock_reason = ctx->machine.interlock_decision_valid ? ctx->machine.interlock_reason : 0;
-    f->interlock_decision_us = ctx->machine.interlock_decision_valid ? ctx->machine.interlock_decision_us : 0;
-    f->safety_age_ms = SafetyTime_Age(f->triggering_inputs.now_ms, f->triggering_inputs.safety.tick_ms);
+    f->interlock_decision_us =
+        ctx->machine.interlock_decision_valid ? ctx->machine.interlock_decision_us : 0;
+    f->safety_age_ms =
+        SafetyTime_Age(f->triggering_inputs.now_ms, f->triggering_inputs.safety.tick_ms);
     f->do1_shutdown_requested_us = f->triggering_inputs.do1_shutdown_requested_us;
     f->output_event = ctx->decision_outputs.last_event;
     f->output_unhealthy_event = ctx->decision_outputs.last_unhealthy_event;
     f->safety_gpio_event = ctx->decision_gpio_event;
-    if (ctx->machine.interlock_decision_valid) {
+    if (ctx->machine.interlock_decision_valid)
+    {
         f->previous_state = ctx->machine.interlock_previous_state;
         f->safety = f->triggering_inputs.safety;
         f->do1_requested = f->triggering_inputs.do1_requested;
         f->do1_acknowledged = f->triggering_inputs.do1_acknowledged;
         f->do1_valid = f->triggering_inputs.do_ack_valid;
     }
-    const unsigned first = (ctx->history_next + FAULT_HISTORY_SIZE - ctx->history_count) % FAULT_HISTORY_SIZE;
+    const unsigned first =
+        (ctx->history_next + FAULT_HISTORY_SIZE - ctx->history_count) % FAULT_HISTORY_SIZE;
     for (unsigned i = 0; i < ctx->history_count; ++i)
         f->history[i] = ctx->history[(first + i) % FAULT_HISTORY_SIZE];
 }
@@ -1122,9 +1157,7 @@ static void Control_PublishStatus(ControlContext *ctx)
     ctx->status.transitions = ctx->machine.transition_count;
     ReadyDiagnostics *diag = &ctx->status.ready_diag;
     diag->safety_inputs_valid = ctx->safety.valid;
-    diag->safety_inputs_fresh =
-        ctx->safety.valid &&
-        SafetyTime_Fresh(&ctx->safety, ctx->now_ms);
+    diag->safety_inputs_fresh = ctx->safety.valid && SafetyTime_Fresh(&ctx->safety, ctx->now_ms);
     diag->estop_released = !ctx->safety.estop_pressed;
     diag->stop_ok = ctx->safety.stop_ok;
     diag->reset_detected = ctx->reset;
@@ -1194,7 +1227,8 @@ static void Control_PublishStatus(ControlContext *ctx)
         ctx->status.applied_hz = ctx->status.output * V20_REFERENCE_HZ / 100.0f;
     const MotorRequest command = {.output = ctx->status.output,
                                   .tick = ctx->now_tick,
-                                  .run = ctx->status.running || ctx->machine.state == STATE_STARTING,
+                                  .run =
+                                      ctx->status.running || ctx->machine.state == STATE_STARTING,
                                   .permissive = ctx->machine.permissive,
                                   .coast = ctx->machine.state == STATE_FAULT,
                                   .epoch = ctx->machine.epoch};
@@ -1211,7 +1245,8 @@ static void Control_PublishStatus(ControlContext *ctx)
  */
 static void Control_UpdateDiagnostics(ControlContext *ctx)
 {
-    if (ctx->motor.modbus_timing_fault) {
+    if (ctx->motor.modbus_timing_fault)
+    {
         ctx->latched_timing_fault = FAULT_CONTROL_OVERRUN;
         Control_Fault(ctx, ctx->latched_timing_fault, "modbus_execution");
         ModbusTask_Disarm();
@@ -1233,8 +1268,11 @@ static void Control_UpdateDiagnostics(ControlContext *ctx)
          (ctx->machine.state == STATE_STARTING || ctx->machine.state == STATE_RUNNING ||
           ctx->machine.state == STATE_READY || ctx->machine.state == STATE_STOP)))
     {
-        Control_Fault(ctx, ctx->motor.status_valid && (ctx->motor.status & V20_STATUS_FAULT_BIT) != 0 ?
-            FAULT_VFD : FAULT_MODBUS, "control");
+        Control_Fault(ctx,
+                      ctx->motor.status_valid && (ctx->motor.status & V20_STATUS_FAULT_BIT) != 0
+                          ? FAULT_VFD
+                          : FAULT_MODBUS,
+                      "control");
         ModbusTask_Disarm();
     }
     ctx->status.overruns = ctx->timing_stats.overruns;

@@ -104,7 +104,8 @@ void HeartbeatTask(void *argument)
             if (error != ESP_OK)
             {
                 rgb_ready = false;
-                ESP_LOGE("LED", "RGB transmission failed; updates disabled: %s", esp_err_to_name(error));
+                ESP_LOGE("LED", "RGB transmission failed; updates disabled: %s",
+                         esp_err_to_name(error));
             }
         }
 #else

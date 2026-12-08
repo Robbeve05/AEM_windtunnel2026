@@ -48,16 +48,16 @@
  * failed attempt leaves the last valid measurement in place until it ages out. */
 typedef enum
 {
-    PITOT_ACQ_NONE = 0,         /* No attempt yet. */
-    PITOT_ACQ_OK,               /* Valid, calibrated measurement accepted. */
-    PITOT_ACQ_CALIBRATING,      /* Valid read consumed by the boot zero calibration. */
-    PITOT_ACQ_I2C_BUSY,         /* Bus mutex held by another device transaction. */
-    PITOT_ACQ_I2C_NACK,         /* Address or data not acknowledged. */
-    PITOT_ACQ_I2C_TIMEOUT,      /* Driver transaction timeout. */
-    PITOT_ACQ_I2C_DRIVER,       /* Other driver error / bus not ready. */
-    PITOT_ACQ_STATUS_STALE,     /* Sensor status bits 0b10: no new conversion. */
-    PITOT_ACQ_STATUS_DIAGNOSTIC,/* Sensor status bits 0b01/0b11: not normal operation. */
-    PITOT_ACQ_INVALID_PRESSURE, /* Count outside the type A 10..90 % band, or non-finite. */
+    PITOT_ACQ_NONE = 0,          /* No attempt yet. */
+    PITOT_ACQ_OK,                /* Valid, calibrated measurement accepted. */
+    PITOT_ACQ_CALIBRATING,       /* Valid read consumed by the boot zero calibration. */
+    PITOT_ACQ_I2C_BUSY,          /* Bus mutex held by another device transaction. */
+    PITOT_ACQ_I2C_NACK,          /* Address or data not acknowledged. */
+    PITOT_ACQ_I2C_TIMEOUT,       /* Driver transaction timeout. */
+    PITOT_ACQ_I2C_DRIVER,        /* Other driver error / bus not ready. */
+    PITOT_ACQ_STATUS_STALE,      /* Sensor status bits 0b10: no new conversion. */
+    PITOT_ACQ_STATUS_DIAGNOSTIC, /* Sensor status bits 0b01/0b11: not normal operation. */
+    PITOT_ACQ_INVALID_PRESSURE,  /* Count outside the type A 10..90 % band, or non-finite. */
     PITOT_ACQ_COUNT
 } PitotAcquisitionResult;
 
@@ -277,8 +277,8 @@ typedef struct
 ///////////////////////////////////////////////////////////////////////////////
 // Public declarations
 
-extern QueueHandle_t commands, pitot_samples, pressure_taps, motor_requests, motor_status, telemetry, safety_status,
-    pi_heartbeat;
+extern QueueHandle_t commands, pitot_samples, pressure_taps, motor_requests, motor_status,
+    telemetry, safety_status, pi_heartbeat;
 extern EventGroupHandle_t events;
 extern TaskHandle_t control_task_handle;
 extern TaskHandle_t sensor_task_handle;

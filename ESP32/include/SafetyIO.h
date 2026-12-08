@@ -43,7 +43,8 @@ bool SafetyIO_InterpretLevel(int raw_level, int active_level, bool *active);
 void SafetyIO_PublishButtonEvents(const SafetySnapshot *current, const SafetySnapshot *previous);
 
 #define SAFETY_GPIO_EVENT_CAPACITY 16u
-typedef struct {
+typedef struct
+{
     bool valid;
     uint64_t timestamp_us;
     uint32_t generation, unsafe_generation;

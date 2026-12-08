@@ -106,7 +106,7 @@ bool ModbusTask_Init(void)
 static bool ModbusTask_FeedbackFresh(int64_t observed_us)
 {
     return feedback.published_us > 0 && observed_us >= feedback.published_us &&
-        observed_us - feedback.published_us < (int64_t)CONTROL_CLOCK_TIMEOUT_MS * 1000;
+           observed_us - feedback.published_us < (int64_t)CONTROL_CLOCK_TIMEOUT_MS * 1000;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -114,7 +114,8 @@ static bool ModbusTask_FeedbackFresh(int64_t observed_us)
 
 void ModbusTask_GetStatus(MotorStatus *status)
 {
-    if (!status) return;
+    if (!status)
+        return;
     memset(status, 0, sizeof(*status));
     const bool available = xQueuePeek(motor_status, status, 0) == pdTRUE;
     portENTER_CRITICAL(&mailbox_lock);
@@ -122,13 +123,15 @@ void ModbusTask_GetStatus(MotorStatus *status)
     portEXIT_CRITICAL(&mailbox_lock);
     /* An explicit physical RESET is in transit. A new overrun after the owner
      * processes RESET is published again; run/communication locks stay intact. */
-    if (resetting) {
+    if (resetting)
+    {
         status->modbus_timing_fault = false;
         status->run_locked = true;
         status->ready = status->run_authorized = status->write_verification_pending = false;
     }
-    if (!available ||
-        (uint32_t)(esp_timer_get_time() / 1000) - status->bus.task_published_ms >= CONTROL_CLOCK_TIMEOUT_MS) {
+    if (!available || (uint32_t)(esp_timer_get_time() / 1000) - status->bus.task_published_ms >=
+                          CONTROL_CLOCK_TIMEOUT_MS)
+    {
         status->communication_ok = status->ok = status->ready = status->run_authorized = false;
         status->run_locked = true;
         status->write_verification_pending = false;
@@ -143,8 +146,9 @@ bool ModbusTask_Arm(uint32_t epoch)
     const int64_t observed_us = esp_timer_get_time();
     portENTER_CRITICAL(&mailbox_lock);
     const bool allowed = ModbusTask_FeedbackFresh(observed_us) && feedback.can_arm &&
-        !actions.disarm && !actions.recheck;
-    if (allowed) {
+                         !actions.disarm && !actions.recheck;
+    if (allowed)
+    {
         actions.arm = true;
         actions.arm_epoch = epoch;
         actions.arm_us = observed_us;
@@ -187,7 +191,8 @@ bool ModbusTask_RequestFaultAck(void)
     const int64_t observed_us = esp_timer_get_time();
     portENTER_CRITICAL(&mailbox_lock);
     const bool allowed = ModbusTask_FeedbackFresh(observed_us) && feedback.can_ack;
-    if (allowed) actions.fault_ack = true;
+    if (allowed)
+        actions.fault_ack = true;
     portEXIT_CRITICAL(&mailbox_lock);
     return allowed;
 }
@@ -200,8 +205,9 @@ bool ModbusTask_StartConfirmed(int64_t entered_us)
     const int64_t observed_us = esp_timer_get_time();
     portENTER_CRITICAL(&mailbox_lock);
     actions.start_us = entered_us;
-    const bool confirmed = ModbusTask_FeedbackFresh(observed_us) && feedback.start_us == entered_us &&
-        feedback.start_confirmed && !actions.disarm && !actions.recheck;
+    const bool confirmed = ModbusTask_FeedbackFresh(observed_us) &&
+                           feedback.start_us == entered_us && feedback.start_confirmed &&
+                           !actions.disarm && !actions.recheck;
     portEXIT_CRITICAL(&mailbox_lock);
     return confirmed;
 }
@@ -211,14 +217,15 @@ bool ModbusTask_StartConfirmed(int64_t entered_us)
 
 bool ModbusTask_StopConfirmed(int64_t entered_us, float maximum_hz)
 {
-    if (!isfinite(maximum_hz) || maximum_hz < 0) return false;
+    if (!isfinite(maximum_hz) || maximum_hz < 0)
+        return false;
     const int64_t observed_us = esp_timer_get_time();
     portENTER_CRITICAL(&mailbox_lock);
     actions.stop_us = entered_us;
     actions.stop_hz = maximum_hz;
-    const bool confirmed = ModbusTask_FeedbackFresh(observed_us) && feedback.stop_us == entered_us &&
-        feedback.stop_hz == maximum_hz && feedback.stop_confirmed &&
-        !actions.disarm && !actions.recheck;
+    const bool confirmed = ModbusTask_FeedbackFresh(observed_us) &&
+                           feedback.stop_us == entered_us && feedback.stop_hz == maximum_hz &&
+                           feedback.stop_confirmed && !actions.disarm && !actions.recheck;
     portEXIT_CRITICAL(&mailbox_lock);
     return confirmed;
 }
@@ -244,9 +251,12 @@ static void ModbusTask_Cycle(void)
     previous_service_us = started_us;
     const uint32_t period = MODBUS_TASK_PERIOD_MS * 1000u;
     const uint32_t jitter = gap > period ? gap - period : period - gap;
-    if (gap > max_service_gap_us) max_service_gap_us = gap;
-    if (gap && jitter > max_jitter_us) max_jitter_us = jitter;
-    if (!driver_initialized && started_us - last_init_attempt_us >= 1000000) {
+    if (gap > max_service_gap_us)
+        max_service_gap_us = gap;
+    if (gap && jitter > max_jitter_us)
+        max_jitter_us = jitter;
+    if (!driver_initialized && started_us - last_init_attempt_us >= 1000000)
+    {
         last_init_attempt_us = started_us;
         driver_initialized = V20Modbus_Init();
         V20Modbus_Disarm();
@@ -261,53 +271,73 @@ static void ModbusTask_Cycle(void)
     (void)xQueuePeek(motor_requests, &request, 0);
     (void)xQueuePeek(safety_status, &safety, 0);
     const bool safe = SafetyTime_Fresh(&safety, (uint32_t)(esp_timer_get_time() / 1000)) &&
-        safety.commissioned && safety.relay_ok && safety.outputs_ok && !safety.estop_pressed &&
-        (!safety.vfd_fault_available || !safety.vfd_fault) &&
-        (!safety.contactor_available || safety.contactor_ok) && SafetyIO_Fault() == FAULT_NONE;
+                      safety.commissioned && safety.relay_ok && safety.outputs_ok &&
+                      !safety.estop_pressed && (!safety.vfd_fault_available || !safety.vfd_fault) &&
+                      (!safety.contactor_available || safety.contactor_ok) &&
+                      SafetyIO_Fault() == FAULT_NONE;
     const bool stop = !safety.stop_ok || SafetyIO_StopPending();
     request.run = request.run && request.permissive && !request.coast && !stop;
-    if (command.disarm || !safe || stop) {
-        if (command.disarm || !inhibit_seen) V20Modbus_Disarm();
+    if (command.disarm || !safe || stop)
+    {
+        if (command.disarm || !inhibit_seen)
+            V20Modbus_Disarm();
         ModbusTask_ClearArm(&command);
         command.arm = false;
     }
-    if (command.recheck) {
+    if (command.recheck)
+    {
         command_fault = execution_fault = false; /* Accepted physical RESET only. */
         V20Modbus_RequestRecheck();
     }
-    if (command.fault_ack && safe && !stop) (void)V20Modbus_RequestFaultAck();
-    if (command.arm) {
-        const bool fresh = (TickType_t)(xTaskGetTickCount() - request.tick) < pdMS_TO_TICKS(V20_MAX_REQUEST_AGE_MS);
-        if (safe && request.run && request.epoch == command.arm_epoch && fresh &&
-            !command_fault && !execution_fault) {
-            if (!V20Modbus_Arm()) command_fault = true;
+    if (command.fault_ack && safe && !stop)
+        (void)V20Modbus_RequestFaultAck();
+    if (command.arm)
+    {
+        const bool fresh = (TickType_t)(xTaskGetTickCount() - request.tick) <
+                           pdMS_TO_TICKS(V20_MAX_REQUEST_AGE_MS);
+        if (safe && request.run && request.epoch == command.arm_epoch && fresh && !command_fault &&
+            !execution_fault)
+        {
+            if (!V20Modbus_Arm())
+                command_fault = true;
             ModbusTask_ClearArm(&command);
-        } else if (started_us - command.arm_us >= (int64_t)V20_MAX_REQUEST_AGE_MS * 1000 || request.epoch > command.arm_epoch) {
+        }
+        else if (started_us - command.arm_us >= (int64_t)V20_MAX_REQUEST_AGE_MS * 1000 ||
+                 request.epoch > command.arm_epoch)
+        {
             command_fault = true;
             ModbusTask_ClearArm(&command);
         }
     }
-    if (command_fault || execution_fault) {
-        if (!inhibit_seen) V20Modbus_Disarm();
+    if (command_fault || execution_fault)
+    {
+        if (!inhibit_seen)
+            V20Modbus_Disarm();
         request.run = false;
     }
-    if (driver_initialized) V20Modbus_Service(&request, safe);
+    if (driver_initialized)
+        V20Modbus_Service(&request, safe);
     V20Modbus_GetStatus(&owner_status);
     const bool start_confirmed = V20Modbus_StartConfirmed(command.start_us);
     const bool stop_confirmed = V20Modbus_StopConfirmed(command.stop_us, command.stop_hz);
     /* High-water scans are diagnostic work, not a 1 kHz scheduling requirement. */
-    if (!last_stack_sample_us || started_us - last_stack_sample_us >= 1000000) {
+    if (!last_stack_sample_us || started_us - last_stack_sample_us >= 1000000)
+    {
         stack_free_bytes = uxTaskGetStackHighWaterMark(NULL);
         last_stack_sample_us = started_us;
     }
     const uint32_t execution_us = (uint32_t)(esp_timer_get_time() - started_us);
-    if (execution_us > max_service_us) max_service_us = execution_us;
-    if (execution_us >= V20_SERVICE_BUDGET_US) {
-        if (!execution_fault) V20Modbus_Disarm();
+    if (execution_us > max_service_us)
+        max_service_us = execution_us;
+    if (execution_us >= V20_SERVICE_BUDGET_US)
+    {
+        if (!execution_fault)
+            V20Modbus_Disarm();
         execution_fault = true;
         overruns++;
     }
-    if (command_fault || execution_fault) {
+    if (command_fault || execution_fault)
+    {
         owner_status.run_locked = true;
         owner_status.communication_ok = owner_status.ok = owner_status.ready = false;
         owner_status.run_authorized = owner_status.write_verification_pending = false;
@@ -324,12 +354,18 @@ static void ModbusTask_Cycle(void)
     owner_status.bus.task_reset_generation = command.reset_generation;
     owner_status.bus.task_published_ms = (uint32_t)(esp_timer_get_time() / 1000);
     ModbusFeedback completed = {
-        .initialized = driver_initialized, .published_us = esp_timer_get_time(),
-        .can_arm = owner_status.ready && owner_status.communication_ok && !owner_status.run_locked &&
-            owner_status.drive_fault_free && owner_status.status_valid && !owner_status.run_authorized,
-        .can_ack = V20_FAULT_ACK_VERIFIED && owner_status.status_valid && !owner_status.run_authorized &&
-            (owner_status.status & V20_STATUS_FAULT_BIT) != 0 && owner_status.reference_config_valid,
-        .start_us = command.start_us, .stop_us = command.stop_us, .stop_hz = command.stop_hz,
+        .initialized = driver_initialized,
+        .published_us = esp_timer_get_time(),
+        .can_arm = owner_status.ready && owner_status.communication_ok &&
+                   !owner_status.run_locked && owner_status.drive_fault_free &&
+                   owner_status.status_valid && !owner_status.run_authorized,
+        .can_ack = V20_FAULT_ACK_VERIFIED && owner_status.status_valid &&
+                   !owner_status.run_authorized &&
+                   (owner_status.status & V20_STATUS_FAULT_BIT) != 0 &&
+                   owner_status.reference_config_valid,
+        .start_us = command.start_us,
+        .stop_us = command.stop_us,
+        .stop_hz = command.stop_hz,
         .start_confirmed = start_confirmed && !command_fault && !execution_fault,
         .stop_confirmed = stop_confirmed && !command_fault && !execution_fault};
     (void)xQueueOverwrite(motor_status, &owner_status);
@@ -351,12 +387,14 @@ void ModbusTask(void *argument)
     V20Modbus_Disarm();
     last_init_attempt_us = esp_timer_get_time();
     TickType_t wake = xTaskGetTickCount();
-    for (;;) {
+    for (;;)
+    {
         ESP_ERROR_CHECK(esp_task_wdt_reset());
         ModbusTask_Cycle();
         /* Skip elapsed slots after a stall. Never spin/replay missed transactions. */
         const TickType_t now = xTaskGetTickCount();
-        if ((TickType_t)(now - wake) >= pdMS_TO_TICKS(MODBUS_TASK_PERIOD_MS)) wake = now;
+        if ((TickType_t)(now - wake) >= pdMS_TO_TICKS(MODBUS_TASK_PERIOD_MS))
+            wake = now;
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(MODBUS_TASK_PERIOD_MS));
     }
 }

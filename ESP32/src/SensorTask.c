@@ -38,7 +38,8 @@ void SensorTask(void *argument)
     ESP_LOGD("SensorTask", "Pressure tap acquisition initialized");
     for (;;)
     {
-        if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(CONTROL_CLOCK_TIMEOUT_MS))) continue;
+        if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(CONTROL_CLOCK_TIMEOUT_MS)))
+            continue;
         if (SensorLib_TapsStep(&taps))
         {
             xQueueOverwrite(pressure_taps, &taps);

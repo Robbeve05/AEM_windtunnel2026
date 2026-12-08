@@ -42,9 +42,11 @@ static void test_enabled_feedback_and_delayed_reply(void)
     boot();
     MotorRequest inflight = request(true, 50);
     assert(V20Modbus_Arm());
-    while (fake.run_commands == 0) step(&inflight, true, true);
+    while (fake.run_commands == 0)
+        step(&inflight, true, true);
     unsigned runs_sent = fake.run_commands;
-    V20Modbus_Disarm(); inflight.run=false;
+    V20Modbus_Disarm();
+    inflight.run = false;
     pump(&inflight, 60);
     assert(fake.run_commands == runs_sent && fake.stw == 0x047e && !status().run_authorized);
 
@@ -67,15 +69,19 @@ static void test_enabled_feedback_and_delayed_reply(void)
     /* Leave a response in the UART until after its timeout by fragmenting zero
      * available bytes; inject it during quarantine, never as a new response. */
     unsigned reads = fake.reads;
-    while (fake.reads == reads) step(&r, true, true);
+    while (fake.reads == reads)
+        step(&r, true, true);
     fake.rx_size = fake.rx_offset = 0; /* Lose this specific read reply. */
     pump(&r, 8);
     assert(!status().run_locked); /* First read timeout is recoverable. */
     unsigned errors = status().errors;
     uint8_t late[] = {1, 3, 4, 0x02, 0x37, 0, 0, 0, 0};
     uint16_t crc = V20Modbus_Crc16(late, 7);
-    late[7] = (uint8_t)crc; late[8] = (uint8_t)(crc >> 8);
-    memcpy(fake.rx, late, sizeof(late)); fake.rx_size = sizeof(late); fake.rx_offset = 0;
+    late[7] = (uint8_t)crc;
+    late[8] = (uint8_t)(crc >> 8);
+    memcpy(fake.rx, late, sizeof(late));
+    fake.rx_size = sizeof(late);
+    fake.rx_offset = 0;
     step(&r, true, true);
     assert(fake.rx_offset == fake.rx_size);
     assert(!status().operation_enabled); /* Drained, not decoded. */
@@ -84,13 +90,14 @@ static void test_enabled_feedback_and_delayed_reply(void)
     assert(status().recovered_transactions == 1 && status().retries == 1);
 
     /* Stop confirmation needs a read REQUEST after the acknowledged OFF1. */
-    V20Modbus_RequestRecheck(); pump(&r, 40);
+    V20Modbus_RequestRecheck();
+    pump(&r, 40);
     int64_t stop_us = now_us;
     V20Modbus_Disarm();
     run_until_command(&r);
     assert(!V20Modbus_StopConfirmed(stop_us, .1f));
-    for (unsigned i=0; i<40 && !V20Modbus_StopConfirmed(stop_us,.1f); ++i)
-        step(&r,true,true);
+    for (unsigned i = 0; i < 40 && !V20Modbus_StopConfirmed(stop_us, .1f); ++i)
+        step(&r, true, true);
     assert(V20Modbus_StopConfirmed(stop_us, .1f));
     /* MCU reboot destroys previous arm/ack history; stale RUN intent is inert. */
     assert(V20Modbus_Init());
@@ -116,7 +123,8 @@ static void test_fault_ack_gate(void)
     assert(!status().fault_ack_pending);
     if (V20_FAULT_ACK_VERIFIED)
     {
-        fake.status = 0x0239; pump(&r, 30);
+        fake.status = 0x0239;
+        pump(&r, 30);
         assert(V20Modbus_RequestFaultAck());
         step(&r, true, false); /* Safety loss cancels queued acknowledgment. */
         pump(&r, 50);
@@ -126,13 +134,25 @@ static void test_fault_ack_gate(void)
 
 static MachineInputs inputs(void)
 {
-    return (MachineInputs){.now_ms=1000,
-        .safety={.valid=true,.commissioned=true,.relay_ok=true,.stop_ok=true,
-                 .outputs_ok=true,.tick_ms=1000},
-        .sensor_ok=true,.pi_ok=true,.drive_ready=true,.drive_ok=true,.drive_fault_free=true,
-        .drive_communication_ok=true,.v20_response_received=true,.v20_modbus_initialized=true,
-        .v20_diagnostics_complete=true,.v20_configuration_valid=true,.v20_run_commissioned=true,
-        .stop_command_acknowledged=true};
+    return (MachineInputs){.now_ms = 1000,
+                           .safety = {.valid = true,
+                                      .commissioned = true,
+                                      .relay_ok = true,
+                                      .stop_ok = true,
+                                      .outputs_ok = true,
+                                      .tick_ms = 1000},
+                           .sensor_ok = true,
+                           .pi_ok = true,
+                           .drive_ready = true,
+                           .drive_ok = true,
+                           .drive_fault_free = true,
+                           .drive_communication_ok = true,
+                           .v20_response_received = true,
+                           .v20_modbus_initialized = true,
+                           .v20_diagnostics_complete = true,
+                           .v20_configuration_valid = true,
+                           .v20_run_commissioned = true,
+                           .stop_command_acknowledged = true};
 }
 
 static void test_startup_reset_gate(void)
@@ -146,7 +166,8 @@ static void test_startup_reset_gate(void)
     assert(m.state == STATE_FAULT && m.fault == FAULT_STARTUP_RESET_REQUIRED);
     assert(!m.reset_accepted && !m.permissive);
 
-    for (unsigned n = 0; n < 8; ++n) {
+    for (unsigned n = 0; n < 8; ++n)
+    {
         i.now_ms += 10;
         i.safety.tick_ms = i.now_ms;
         StateMachine_Step(&m, &i);
@@ -177,65 +198,107 @@ static void test_startup_reset_gate(void)
 
 static void test_state_phases(void)
 {
-    StateMachine m = {.state=STATE_WAIT};
+    StateMachine m = {.state = STATE_WAIT};
     MachineInputs i = inputs();
-    i.reset=true; StateMachine_Step(&m,&i);
+    i.reset = true;
+    StateMachine_Step(&m, &i);
     assert(m.state == STATE_WAIT && m.reset_pending);
-    i.reset=false; StateMachine_Step(&m,&i);
+    i.reset = false;
+    StateMachine_Step(&m, &i);
     assert(m.state == STATE_STOPPED_PREPARE && m.permissive);
     assert(!i.start_confirmed);
-    StateMachine_Step(&m,&i); assert(m.state == STATE_STOPPED_PREPARE);
-    i.stopped_prepared=true; StateMachine_Step(&m,&i);
+    StateMachine_Step(&m, &i);
+    assert(m.state == STATE_STOPPED_PREPARE);
+    i.stopped_prepared = true;
+    StateMachine_Step(&m, &i);
     assert(m.state == STATE_READY && m.permissive);
-    i.start=true; StateMachine_Step(&m,&i);
+    i.start = true;
+    StateMachine_Step(&m, &i);
     assert(m.state == STATE_STARTING);
-    i.start=false; StateMachine_Step(&m,&i); assert(m.state == STATE_STARTING);
-    i.start_confirmed=true; i.drive_operation_enabled=true;
-    StateMachine_Step(&m,&i); assert(m.state == STATE_RUNNING);
-    i.drive_operation_enabled=false;
-    StateMachine_Step(&m,&i); assert(m.fault == FAULT_DRIVE_INHIBIT);
-    i = inputs(); m=(StateMachine){.state=STATE_READY};
-    i.start=true; StateMachine_Step(&m,&i);
-    i.start=false; i.now_ms += V20_START_TIMEOUT_MS; i.safety.tick_ms=i.now_ms;
-    StateMachine_Step(&m,&i); assert(m.fault == FAULT_START_TIMEOUT);
-    i=inputs(); m=(StateMachine){.state=STATE_STARTING}; i.stop=true;
-    StateMachine_Step(&m,&i); assert(m.state == STATE_STOP);
-    i=inputs(); m=(StateMachine){.state=STATE_READY}; i.v20_configuration_valid=false;
-    StateMachine_Step(&m,&i); assert(m.fault == FAULT_CONFIGURATION);
-    i=inputs(); m=(StateMachine){.state=STATE_READY}; i.drive_fault=true;
-    StateMachine_Step(&m,&i); assert(m.fault == FAULT_VFD);
-    i=inputs(); m=(StateMachine){.state=STATE_READY}; i.drive_communication_ok=false;
-    StateMachine_Step(&m,&i); assert(m.fault == FAULT_MODBUS);
+    i.start = false;
+    StateMachine_Step(&m, &i);
+    assert(m.state == STATE_STARTING);
+    i.start_confirmed = true;
+    i.drive_operation_enabled = true;
+    StateMachine_Step(&m, &i);
+    assert(m.state == STATE_RUNNING);
+    i.drive_operation_enabled = false;
+    StateMachine_Step(&m, &i);
+    assert(m.fault == FAULT_DRIVE_INHIBIT);
+    i = inputs();
+    m = (StateMachine){.state = STATE_READY};
+    i.start = true;
+    StateMachine_Step(&m, &i);
+    i.start = false;
+    i.now_ms += V20_START_TIMEOUT_MS;
+    i.safety.tick_ms = i.now_ms;
+    StateMachine_Step(&m, &i);
+    assert(m.fault == FAULT_START_TIMEOUT);
+    i = inputs();
+    m = (StateMachine){.state = STATE_STARTING};
+    i.stop = true;
+    StateMachine_Step(&m, &i);
+    assert(m.state == STATE_STOP);
+    i = inputs();
+    m = (StateMachine){.state = STATE_READY};
+    i.v20_configuration_valid = false;
+    StateMachine_Step(&m, &i);
+    assert(m.fault == FAULT_CONFIGURATION);
+    i = inputs();
+    m = (StateMachine){.state = STATE_READY};
+    i.drive_fault = true;
+    StateMachine_Step(&m, &i);
+    assert(m.fault == FAULT_VFD);
+    i = inputs();
+    m = (StateMachine){.state = STATE_READY};
+    i.drive_communication_ok = false;
+    StateMachine_Step(&m, &i);
+    assert(m.fault == FAULT_MODBUS);
 }
 
 static void test_model(void)
 {
-    V20Simulation v; V20Simulation_Init(&v);
-    v.relay_required=true; v.relay_permission=false;
-    V20Simulation_Step(&v,.01f);
-    assert((V20Simulation_Status(&v)&0x50u)==0x40u);
-    v.relay_permission=true;
-    V20Simulation_Command(&v,0x047e,0); V20Simulation_Step(&v,.01f);
-    assert((V20Simulation_Status(&v)&0x71u)==0x31u);
-    V20Simulation_Command(&v,0x047f,8192); V20Simulation_Step(&v,1);
-    assert(v.enabled && v.actual_hz>0);
-    v.off3=true; V20Simulation_Step(&v,1);
-    assert(!v.enabled && !(V20Simulation_Status(&v)&0x20u));
-    v.off3=false; V20Simulation_Command(&v,0x047f,8192); V20Simulation_Step(&v,1);
+    V20Simulation v;
+    V20Simulation_Init(&v);
+    v.relay_required = true;
+    v.relay_permission = false;
+    V20Simulation_Step(&v, .01f);
+    assert((V20Simulation_Status(&v) & 0x50u) == 0x40u);
+    v.relay_permission = true;
+    V20Simulation_Command(&v, 0x047e, 0);
+    V20Simulation_Step(&v, .01f);
+    assert((V20Simulation_Status(&v) & 0x71u) == 0x31u);
+    V20Simulation_Command(&v, 0x047f, 8192);
+    V20Simulation_Step(&v, 1);
+    assert(v.enabled && v.actual_hz > 0);
+    v.off3 = true;
+    V20Simulation_Step(&v, 1);
+    assert(!v.enabled && !(V20Simulation_Status(&v) & 0x20u));
+    v.off3 = false;
+    V20Simulation_Command(&v, 0x047f, 8192);
+    V20Simulation_Step(&v, 1);
     assert(!v.enabled); /* ON is not a fresh edge after inhibit. */
-    V20Simulation_Command(&v,0x047e,0);
-    v.fault=true; V20Simulation_Command(&v,0x04fe,0);
-    assert(!v.fault && !(v.control&1u));
-    v.fault=v.persistent_fault=true;
-    V20Simulation_Command(&v,0x047e,0); V20Simulation_Command(&v,0x04fe,0);
+    V20Simulation_Command(&v, 0x047e, 0);
+    v.fault = true;
+    V20Simulation_Command(&v, 0x04fe, 0);
+    assert(!v.fault && !(v.control & 1u));
+    v.fault = v.persistent_fault = true;
+    V20Simulation_Command(&v, 0x047e, 0);
+    V20Simulation_Command(&v, 0x04fe, 0);
     assert(v.fault);
-    v.fault=v.persistent_fault=false; v.off2=true;
-    V20Simulation_Step(&v,.01f); assert(!(V20Simulation_Status(&v)&0x10u));
-    V20Simulation_Init(&v); V20Simulation_Command(&v,0x047f,8192);
-    V20Simulation_Step(&v,1); float hz=v.actual_hz;
-    V20Simulation_Command(&v,0x047e,0); V20Simulation_Step(&v,.1f);
-    assert(!v.enabled && v.actual_hz<hz && v.actual_hz>0);
-    V20Simulation_Step(&v,10); assert(v.actual_hz==0);
+    v.fault = v.persistent_fault = false;
+    v.off2 = true;
+    V20Simulation_Step(&v, .01f);
+    assert(!(V20Simulation_Status(&v) & 0x10u));
+    V20Simulation_Init(&v);
+    V20Simulation_Command(&v, 0x047f, 8192);
+    V20Simulation_Step(&v, 1);
+    float hz = v.actual_hz;
+    V20Simulation_Command(&v, 0x047e, 0);
+    V20Simulation_Step(&v, .1f);
+    assert(!v.enabled && v.actual_hz < hz && v.actual_hz > 0);
+    V20Simulation_Step(&v, 10);
+    assert(v.actual_hz == 0);
 }
 
 /* Lose exactly one established heartbeat, preserving the fake's applied RUN.
@@ -249,7 +312,8 @@ static MotorRequest lost_heartbeat(void)
     pump(&r, 35);
     assert(status().operation_enabled && status().run_authorized);
     unsigned runs = fake.run_commands;
-    while (fake.run_commands == runs) step(&r, true, true);
+    while (fake.run_commands == runs)
+        step(&r, true, true);
     fake.rx_size = fake.rx_offset = 0;
     for (unsigned n = 0; n < 12 && !status().write_verification_pending; ++n)
         step(&r, true, true);
@@ -263,12 +327,14 @@ static MotorRequest lost_heartbeat(void)
 
 static void test_heartbeat_readback(void)
 {
-    for (unsigned damage = 0; damage <= 3; ++damage) {
+    for (unsigned damage = 0; damage <= 3; ++damage)
+    {
         MotorRequest r = lost_heartbeat();
         unsigned runs = fake.run_commands, reads = fake.reads;
         MotorStatus before = status();
         fake.damage = damage == 1 ? 1 : damage == 2 ? 5 : damage == 3 ? 3 : 0;
-        for (unsigned n = 0; n < 45 && status().write_verification_pending; ++n) {
+        for (unsigned n = 0; n < 45 && status().write_verification_pending; ++n)
+        {
             step(&r, true, true);
             assert(fake.run_commands == runs);
         }
@@ -277,21 +343,26 @@ static void test_heartbeat_readback(void)
         assert(after.valid_writes == before.valid_writes);
         assert(after.last_valid_process_data_ms == before.last_valid_process_data_ms);
         assert(!after.control_word_acknowledged_valid); /* Read is never a write ACK. */
-        if (damage == 0) {
+        if (damage == 0)
+        {
             assert(after.communication_ok && !after.run_locked);
             assert(after.recovery.write_readback_recovered == 1 && after.final_comm_errors == 0);
-        } else {
+        }
+        else
+        {
             assert(after.run_locked && after.final_comm_errors == 1);
             assert(after.recovery.write_readback_failed == 1 && !V20Modbus_Arm());
         }
     }
     /* Fresh Modbus replies with unsafe drive state cannot recover RUN. */
     const uint16_t unsafe[] = {0x023f, 0x0233, 0x0227, 0x0217, 0x0277, 0x0037};
-    for (unsigned n = 0; n < sizeof(unsafe)/sizeof(unsafe[0]); ++n) {
+    for (unsigned n = 0; n < sizeof(unsafe) / sizeof(unsafe[0]); ++n)
+    {
         MotorRequest r = lost_heartbeat();
         fake.status = unsafe[n];
         unsigned runs = fake.run_commands;
-        while (status().write_verification_pending) step(&r, true, true);
+        while (status().write_verification_pending)
+            step(&r, true, true);
         assert(status().run_locked && fake.run_commands == runs);
         assert(status().recovery.write_readback_failed == 1);
     }
@@ -300,10 +371,12 @@ static void test_heartbeat_readback(void)
 static void test_readback_full_response_window(void)
 {
     MotorRequest r = lost_heartbeat();
-    unsigned runs=fake.run_commands;
-    fake.response_delay_us=70000;
-    while(status().write_verification_pending) {
-        step(&r,true,true); assert(fake.run_commands == runs);
+    unsigned runs = fake.run_commands;
+    fake.response_delay_us = 70000;
+    while (status().write_verification_pending)
+    {
+        step(&r, true, true);
+        assert(fake.run_commands == runs);
     }
     assert(status().recovery.write_readback_recovered == 1);
 }
@@ -311,12 +384,14 @@ static void test_readback_full_response_window(void)
 static void test_repeated_ambiguity_requires_new_ack(void)
 {
     MotorRequest r = lost_heartbeat();
-    while (status().write_verification_pending) step(&r,true,true);
+    while (status().write_verification_pending)
+        step(&r, true, true);
     assert(status().recovery.write_readback_recovered == 1);
-    unsigned runs=fake.run_commands;
-    while(fake.run_commands == runs) step(&r,true,true);
-    fake.rx_size=fake.rx_offset=0;
-    pump(&r,10);
+    unsigned runs = fake.run_commands;
+    while (fake.run_commands == runs)
+        step(&r, true, true);
+    fake.rx_size = fake.rx_offset = 0;
+    pump(&r, 10);
     assert(status().run_locked && status().recovery.write_readback_attempts == 1);
 }
 
@@ -324,55 +399,77 @@ static void test_heartbeat_cancellation(void)
 {
     /* Cancellation both during quarantine and after READ_STATUS was sent. */
     for (unsigned phase = 0; phase < 2; ++phase)
-    for (unsigned reason = 0; reason < 6; ++reason) {
-        MotorRequest r = lost_heartbeat();
-        if (phase) {
-            unsigned reads = fake.reads;
-            while (fake.reads == reads) step(&r, true, true);
+        for (unsigned reason = 0; reason < 6; ++reason)
+        {
+            MotorRequest r = lost_heartbeat();
+            if (phase)
+            {
+                unsigned reads = fake.reads;
+                while (fake.reads == reads)
+                    step(&r, true, true);
+            }
+            unsigned runs = fake.run_commands;
+            if (reason == 0)
+            {
+                V20Modbus_Disarm();
+                r.run = false;
+            }
+            if (reason == 1)
+                r.output = 40;
+            if (reason == 2)
+                r.epoch++;
+            if (reason == 3)
+                r.permissive = false;
+            if (reason == 4)
+                r.coast = true;
+            step(&r, true, reason != 5); /* physical E-stop safety loss */
+            assert(!status().write_verification_pending && status().run_locked);
+            pump(&r, 70);
+            assert(fake.run_commands == runs && !V20Modbus_Arm());
         }
-        unsigned runs = fake.run_commands;
-        if (reason == 0) { V20Modbus_Disarm(); r.run = false; }
-        if (reason == 1) r.output = 40;
-        if (reason == 2) r.epoch++;
-        if (reason == 3) r.permissive = false;
-        if (reason == 4) r.coast = true;
-        step(&r, true, reason != 5); /* physical E-stop safety loss */
-        assert(!status().write_verification_pending && status().run_locked);
-        pump(&r, 70);
-        assert(fake.run_commands == runs && !V20Modbus_Arm());
-    }
     MotorRequest r = lost_heartbeat();
     unsigned runs = fake.run_commands;
     /* A late write echo is drained, never treated as the status read. */
-    uint8_t late[] = {1,16,0,99,0,2,0,0};
-    uint16_t crc = V20Modbus_Crc16(late,6);
-    late[6]=(uint8_t)crc; late[7]=(uint8_t)(crc>>8);
-    memcpy(fake.rx,late,sizeof(late)); fake.rx_size=sizeof(late); fake.rx_offset=0;
-    step(&r,true,true);
+    uint8_t late[] = {1, 16, 0, 99, 0, 2, 0, 0};
+    uint16_t crc = V20Modbus_Crc16(late, 6);
+    late[6] = (uint8_t)crc;
+    late[7] = (uint8_t)(crc >> 8);
+    memcpy(fake.rx, late, sizeof(late));
+    fake.rx_size = sizeof(late);
+    fake.rx_offset = 0;
+    step(&r, true, true);
     assert(status().write_verification_pending && status().late_replies == 1);
-    while (status().write_verification_pending) {
-        step(&r,true,true); assert(fake.run_commands == runs);
+    while (status().write_verification_pending)
+    {
+        step(&r, true, true);
+        assert(fake.run_commands == runs);
     }
-    assert(status().recovery.write_readback_recovered + status().recovery.write_readback_failed == 1);
+    assert(status().recovery.write_readback_recovered + status().recovery.write_readback_failed ==
+           1);
     assert(status().valid_writes > 0 && !status().control_word_acknowledged_valid);
 
-    r = lost_heartbeat(); runs = fake.run_commands;
+    r = lost_heartbeat();
+    runs = fake.run_commands;
     now_us += 400000; /* Scheduling stall consumes watchdog/status budget. */
-    step(&r,true,true);
+    step(&r, true, true);
     assert(status().run_locked && !status().write_verification_pending);
-    pump(&r,80); assert(fake.run_commands == runs);
+    pump(&r, 80);
+    assert(fake.run_commands == runs);
 }
 
 static void test_changed_hsw_missing_ack(void)
 {
     boot();
     MotorRequest r = request(true, 50);
-    assert(V20Modbus_Arm()); fake.status=0x0237; pump(&r,35);
-    r.output=60;
-    unsigned runs=fake.run_commands;
-    while(fake.run_commands == runs) step(&r,true,true);
-    fake.rx_size=fake.rx_offset=0;
-    pump(&r,10);
+    assert(V20Modbus_Arm());
+    fake.status = 0x0237;
+    pump(&r, 35);
+    r.output = 60;
+    unsigned runs = fake.run_commands;
+    while (fake.run_commands == runs)
+        step(&r, true, true);
+    fake.rx_size = fake.rx_offset = 0;
+    pump(&r, 10);
     assert(status().run_locked && !status().write_verification_pending);
     assert(status().recovery.write_readback_attempts == 0);
 }
@@ -380,39 +477,49 @@ static void test_changed_hsw_missing_ack(void)
 static void test_verification_state_machine(void)
 {
     MachineInputs i = inputs();
-    StateMachine m = {.state=STATE_RUNNING, .reset_accepted=true};
+    StateMachine m = {.state = STATE_RUNNING, .reset_accepted = true};
     i.drive_operation_enabled = i.v20_status_valid = true;
     i.drive_write_verification_pending = true;
     i.drive_communication_ok = i.drive_ok = false;
-    StateMachine_Step(&m,&i);
+    StateMachine_Step(&m, &i);
     assert(m.state == STATE_RUNNING && m.permissive);
     i.stop = true;
-    StateMachine_Step(&m,&i);
+    StateMachine_Step(&m, &i);
     assert(m.state == STATE_STOP);
-    m=(StateMachine){.state=STATE_RUNNING}; i.stop=false; i.safety.estop_pressed=true;
-    StateMachine_Step(&m,&i);
+    m = (StateMachine){.state = STATE_RUNNING};
+    i.stop = false;
+    i.safety.estop_pressed = true;
+    StateMachine_Step(&m, &i);
     assert(m.fault == FAULT_EMERGENCY_STOP && !m.permissive);
-    i.safety.estop_pressed=false; i.drive_write_verification_pending=false;
-    StateMachine_Step(&m,&i);
+    i.safety.estop_pressed = false;
+    i.drive_write_verification_pending = false;
+    StateMachine_Step(&m, &i);
     assert(m.state == STATE_FAULT); /* release alone never resets */
-    m=(StateMachine){.state=STATE_STARTING}; i.drive_write_verification_pending=true;
-    StateMachine_Step(&m,&i);
+    m = (StateMachine){.state = STATE_STARTING};
+    i.drive_write_verification_pending = true;
+    StateMachine_Step(&m, &i);
     assert(m.fault == FAULT_MODBUS); /* no START inferred from uncertainty */
-    m=(StateMachine){.state=STATE_RUNNING}; i.drive_fault=true;
-    StateMachine_Step(&m,&i);
+    m = (StateMachine){.state = STATE_RUNNING};
+    i.drive_fault = true;
+    StateMachine_Step(&m, &i);
     assert(m.fault == FAULT_VFD);
 }
 
 static void test_heartbeat_entry_budget_and_stale_status(void)
 {
-    for (unsigned stale = 0; stale < 2; ++stale) {
-        boot(); MotorRequest r = request(true,30);
-        assert(V20Modbus_Arm()); fake.status=0x0237; pump(&r,35);
-        unsigned runs=fake.run_commands;
-        while(fake.run_commands == runs) step(&r,true,true);
-        fake.rx_size=fake.rx_offset=0;
+    for (unsigned stale = 0; stale < 2; ++stale)
+    {
+        boot();
+        MotorRequest r = request(true, 30);
+        assert(V20Modbus_Arm());
+        fake.status = 0x0237;
+        pump(&r, 35);
+        unsigned runs = fake.run_commands;
+        while (fake.run_commands == runs)
+            step(&r, true, true);
+        fake.rx_size = fake.rx_offset = 0;
         now_us += stale ? (int64_t)MOTOR_STATUS_TIMEOUT_MS * 1000 : 160000;
-        step(&r,true,true);
+        step(&r, true, true);
         assert(status().run_locked && !status().write_verification_pending);
         assert(status().recovery.write_readback_attempts == 0);
     }
@@ -433,6 +540,7 @@ int main(void)
     test_startup_reset_gate();
     test_state_phases();
     test_model();
-    puts("PASS STOP retries/run lock, delayed replies, fresh enabled/stop feedback, reboot, gated fault ACK, phases, independent drive model");
+    puts("PASS STOP retries/run lock, delayed replies, fresh enabled/stop feedback, reboot, gated "
+         "fault ACK, phases, independent drive model");
     return 0;
 }

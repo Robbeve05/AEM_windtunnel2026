@@ -2,11 +2,19 @@
 
 #pragma once
 #include "esp_err.h"
-static inline esp_err_t gpio_install_isr_service(int flags) {(void)flags;return ESP_OK;}
+static inline esp_err_t gpio_install_isr_service(int flags)
+{
+    (void)flags;
+    return ESP_OK;
+}
 
 #ifdef HOST_GPIO_EVENTS
 #include <stdint.h>
-typedef struct { uint64_t pin_bit_mask; int mode, intr_type; } gpio_config_t;
+typedef struct
+{
+    uint64_t pin_bit_mask;
+    int mode, intr_type;
+} gpio_config_t;
 #define GPIO_MODE_INPUT 1
 #define GPIO_INTR_DISABLE 0
 #define GPIO_INTR_ANYEDGE 3

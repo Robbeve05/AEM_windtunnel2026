@@ -117,7 +117,9 @@ static void process(const char *line)
     int active;
     if (sscanf(line, "SIM %31s %d %c", name, &active, &extra) == 2 && (active == 0 || active == 1))
     {
-        reply((SafetyIO_Simulate(name, active != 0) || V20Modbus_Simulate(name, active != 0)) ? "OK SIM\n" : "ERR SIM\n");
+        reply((SafetyIO_Simulate(name, active != 0) || V20Modbus_Simulate(name, active != 0))
+                  ? "OK SIM\n"
+                  : "ERR SIM\n");
         return;
     }
 #endif
@@ -168,7 +170,8 @@ static void process(const char *line)
         Telemetry current = {0};
         if (xQueuePeek(telemetry, &current, 0) != pdTRUE ||
             (c.type == CMD_MODE &&
-             (current.state == STATE_STARTING || current.state == STATE_RUNNING || current.state == STATE_STOP)) ||
+             (current.state == STATE_STARTING || current.state == STATE_RUNNING ||
+              current.state == STATE_STOP)) ||
             (c.type == CMD_FREQ && current.mode != MODE_MANUAL))
         {
             reply("ERR MODE_OR_STATE\n");
@@ -245,7 +248,7 @@ void PiCommunicationTask(void *argument)
             setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
             sent_fault_sequence = 0;
             connection = (PiHeartbeat){.tcp_connected = true,
-                .disconnect_sequence = connection.disconnect_sequence};
+                                       .disconnect_sequence = connection.disconnect_sequence};
             xQueueOverwrite(pi_heartbeat, &connection);
             used = 0;
             overflow = false;
@@ -295,8 +298,8 @@ void PiCommunicationTask(void *argument)
                 const bool heartbeat_received =
                     xQueuePeek(pi_heartbeat, &heartbeat, 0) == pdTRUE && heartbeat.connected;
                 const bool heartbeat_fresh =
-                    heartbeat_received &&
-                    (TickType_t)(xTaskGetTickCount() - heartbeat.tick) < pdMS_TO_TICKS(COMMAND_TIMEOUT_MS);
+                    heartbeat_received && (TickType_t)(xTaskGetTickCount() - heartbeat.tick) <
+                                              pdMS_TO_TICKS(COMMAND_TIMEOUT_MS);
                 const bool ethernet_link = Ethernet_LinkUp();
                 const bool ipv4_configured = Ethernet_HasIp();
                 PitotSample sample = {0};
@@ -373,45 +376,54 @@ void PiCommunicationTask(void *argument)
                     (unsigned long)t.exceptions, (unsigned long)t.exception_code,
                     (unsigned long)t.late_replies);
                 if (length > 0 && length < (int)sizeof(buffer) - 256)
-                    length += snprintf(buffer + length, sizeof(buffer) - length,
-                        " taps_seq=%lu taps_age_ms=%lu taps_available=%d taps_errors=%lu taps_updated=%u"
-                        " pitot_acquisition_us=%lu pitot_acquisition_max_us=%lu",
-                        (unsigned long)taps.sequence,
-                        taps_available ? (unsigned long)SensorLib_TicksToMilliseconds(
-                            (TickType_t)(sensor_now - taps.tick)) : (unsigned long)UINT32_MAX,
-                        taps_available, (unsigned long)taps.errors, (unsigned)taps.updated_mask,
-                        (unsigned long)sample.acquisition_us, (unsigned long)t.pitot_acquisition_max_us);
+                    length +=
+                        snprintf(buffer + length, sizeof(buffer) - length,
+                                 " taps_seq=%lu taps_age_ms=%lu taps_available=%d taps_errors=%lu "
+                                 "taps_updated=%u"
+                                 " pitot_acquisition_us=%lu pitot_acquisition_max_us=%lu",
+                                 (unsigned long)taps.sequence,
+                                 taps_available ? (unsigned long)SensorLib_TicksToMilliseconds(
+                                                      (TickType_t)(sensor_now - taps.tick))
+                                                : (unsigned long)UINT32_MAX,
+                                 taps_available, (unsigned long)taps.errors,
+                                 (unsigned)taps.updated_mask, (unsigned long)sample.acquisition_us,
+                                 (unsigned long)t.pitot_acquisition_max_us);
                 PitotDiagnostics pitot;
                 SensorLib_GetPitotDiagnostics(&pitot);
                 const TickType_t pitot_diagnostics_now = xTaskGetTickCount();
                 if (length > 0 && length < (int)sizeof(buffer) - 768)
-                    length += snprintf(buffer + length, sizeof(buffer) - length,
-                        " pitot_raw_count=%u pitot_status_bits=%u pitot_raw_pressure_pa=%.3f pitot_zero_offset_pa=%.3f pitot_corrected_pressure_pa=%.3f pitot_filtered_pressure_pa=%.3f pitot_pressure_pa=%.3f pitot_airspeed_ms=%.3f pitot_zero_samples=%lu pitot_calibrated=%lu pitot_sample_seq=%lu pitot_read_ok=%lu pitot_valid=%lu pitot_age_ms=%lu",
-                        (unsigned)pitot.pitot_raw_count,
-                        (unsigned)pitot.pitot_status_bits,
-                        pitot.pitot_raw_pressure_pa,
-                        pitot.pitot_zero_offset_pa,
-                        pitot.pitot_corrected_pressure_pa,
-                        pitot.pitot_filtered_pressure_pa,
-                        pitot.pitot_pressure_pa,
-                        pitot.pitot_airspeed_ms,
+                    length += snprintf(
+                        buffer + length, sizeof(buffer) - length,
+                        " pitot_raw_count=%u pitot_status_bits=%u pitot_raw_pressure_pa=%.3f "
+                        "pitot_zero_offset_pa=%.3f pitot_corrected_pressure_pa=%.3f "
+                        "pitot_filtered_pressure_pa=%.3f pitot_pressure_pa=%.3f "
+                        "pitot_airspeed_ms=%.3f pitot_zero_samples=%lu pitot_calibrated=%lu "
+                        "pitot_sample_seq=%lu pitot_read_ok=%lu pitot_valid=%lu pitot_age_ms=%lu",
+                        (unsigned)pitot.pitot_raw_count, (unsigned)pitot.pitot_status_bits,
+                        pitot.pitot_raw_pressure_pa, pitot.pitot_zero_offset_pa,
+                        pitot.pitot_corrected_pressure_pa, pitot.pitot_filtered_pressure_pa,
+                        pitot.pitot_pressure_pa, pitot.pitot_airspeed_ms,
                         (unsigned long)pitot.pitot_zero_samples,
                         (unsigned long)pitot.pitot_calibrated,
-                        (unsigned long)pitot.pitot_sample_seq,
-                        (unsigned long)pitot.pitot_read_ok,
+                        (unsigned long)pitot.pitot_sample_seq, (unsigned long)pitot.pitot_read_ok,
                         (unsigned long)pitot.pitot_valid,
-                        pitot.pitot_valid ? (unsigned long)SensorLib_TicksToMilliseconds(
-                            (TickType_t)(pitot_diagnostics_now - pitot.pitot_tick)) :
-                            (unsigned long)UINT32_MAX);
+                        pitot.pitot_valid
+                            ? (unsigned long)SensorLib_TicksToMilliseconds(
+                                  (TickType_t)(pitot_diagnostics_now - pitot.pitot_tick))
+                            : (unsigned long)UINT32_MAX);
                 if (length > 0 && length < (int)sizeof(buffer) - 768)
                 {
                     /* pitot_valid/pitot_age_ms above describe the held measurement;
                      * pitot_read_ok and these keys describe the latest attempt. */
-                    const PitotRejectReason reject = pitot_available ?
-                        SensorLib_PitotRejectReason(&sample, sensor_now, NULL) : PITOT_REJECT_NO_MEASUREMENT;
-                    length += snprintf(buffer + length, sizeof(buffer) - length,
-                        " pitot_address=0x%02x pitot_acquisition_ok=%d pitot_i2c_result=%s pitot_acquisition_result=%s"
-                        " pitot_reject_reason=%s pitot_velocity_ms=%.3f pitot_consecutive_failures=%lu"
+                    const PitotRejectReason reject =
+                        pitot_available ? SensorLib_PitotRejectReason(&sample, sensor_now, NULL)
+                                        : PITOT_REJECT_NO_MEASUREMENT;
+                    length += snprintf(
+                        buffer + length, sizeof(buffer) - length,
+                        " pitot_address=0x%02x pitot_acquisition_ok=%d pitot_i2c_result=%s "
+                        "pitot_acquisition_result=%s"
+                        " pitot_reject_reason=%s pitot_velocity_ms=%.3f "
+                        "pitot_consecutive_failures=%lu"
                         " pitot_consecutive_failures_max=%lu pitot_i2c_busy=%lu pitot_i2c_nack=%lu"
                         " pitot_i2c_timeout=%lu pitot_i2c_driver=%lu pitot_status_stale=%lu"
                         " pitot_status_diagnostic=%lu pitot_invalid_pressure=%lu",
@@ -430,8 +442,10 @@ void PiCommunicationTask(void *argument)
                 }
                 if (length > 0 && length < (int)sizeof(buffer))
                 {
-                    const int added = I2CBus_FormatDiagnostics(buffer + length, sizeof(buffer) - (size_t)length);
-                    if (added < 0) continue; /* Never transmit a truncated STATUS. */
+                    const int added =
+                        I2CBus_FormatDiagnostics(buffer + length, sizeof(buffer) - (size_t)length);
+                    if (added < 0)
+                        continue; /* Never transmit a truncated STATUS. */
                     length += added;
                 }
                 const StatusIndicator indication =
@@ -462,13 +476,15 @@ void PiCommunicationTask(void *argument)
                 FanCalibrationStatus cal;
                 FanCalibration_GetStatus(&cal);
                 if (length > 0 && length < (int)sizeof(buffer) - 256)
-                    length += snprintf(buffer + length, sizeof(buffer) - length,
+                    length += snprintf(
+                        buffer + length, sizeof(buffer) - length,
                         " output_i2c_result=%s output_i2c_raw_error=%d output_ack_valid=%d"
-                        " output_requested_image=%u output_confirmed_image=%u output_transaction_us=%lu",
-                        I2CBus_ResultName(output_failure->valid ?
-                            output_failure->bus_result : I2C_RESULT_COUNT),
-                        output_failure->driver_error,
-                        outputs.write_ack_valid, outputs.requested_image, outputs.confirmed_image,
+                        " output_requested_image=%u output_confirmed_image=%u "
+                        "output_transaction_us=%lu",
+                        I2CBus_ResultName(output_failure->valid ? output_failure->bus_result
+                                                                : I2C_RESULT_COUNT),
+                        output_failure->driver_error, outputs.write_ack_valid,
+                        outputs.requested_image, outputs.confirmed_image,
                         (unsigned long)output_failure->duration_us);
                 if (length > 0 && length < (int)sizeof(buffer) - 160)
                     length += snprintf(buffer + length, sizeof(buffer) - length,
@@ -488,41 +504,51 @@ void PiCommunicationTask(void *argument)
                                        EXTERNAL_STATUS_LEDS_ENABLED);
                 if (length > 0 && length < (int)sizeof(buffer) - 224)
                     length += snprintf(buffer + length, sizeof(buffer) - length,
-                        " first_fault_valid=%d first_fault_sequence=%lu"
-                        " fault_do1_off_observed_ms=%lu fault_off2_observed_ms=%lu fault_do1_shutdown_requested_us=%llu",
-                        t.first_fault.valid, (unsigned long)t.first_fault.sequence,
-                        (unsigned long)t.fault_do1_off_observed_ms,
-                        (unsigned long)t.fault_off2_observed_ms,
-                        (unsigned long long)t.fault_do1_shutdown_requested_us);
+                                       " first_fault_valid=%d first_fault_sequence=%lu"
+                                       " fault_do1_off_observed_ms=%lu fault_off2_observed_ms=%lu "
+                                       "fault_do1_shutdown_requested_us=%llu",
+                                       t.first_fault.valid, (unsigned long)t.first_fault.sequence,
+                                       (unsigned long)t.fault_do1_off_observed_ms,
+                                       (unsigned long)t.fault_off2_observed_ms,
+                                       (unsigned long long)t.fault_do1_shutdown_requested_us);
                 if (length > 0 && length < (int)sizeof(buffer) - 448)
-                    length += snprintf(buffer + length, sizeof(buffer) - length,
+                    length += snprintf(
+                        buffer + length, sizeof(buffer) - length,
                         " modbus_last_valid_response_ms=%lu modbus_last_valid_process_data_ms=%lu"
                         " modbus_max_process_data_gap_ms=%lu modbus_max_process_data_tx_gap_ms=%lu"
-                        " modbus_max_response_gap_ms=%lu modbus_valid_reads=%lu modbus_valid_writes=%lu"
-                        " modbus_crc_errors=%lu modbus_invalid_frames=%lu modbus_late_replies=%lu modbus_exceptions=%lu",
+                        " modbus_max_response_gap_ms=%lu modbus_valid_reads=%lu "
+                        "modbus_valid_writes=%lu"
+                        " modbus_crc_errors=%lu modbus_invalid_frames=%lu modbus_late_replies=%lu "
+                        "modbus_exceptions=%lu",
                         (unsigned long)motor.last_valid_response_ms,
                         (unsigned long)motor.last_valid_process_data_ms,
                         (unsigned long)motor.max_process_data_gap_ms,
                         (unsigned long)motor.max_process_data_tx_gap_ms,
-                        (unsigned long)motor.max_response_gap_ms,
-                        (unsigned long)motor.valid_reads, (unsigned long)motor.valid_writes,
-                        (unsigned long)motor.crc_errors, (unsigned long)motor.invalid_frames,
-                        (unsigned long)motor.late_replies, (unsigned long)motor.exceptions);
+                        (unsigned long)motor.max_response_gap_ms, (unsigned long)motor.valid_reads,
+                        (unsigned long)motor.valid_writes, (unsigned long)motor.crc_errors,
+                        (unsigned long)motor.invalid_frames, (unsigned long)motor.late_replies,
+                        (unsigned long)motor.exceptions);
                 if (length > 0 && length < (int)sizeof(buffer) - 240)
-                    length += snprintf(buffer + length, sizeof(buffer) - length,
-                        " configuration_failure_reason=%s configuration_start_ready=%d control_type=%u",
+                    length += snprintf(
+                        buffer + length, sizeof(buffer) - length,
+                        " configuration_failure_reason=%s configuration_start_ready=%d "
+                        "control_type=%u",
                         t.configuration.failure_reason ? t.configuration.failure_reason : "NONE",
                         t.configuration.start_ready, t.configuration.control_type);
                 if (length > 0 && length < (int)sizeof(buffer) - 256)
-                    length += snprintf(buffer + length, sizeof(buffer) - length,
+                    length += snprintf(
+                        buffer + length, sizeof(buffer) - length,
                         " modbus_transaction_id=%lu modbus_transaction_pending=%d modbus_rtt_us=%lu"
-                        " modbus_rtt_max_us=%lu modbus_enqueue_us=%lu modbus_rx_bytes=%u modbus_expected_rx_bytes=%u",
+                        " modbus_rtt_max_us=%lu modbus_enqueue_us=%lu modbus_rx_bytes=%u "
+                        "modbus_expected_rx_bytes=%u",
                         (unsigned long)motor.transaction.id, motor.transaction.pending,
-                        (unsigned long)motor.transaction.rtt_us, (unsigned long)motor.transaction.max_rtt_us,
+                        (unsigned long)motor.transaction.rtt_us,
+                        (unsigned long)motor.transaction.max_rtt_us,
                         (unsigned long)motor.transaction.enqueue_us, motor.transaction.rx_bytes,
                         motor.transaction.expected_rx_bytes);
                 if (length > 0 && length < (int)sizeof(buffer) - 1024)
-                    length += snprintf(buffer + length, sizeof(buffer) - length,
+                    length += snprintf(
+                        buffer + length, sizeof(buffer) - length,
                         " modbus_wire_load_permille=%lu modbus_transactions_per_minute=%lu"
                         " modbus_write_cycle_us=%lu modbus_status_cycle_us=%lu"
                         " modbus_status_cycle_max_us=%lu modbus_write_jitter_max_us=%lu"
@@ -530,13 +556,18 @@ void PiCommunicationTask(void *argument)
                         " modbus_idle_us=%lu modbus_idle_min_us=%lu modbus_idle_max_us=%lu"
                         " modbus_service_gap_max_us=%lu modbus_retries=%lu"
                         " modbus_recovered_transactions=%lu modbus_final_comm_errors=%lu",
-                        (unsigned long)motor.bus.wire_load_permille, (unsigned long)motor.bus.transactions_per_minute,
-                        (unsigned long)motor.bus.write_cycle_us, (unsigned long)motor.bus.status_cycle_us,
-                        (unsigned long)motor.bus.max_status_cycle_us, (unsigned long)motor.bus.max_write_jitter_us,
-                        (unsigned long)motor.bus.write_deadline_misses, (unsigned long)motor.bus.max_transaction_us,
+                        (unsigned long)motor.bus.wire_load_permille,
+                        (unsigned long)motor.bus.transactions_per_minute,
+                        (unsigned long)motor.bus.write_cycle_us,
+                        (unsigned long)motor.bus.status_cycle_us,
+                        (unsigned long)motor.bus.max_status_cycle_us,
+                        (unsigned long)motor.bus.max_write_jitter_us,
+                        (unsigned long)motor.bus.write_deadline_misses,
+                        (unsigned long)motor.bus.max_transaction_us,
                         (unsigned long)motor.bus.last_idle_us, (unsigned long)motor.bus.min_idle_us,
-                        (unsigned long)motor.bus.max_idle_us, (unsigned long)motor.bus.max_service_gap_us,
-                        (unsigned long)motor.retries, (unsigned long)motor.recovered_transactions,
+                        (unsigned long)motor.bus.max_idle_us,
+                        (unsigned long)motor.bus.max_service_gap_us, (unsigned long)motor.retries,
+                        (unsigned long)motor.recovered_transactions,
                         (unsigned long)motor.final_comm_errors);
                 const ReadyDiagnostics *diag = &t.ready_diag;
                 if (length > 0 && length < (int)sizeof(buffer) - 3072)
@@ -609,7 +640,8 @@ void PiCommunicationTask(void *argument)
                         diag->sensor_data_fresh, diag->sensor_ok, ethernet_link, heartbeat_received,
                         heartbeat_fresh, diag->pi_ok);
                 if (length > 0 && length < (int)sizeof(buffer) - 180)
-                    length += snprintf(buffer + length, sizeof(buffer) - length,
+                    length += snprintf(
+                        buffer + length, sizeof(buffer) - length,
                         " diag_v20_run_locked=%d diag_v20_warning=%d diag_v20_fault_ack_pending=%d"
                         " diag_v20_stop_attempts=%lu",
                         motor.run_locked, motor.warning_active, motor.fault_ack_pending,
@@ -617,11 +649,12 @@ void PiCommunicationTask(void *argument)
                 for (int tap = 0; tap < 16 && length > 0 && length < (int)sizeof(buffer) - 80;
                      tap++)
                     length += snprintf(buffer + length, sizeof(buffer) - length,
-                        " p%d=%.3f tap_age%d_ms=%lu", tap,
-                        (taps.taps_valid & (1u << tap)) ? taps.taps[tap] : 0.0f, tap,
-                        taps_available && (taps.taps_valid & (1u << tap)) ?
-                            (unsigned long)((sensor_now - taps.tap_ticks[tap]) * portTICK_PERIOD_MS) :
-                            (unsigned long)UINT32_MAX);
+                                       " p%d=%.3f tap_age%d_ms=%lu", tap,
+                                       (taps.taps_valid & (1u << tap)) ? taps.taps[tap] : 0.0f, tap,
+                                       taps_available && (taps.taps_valid & (1u << tap))
+                                           ? (unsigned long)((sensor_now - taps.tap_ticks[tap]) *
+                                                             portTICK_PERIOD_MS)
+                                           : (unsigned long)UINT32_MAX);
                 if (length <= 0 || length >= (int)sizeof(buffer) - 2)
                 {
                     ESP_LOGE("PiCommunication", "STATUS frame exceeded buffer; frame discarded");
@@ -636,11 +669,15 @@ void PiCommunicationTask(void *argument)
                 FaultRecord record;
                 uint32_t lost;
                 for (unsigned i = 0; client >= 0 && i < FAULT_RECORD_CAPACITY &&
-                     FaultRecorder_ReadAfter(sent_fault_sequence, &record, &lost); ++i) {
+                                     FaultRecorder_ReadAfter(sent_fault_sequence, &record, &lost);
+                     ++i)
+                {
                     int n = FaultRecorder_Format(&record, buffer, sizeof(buffer));
-                    if (n < 0) break;
+                    if (n < 0)
+                        break;
                     reply(buffer);
-                    if (client >= 0) sent_fault_sequence = record.sequence;
+                    if (client >= 0)
+                        sent_fault_sequence = record.sequence;
                 }
             }
             sent = now;

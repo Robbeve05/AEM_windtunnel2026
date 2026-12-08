@@ -33,12 +33,12 @@
 typedef enum
 {
     PITOT_REJECT_NONE = 0,
-    PITOT_REJECT_NO_MEASUREMENT,     /* No valid measurement since boot (see last result). */
-    PITOT_REJECT_CALIBRATING,        /* Boot zero calibration not complete. */
-    PITOT_REJECT_SENSOR_DIAGNOSTIC,  /* Sensor reported a non-normal status. */
-    PITOT_REJECT_INVALID_PRESSURE,   /* Sensor reported an out-of-band pressure count. */
-    PITOT_REJECT_NOT_FINITE,         /* Held airspeed is not a finite number. */
-    PITOT_REJECT_EXPIRED,            /* Last valid measurement is SENSOR_TIMEOUT_MS or older. */
+    PITOT_REJECT_NO_MEASUREMENT,    /* No valid measurement since boot (see last result). */
+    PITOT_REJECT_CALIBRATING,       /* Boot zero calibration not complete. */
+    PITOT_REJECT_SENSOR_DIAGNOSTIC, /* Sensor reported a non-normal status. */
+    PITOT_REJECT_INVALID_PRESSURE,  /* Sensor reported an out-of-band pressure count. */
+    PITOT_REJECT_NOT_FINITE,        /* Held airspeed is not a finite number. */
+    PITOT_REJECT_EXPIRED,           /* Last valid measurement is SENSOR_TIMEOUT_MS or older. */
     PITOT_REJECT_COUNT
 } PitotRejectReason;
 
@@ -79,10 +79,12 @@ static inline PitotRejectReason SensorLib_PitotRejectReason(const PitotSample *s
     if (!sample)
         return PITOT_REJECT_NO_MEASUREMENT;
     if (!sample->valid)
-        return sample->invalidated_by == PITOT_ACQ_STATUS_DIAGNOSTIC ? PITOT_REJECT_SENSOR_DIAGNOSTIC :
-               sample->invalidated_by == PITOT_ACQ_INVALID_PRESSURE ? PITOT_REJECT_INVALID_PRESSURE :
-               sample->invalidated_by == PITOT_ACQ_CALIBRATING ? PITOT_REJECT_CALIBRATING :
-               PITOT_REJECT_NO_MEASUREMENT;
+        return sample->invalidated_by == PITOT_ACQ_STATUS_DIAGNOSTIC
+                   ? PITOT_REJECT_SENSOR_DIAGNOSTIC
+               : sample->invalidated_by == PITOT_ACQ_INVALID_PRESSURE
+                   ? PITOT_REJECT_INVALID_PRESSURE
+               : sample->invalidated_by == PITOT_ACQ_CALIBRATING ? PITOT_REJECT_CALIBRATING
+                                                                 : PITOT_REJECT_NO_MEASUREMENT;
     if (!isfinite(sample->value) || !isfinite(sample->pressure_pa))
         return PITOT_REJECT_NOT_FINITE;
     if (age >= pdMS_TO_TICKS(SENSOR_TIMEOUT_MS))
@@ -96,8 +98,8 @@ static inline PitotRejectReason SensorLib_PitotRejectReason(const PitotSample *s
 static inline const char *SensorLib_PitotRejectName(unsigned reason)
 {
     static const char *const names[PITOT_REJECT_COUNT] = {
-        "NONE", "NO_MEASUREMENT", "CALIBRATING", "SENSOR_DIAGNOSTIC",
-        "INVALID_PRESSURE", "NOT_FINITE", "EXPIRED"};
+        "NONE",       "NO_MEASUREMENT", "CALIBRATING", "SENSOR_DIAGNOSTIC", "INVALID_PRESSURE",
+        "NOT_FINITE", "EXPIRED"};
     return reason < PITOT_REJECT_COUNT ? names[reason] : "UNKNOWN";
 }
 
@@ -107,8 +109,8 @@ static inline const char *SensorLib_PitotRejectName(unsigned reason)
 static inline const char *SensorLib_PitotResultName(unsigned result)
 {
     static const char *const names[PITOT_ACQ_COUNT] = {
-        "NONE", "OK", "CALIBRATING", "I2C_BUSY", "I2C_NACK", "I2C_TIMEOUT",
-        "I2C_DRIVER", "STATUS_STALE", "STATUS_DIAGNOSTIC", "INVALID_PRESSURE"};
+        "NONE",        "OK",         "CALIBRATING",  "I2C_BUSY",          "I2C_NACK",
+        "I2C_TIMEOUT", "I2C_DRIVER", "STATUS_STALE", "STATUS_DIAGNOSTIC", "INVALID_PRESSURE"};
     return result < PITOT_ACQ_COUNT ? names[result] : "UNKNOWN";
 }
 
@@ -147,7 +149,8 @@ void SensorLib_SetFilter(float hz);
 float SensorLib_FilterHz(void);
 void Simulation_SetOutput(float value);
 
-typedef struct {
+typedef struct
+{
     uint16_t pitot_raw_count;
     uint8_t pitot_status_bits;
     float pitot_raw_pressure_pa, pitot_zero_offset_pa;
@@ -159,6 +162,5 @@ typedef struct {
 } PitotDiagnostics;
 /* Atomic snapshot: count/status are latest attempt, pressures last average. */
 void SensorLib_GetPitotDiagnostics(PitotDiagnostics *out);
-
 
 uint16_t SensorLib_TapsValidMask(const PressureTapSample *sample, TickType_t now);

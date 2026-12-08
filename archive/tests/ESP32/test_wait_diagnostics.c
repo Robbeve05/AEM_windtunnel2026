@@ -8,14 +8,15 @@ static MachineInputs ready_inputs(void)
 {
     return (MachineInputs){
         .now_ms = 100,
-        .safety = {
-            .valid = true,
-            .commissioned = true,
-            .relay_ok = true,
-            .stop_ok = true,
-            .outputs_ok = true,
-            .tick_ms = 100,
-        },
+        .safety =
+            {
+                .valid = true,
+                .commissioned = true,
+                .relay_ok = true,
+                .stop_ok = true,
+                .outputs_ok = true,
+                .tick_ms = 100,
+            },
         .sensor_ok = true,
         .drive_ready = true,
         .drive_ok = true,
@@ -44,7 +45,8 @@ int main(void)
     MachineInputs inputs = ready_inputs();
     assert(StateMachine_GetBlockingReasons(&machine, &inputs) == 0);
     StateMachine_Step(&machine, &inputs);
-    if (machine.state == STATE_STOPPED_PREPARE) {
+    if (machine.state == STATE_STOPPED_PREPARE)
+    {
         MachineInputs prepared = ready_inputs();
         StateMachine_Step(&machine, &prepared);
     }
@@ -125,8 +127,7 @@ int main(void)
     inputs.pi_ok = false;
     machine = (StateMachine){.state = STATE_WAIT};
     const uint32_t multiple = StateMachine_GetBlockingReasons(&machine, &inputs);
-    assert((multiple & WAIT_BLOCK_STOP_INPUT) &&
-           (multiple & WAIT_BLOCK_SAFETY_NOT_COMMISSIONED) &&
+    assert((multiple & WAIT_BLOCK_STOP_INPUT) && (multiple & WAIT_BLOCK_SAFETY_NOT_COMMISSIONED) &&
            (multiple & WAIT_BLOCK_SAFETY_RELAY) && (multiple & WAIT_BLOCK_SAFETY_OUTPUTS) &&
            (multiple & WAIT_BLOCK_SENSOR) && (multiple & WAIT_BLOCK_MODBUS_NOT_INITIALIZED) &&
            (multiple & WAIT_BLOCK_MODBUS_NO_RESPONSE) && (multiple & WAIT_BLOCK_PI) &&
@@ -185,10 +186,12 @@ int main(void)
     machine = (StateMachine){0};
     StateMachine_Init(&machine, 0);
     StateMachine_Step(&machine, &startup);
-    assert(machine.state == STATE_FAULT && machine.fault == FAULT_STARTUP_RESET_REQUIRED && !machine.reset_accepted);
+    assert(machine.state == STATE_FAULT && machine.fault == FAULT_STARTUP_RESET_REQUIRED &&
+           !machine.reset_accepted);
     startup.now_ms++;
     StateMachine_Step(&machine, &startup);
-    assert(machine.state == STATE_FAULT && machine.fault == FAULT_STARTUP_RESET_REQUIRED && !machine.reset_accepted);
+    assert(machine.state == STATE_FAULT && machine.fault == FAULT_STARTUP_RESET_REQUIRED &&
+           !machine.reset_accepted);
     startup.reset = true;
     startup.now_ms++;
     StateMachine_Step(&machine, &startup);
@@ -196,7 +199,8 @@ int main(void)
     startup.reset = false;
     startup.now_ms++;
     StateMachine_Step(&machine, &startup);
-    if (machine.state == STATE_STOPPED_PREPARE) {
+    if (machine.state == STATE_STOPPED_PREPARE)
+    {
         MachineInputs prepared = ready_inputs();
         StateMachine_Step(&machine, &prepared);
     }
@@ -207,13 +211,14 @@ int main(void)
     emergency_reset.reset = true;
     machine = (StateMachine){.state = STATE_FAULT, .fault = FAULT_EMERGENCY_STOP};
     StateMachine_Step(&machine, &emergency_reset);
-    assert(machine.state == STATE_WAIT && machine.fault == FAULT_NONE &&
-           machine.reset_accepted && !machine.reset_pending);
+    assert(machine.state == STATE_WAIT && machine.fault == FAULT_NONE && machine.reset_accepted &&
+           !machine.reset_pending);
     emergency_reset.sensor_ok = true;
     emergency_reset.reset = false;
     emergency_reset.now_ms++;
     StateMachine_Step(&machine, &emergency_reset);
-    if (machine.state == STATE_STOPPED_PREPARE) {
+    if (machine.state == STATE_STOPPED_PREPARE)
+    {
         MachineInputs prepared = ready_inputs();
         StateMachine_Step(&machine, &prepared);
     }
@@ -221,16 +226,17 @@ int main(void)
 
     MachineInputs new_fault = ready_inputs();
     new_fault.urgent_fault = FAULT_VFD;
-    machine = (StateMachine){.state = STATE_FAULT, .fault = FAULT_EMERGENCY_STOP,
-                             .reset_pending = true, .reset_accepted = true};
+    machine = (StateMachine){.state = STATE_FAULT,
+                             .fault = FAULT_EMERGENCY_STOP,
+                             .reset_pending = true,
+                             .reset_accepted = true};
     StateMachine_Step(&machine, &new_fault);
     assert(machine.state == STATE_FAULT && machine.reset_pending == false &&
            machine.reset_accepted == false);
     new_fault.reset = true;
     new_fault.now_ms++;
     StateMachine_Step(&machine, &new_fault);
-    assert(machine.state == STATE_FAULT && !machine.reset_pending &&
-           !machine.reset_accepted);
+    assert(machine.state == STATE_FAULT && !machine.reset_pending && !machine.reset_accepted);
     new_fault.reset = false;
     new_fault.urgent_fault = FAULT_NONE;
     new_fault.now_ms++;
@@ -239,44 +245,55 @@ int main(void)
     new_fault.reset = true;
     new_fault.now_ms++;
     StateMachine_Step(&machine, &new_fault);
-    assert(machine.state == STATE_WAIT && machine.fault == FAULT_NONE &&
-           machine.reset_accepted);
+    assert(machine.state == STATE_WAIT && machine.fault == FAULT_NONE && machine.reset_accepted);
     new_fault.reset = false;
     new_fault.now_ms++;
     StateMachine_Step(&machine, &new_fault);
-    if (machine.state == STATE_STOPPED_PREPARE) {
+    if (machine.state == STATE_STOPPED_PREPARE)
+    {
         MachineInputs prepared = ready_inputs();
         StateMachine_Step(&machine, &prepared);
     }
-    assert(machine.state == STATE_READY && machine.fault == FAULT_NONE &&
-           machine.reset_accepted);
+    assert(machine.state == STATE_READY && machine.fault == FAULT_NONE && machine.reset_accepted);
 
     const uint32_t reason_bits[] = {SAFETY_SNAPSHOT_INVALID, SAFETY_SNAPSHOT_STALE,
-        DIGITAL_OUTPUT_UNHEALTHY, SAFETY_NOT_COMMISSIONED};
-    for (unsigned k=0; k<4; ++k) {
-        MachineInputs trigger=ready_inputs();
-        trigger.timestamp_us=1234567; trigger.safety.raw_levels=0xa5;
-        trigger.do1_requested=true; trigger.do1_acknowledged=true; trigger.do_ack_valid=true;
-        if(k==0) trigger.safety.valid=false;
-        if(k==1) trigger.safety.tick_ms=trigger.now_ms-INPUT_TIMEOUT_MS;
-        if(k==2) trigger.safety.outputs_ok=false;
-        if(k==3) trigger.safety.commissioned=false;
-        StateMachine_Init(&machine,0); machine.state=STATE_READY;
-        StateMachine_Step(&machine,&trigger);
-        assert(machine.fault==FAULT_INTERLOCK && machine.interlock_decision_valid);
-        assert(machine.interlock_reason==reason_bits[k]);
-        assert(machine.interlock_previous_state==STATE_READY && machine.interlock_decision_us==1234567);
-        assert(!memcmp(&machine.interlock_inputs,&trigger,sizeof(trigger)));
-        MachineInputs saved=machine.interlock_inputs;
-        trigger.safety=ready_inputs().safety; trigger.timestamp_us++;
-        StateMachine_Step(&machine,&trigger);
-        assert(!memcmp(&machine.interlock_inputs,&saved,sizeof(saved)));
+                                    DIGITAL_OUTPUT_UNHEALTHY, SAFETY_NOT_COMMISSIONED};
+    for (unsigned k = 0; k < 4; ++k)
+    {
+        MachineInputs trigger = ready_inputs();
+        trigger.timestamp_us = 1234567;
+        trigger.safety.raw_levels = 0xa5;
+        trigger.do1_requested = true;
+        trigger.do1_acknowledged = true;
+        trigger.do_ack_valid = true;
+        if (k == 0)
+            trigger.safety.valid = false;
+        if (k == 1)
+            trigger.safety.tick_ms = trigger.now_ms - INPUT_TIMEOUT_MS;
+        if (k == 2)
+            trigger.safety.outputs_ok = false;
+        if (k == 3)
+            trigger.safety.commissioned = false;
+        StateMachine_Init(&machine, 0);
+        machine.state = STATE_READY;
+        StateMachine_Step(&machine, &trigger);
+        assert(machine.fault == FAULT_INTERLOCK && machine.interlock_decision_valid);
+        assert(machine.interlock_reason == reason_bits[k]);
+        assert(machine.interlock_previous_state == STATE_READY &&
+               machine.interlock_decision_us == 1234567);
+        assert(!memcmp(&machine.interlock_inputs, &trigger, sizeof(trigger)));
+        MachineInputs saved = machine.interlock_inputs;
+        trigger.safety = ready_inputs().safety;
+        trigger.timestamp_us++;
+        StateMachine_Step(&machine, &trigger);
+        assert(!memcmp(&machine.interlock_inputs, &saved, sizeof(saved)));
     }
-    MachineInputs dedicated=ready_inputs();
-    StateMachine_Init(&machine,0); machine.state=STATE_READY;
-    dedicated.safety.relay_ok=false;
-    StateMachine_Step(&machine,&dedicated);
-    assert(machine.fault==FAULT_SAFETY_FEEDBACK && !machine.interlock_decision_valid);
+    MachineInputs dedicated = ready_inputs();
+    StateMachine_Init(&machine, 0);
+    machine.state = STATE_READY;
+    dedicated.safety.relay_ok = false;
+    StateMachine_Step(&machine, &dedicated);
+    assert(machine.fault == FAULT_SAFETY_FEEDBACK && !machine.interlock_decision_valid);
 
     puts("PASS WAIT readiness blocker diagnostics and unchanged READY transition");
     return 0;

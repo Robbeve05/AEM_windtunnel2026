@@ -162,7 +162,8 @@ static void ResetAveraging(void)
 
 bool SensorLib_PitotStep(PitotSample *out)
 {
-    if (!out) return false;
+    if (!out)
+        return false;
     *out = (PitotSample){.sequence = ++sequence_count};
     float p = 0.0f, temp = 0.0f;
     bool valid_read = false;
@@ -187,10 +188,10 @@ bool SensorLib_PitotStep(PitotSample *out)
     acquisition_us = (uint32_t)(esp_timer_get_time() - started);
     if (!received)
     {
-        result = transaction.result == I2C_RESULT_BUSY ? PITOT_ACQ_I2C_BUSY :
-                 transaction.result == I2C_RESULT_NACK ? PITOT_ACQ_I2C_NACK :
-                 transaction.result == I2C_RESULT_TIMEOUT ? PITOT_ACQ_I2C_TIMEOUT :
-                 PITOT_ACQ_I2C_DRIVER;
+        result = transaction.result == I2C_RESULT_BUSY      ? PITOT_ACQ_I2C_BUSY
+                 : transaction.result == I2C_RESULT_NACK    ? PITOT_ACQ_I2C_NACK
+                 : transaction.result == I2C_RESULT_TIMEOUT ? PITOT_ACQ_I2C_TIMEOUT
+                                                            : PITOT_ACQ_I2C_DRIVER;
     }
     else
     {
@@ -209,7 +210,8 @@ bool SensorLib_PitotStep(PitotSample *out)
         else
         {
             p = ((float)count - 0.1f * 16383.0f) * (PITOT_MAX_PA - PITOT_MIN_PA) /
-                (0.8f * 16383.0f) + PITOT_MIN_PA;
+                    (0.8f * 16383.0f) +
+                PITOT_MIN_PA;
             temp = 200.0f * ((raw[2] << 3) | (raw[3] >> 5)) / 2047.0f - 50.0f;
             valid_read = isfinite(p) && isfinite(temp);
             if (!valid_read)
@@ -222,8 +224,8 @@ bool SensorLib_PitotStep(PitotSample *out)
     bool accepted = false;
     if (valid_read)
     {
-        if (restart_window || (has_valid_read &&
-            (TickType_t)(now_tick - last_valid_read_tick) >= pdMS_TO_TICKS(SENSOR_TIMEOUT_MS)))
+        if (restart_window || (has_valid_read && (TickType_t)(now_tick - last_valid_read_tick) >=
+                                                     pdMS_TO_TICKS(SENSOR_TIMEOUT_MS)))
         {
             ResetAveraging();
             restart_window = false;
@@ -245,7 +247,8 @@ bool SensorLib_PitotStep(PitotSample *out)
         pressure_window[window_index] = p;
         temperature_window[window_index] = temp;
         window_index = (window_index + 1u) % PITOT_AVERAGE_SAMPLES;
-        if (samples_in_window < PITOT_AVERAGE_SAMPLES) samples_in_window++;
+        if (samples_in_window < PITOT_AVERAGE_SAMPLES)
+            samples_in_window++;
         raw_average = window_pressure / samples_in_window;
         temperature_c = window_temperature / samples_in_window;
 #if !SIMULATION_MODE
@@ -253,7 +256,8 @@ bool SensorLib_PitotStep(PitotSample *out)
         {
             const float corrected = raw_average - zero_pressure;
             const int64_t now = esp_timer_get_time();
-            if (!previous_us) filtered_pressure = corrected;
+            if (!previous_us)
+                filtered_pressure = corrected;
             else
             {
                 const float dt = (float)(now - previous_us) / 1000000.0f;
@@ -442,9 +446,9 @@ bool SensorLib_TapsStep(PressureTapSample *out)
             if (success)
             {
                 aggregate->taps[channel] = ((float)raw - ABP2_OUTPUT_MIN) *
-                                              (ABP2_MAX_PA - ABP2_MIN_PA) /
-                                              (ABP2_OUTPUT_MAX - ABP2_OUTPUT_MIN) +
-                                          ABP2_MIN_PA;
+                                               (ABP2_MAX_PA - ABP2_MIN_PA) /
+                                               (ABP2_OUTPUT_MAX - ABP2_OUTPUT_MIN) +
+                                           ABP2_MIN_PA;
                 aggregate->tap_ticks[channel] = xTaskGetTickCount();
                 aggregate->taps_valid |= (uint16_t)(1u << channel);
             }
@@ -486,7 +490,8 @@ bool SensorLib_TapsStep(PressureTapSample *out)
 
 void SensorLib_GetPitotDiagnostics(PitotDiagnostics *out)
 {
-    if (!out) return;
+    if (!out)
+        return;
     portENTER_CRITICAL(&config_lock);
     *out = diagnostics;
     portEXIT_CRITICAL(&config_lock);
@@ -497,7 +502,8 @@ void SensorLib_GetPitotDiagnostics(PitotDiagnostics *out)
 
 uint16_t SensorLib_TapsValidMask(const PressureTapSample *sample, TickType_t now)
 {
-    if (!sample) return 0;
+    if (!sample)
+        return 0;
     uint16_t mask = sample->taps_valid;
     for (unsigned i = 0; i < 16; ++i)
         if ((TickType_t)(now - sample->tap_ticks[i]) >= pdMS_TO_TICKS(TAP_TIMEOUT_MS))

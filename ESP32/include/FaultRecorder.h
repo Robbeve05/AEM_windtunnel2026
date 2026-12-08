@@ -36,7 +36,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Public data structures
 
-typedef struct {
+typedef struct
+{
     uint32_t sequence, now_ms, safety_tick_ms, safety_sequence, age_ms, detail;
     uint16_t code, timeout_ms;
     uint8_t previous_state, manual_mode, flags, reason;

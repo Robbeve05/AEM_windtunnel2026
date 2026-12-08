@@ -109,15 +109,22 @@ bool DigitalOutputs_Init(void)
     state.last_written_image = inactive;
     state.last_ack_us = ok ? transaction.timestamp_us : 0;
     state.vfd_acknowledged = false;
-    if (!ok) {
+    if (!ok)
+    {
         state.write_errors++;
         state.last_event = state.last_unhealthy_event = (OutputDiagnosticEvent){
-            .valid = true, .timestamp_us = transaction.timestamp_us, .sequence = 1,
-            .duration_us = transaction.duration_us, .address = BOARD_DO_I2C_ADDRESS,
+            .valid = true,
+            .timestamp_us = transaction.timestamp_us,
+            .sequence = 1,
+            .duration_us = transaction.duration_us,
+            .address = BOARD_DO_I2C_ADDRESS,
             .operation = image_written ? OUTPUT_OP_DIRECTION : OUTPUT_OP_WRITE,
-            .reason = OUTPUT_I2C_FAILURE, .driver_error = transaction.driver_error,
-            .bus_result = transaction.result, .requested_image = inactive,
-            .last_written_image = inactive, .last_written_valid = image_written};
+            .reason = OUTPUT_I2C_FAILURE,
+            .driver_error = transaction.driver_error,
+            .bus_result = transaction.result,
+            .requested_image = inactive,
+            .last_written_image = inactive,
+            .last_written_valid = image_written};
     }
     portEXIT_CRITICAL(&state_lock);
     if (!ok)
@@ -181,13 +188,20 @@ static bool write_image(uint8_t image, I2CTransactionEvent *event)
 static void missing_ack_event(void)
 {
     portENTER_CRITICAL(&state_lock);
-    if (!state.last_event.valid || (state.initialized && state.last_event.reason != OUTPUT_ACK_MISSING)) {
-        OutputDiagnosticEvent e = {.valid = true, .timestamp_us = (uint64_t)esp_timer_get_time(),
-            .sequence = state.last_event.sequence + 1u, .address = BOARD_DO_I2C_ADDRESS,
-            .reason = OUTPUT_ACK_MISSING, .operation = OUTPUT_OP_NONE,
-            .requested_image = state.requested_image, .last_written_image = state.last_written_image,
-            .last_written_valid = state.last_written_valid,
-            .do1_requested = state.vfd_requested, .do1_acknowledged = state.vfd_acknowledged};
+    if (!state.last_event.valid ||
+        (state.initialized && state.last_event.reason != OUTPUT_ACK_MISSING))
+    {
+        OutputDiagnosticEvent e = {.valid = true,
+                                   .timestamp_us = (uint64_t)esp_timer_get_time(),
+                                   .sequence = state.last_event.sequence + 1u,
+                                   .address = BOARD_DO_I2C_ADDRESS,
+                                   .reason = OUTPUT_ACK_MISSING,
+                                   .operation = OUTPUT_OP_NONE,
+                                   .requested_image = state.requested_image,
+                                   .last_written_image = state.last_written_image,
+                                   .last_written_valid = state.last_written_valid,
+                                   .do1_requested = state.vfd_requested,
+                                   .do1_acknowledged = state.vfd_acknowledged};
         state.last_event = state.last_unhealthy_event = e;
     }
     portEXIT_CRITICAL(&state_lock);
@@ -197,7 +211,8 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
 {
     // Only VFD-enable relay writers take this mutex. FreeRTOS priority
     // inheritance applies.
-    if (!writer_lock || xSemaphoreTake(writer_lock, portMAX_DELAY) != pdTRUE) {
+    if (!writer_lock || xSemaphoreTake(writer_lock, portMAX_DELAY) != pdTRUE)
+    {
         missing_ack_event();
         return false;
     }
@@ -220,9 +235,9 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
     const uint64_t shutdown_requested_us = shutdown ? now_us : 0;
 
     portENTER_CRITICAL(&state_lock);
-    const bool write_required = !state.confirmed_valid || !state.write_ack_valid ||
-        !state.last_written_valid || state.last_written_image != image ||
-        now_us < state.last_ack_us ||
+    const bool write_required =
+        !state.confirmed_valid || !state.write_ack_valid || !state.last_written_valid ||
+        state.last_written_image != image || now_us < state.last_ack_us ||
         now_us - state.last_ack_us >= (uint64_t)OUTPUT_ACK_HEARTBEAT_MS * 1000u;
     portEXIT_CRITICAL(&state_lock);
     if (!write_required)
@@ -260,18 +275,24 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
     if ((was_healthy && !ok) || shutdown)
     {
         OutputDiagnosticEvent e = {.valid = true,
-            .timestamp_us = transaction.timestamp_us,
-            .sequence = state.last_event.sequence + 1u,
-            .duration_us = transaction.duration_us, .address = BOARD_DO_I2C_ADDRESS,
-            .operation = OUTPUT_OP_WRITE,
-            .driver_error = transaction.driver_error, .bus_result = transaction.result,
-            .requested_image = image, .last_written_image = state.last_written_image,
-            .last_written_valid = state.last_written_valid,
-            .confirmed_image = state.confirmed_image, .ack_valid = ok,
-            .do1_requested = authorized, .do1_acknowledged = state.vfd_acknowledged,
-            .reason = !ok ? OUTPUT_I2C_FAILURE : OUTPUT_SOFTWARE_SHUTDOWN};
+                                   .timestamp_us = transaction.timestamp_us,
+                                   .sequence = state.last_event.sequence + 1u,
+                                   .duration_us = transaction.duration_us,
+                                   .address = BOARD_DO_I2C_ADDRESS,
+                                   .operation = OUTPUT_OP_WRITE,
+                                   .driver_error = transaction.driver_error,
+                                   .bus_result = transaction.result,
+                                   .requested_image = image,
+                                   .last_written_image = state.last_written_image,
+                                   .last_written_valid = state.last_written_valid,
+                                   .confirmed_image = state.confirmed_image,
+                                   .ack_valid = ok,
+                                   .do1_requested = authorized,
+                                   .do1_acknowledged = state.vfd_acknowledged,
+                                   .reason = !ok ? OUTPUT_I2C_FAILURE : OUTPUT_SOFTWARE_SHUTDOWN};
         state.last_event = e;
-        if (!ok) state.last_unhealthy_event = e;
+        if (!ok)
+            state.last_unhealthy_event = e;
     }
     portEXIT_CRITICAL(&state_lock);
     xSemaphoreGive(writer_lock);

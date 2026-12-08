@@ -69,7 +69,8 @@ void StateMachine_Init(StateMachine *m, uint32_t now)
 
 const char *StateMachine_Name(SystemState_t s)
 {
-    static const char *names[] = {"INIT", "WAIT", "READY", "RUNNING", "STOP", "FAULT", "STOPPED_PREPARE", "STARTING"};
+    static const char *names[] = {"INIT", "WAIT",  "READY",           "RUNNING",
+                                  "STOP", "FAULT", "STOPPED_PREPARE", "STARTING"};
     return (unsigned)s < 8 ? names[s] : "UNKNOWN";
 }
 
@@ -83,10 +84,10 @@ const char *StateMachine_Name(SystemState_t s)
 const char *FaultReason_Name(FaultReason_t f)
 {
     static const char *names[] = {
-        "NONE",          "EMERGENCY_STOP",  "SAFETY_FEEDBACK", "VFD",       "MODBUS",  "SENSOR",
-        "PI_CONNECTION", "CONTROL_OVERRUN", "CLOCK_TIMEOUT",   "INTERLOCK", "INTERNAL",
-        "DRIVE_INHIBIT", "CONFIGURATION", "START_TIMEOUT", "INITIALIZATION",
-        "STARTUP_RESET_REQUIRED"};
+        "NONE",          "EMERGENCY_STOP", "SAFETY_FEEDBACK", "VFD",
+        "MODBUS",        "SENSOR",         "PI_CONNECTION",   "CONTROL_OVERRUN",
+        "CLOCK_TIMEOUT", "INTERLOCK",      "INTERNAL",        "DRIVE_INHIBIT",
+        "CONFIGURATION", "START_TIMEOUT",  "INITIALIZATION",  "STARTUP_RESET_REQUIRED"};
     return (unsigned)f < sizeof(names) / sizeof(names[0]) ? names[f] : "INTERNAL";
 }
 
@@ -256,12 +257,12 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
     /* Only established RUNNING may tolerate bounded uncertainty. All drive,
      * safety and process predicates below remain active. */
     const bool verifying = m->state == STATE_RUNNING && i->drive_write_verification_pending &&
-        !i->drive_run_locked && i->v20_status_valid && i->drive_operation_enabled &&
-        i->drive_ready && i->drive_fault_free;
+                           !i->drive_run_locked && i->v20_status_valid &&
+                           i->drive_operation_enabled && i->drive_ready && i->drive_fault_free;
     bool stopped_process = pitot_permits(i) && i->v20_diagnostics_complete &&
-                   (i->drive_communication_ok || verifying) && !i->drive_run_locked &&
-                   i->drive_fault_free && i->pi_ok &&
-                   i->v20_configuration_valid && (SIMULATION_MODE || i->v20_run_commissioned);
+                           (i->drive_communication_ok || verifying) && !i->drive_run_locked &&
+                           i->drive_fault_free && i->pi_ok && i->v20_configuration_valid &&
+                           (SIMULATION_MODE || i->v20_run_commissioned);
     bool process = stopped_process && i->drive_ready && (i->drive_ok || verifying);
     /* Emergency has priority over the first latched non-emergency cause. */
     if (i->safety.estop_pressed)
@@ -276,17 +277,18 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
         StateMachine_Fault(m, FAULT_SAFETY_FEEDBACK, i->now_ms);
     if (m->state != STATE_INIT && (!fresh || !i->safety.outputs_ok))
         interlock_fault(m, i,
-            (!i->safety.valid ? SAFETY_SNAPSHOT_INVALID :
-             !fresh ? SAFETY_SNAPSHOT_STALE : 0u) |
-            (!i->safety.outputs_ok ? DIGITAL_OUTPUT_UNHEALTHY : 0u));
+                        (!i->safety.valid ? SAFETY_SNAPSHOT_INVALID
+                         : !fresh         ? SAFETY_SNAPSHOT_STALE
+                                          : 0u) |
+                            (!i->safety.outputs_ok ? DIGITAL_OUTPUT_UNHEALTHY : 0u));
     if (i->safety.vfd_fault_available && i->safety.vfd_fault)
         StateMachine_Fault(m, FAULT_VFD, i->now_ms);
     if (i->safety.contactor_available && !i->safety.contactor_ok)
         StateMachine_Fault(m, FAULT_SAFETY_FEEDBACK, i->now_ms);
     if (i->timing_fault != FAULT_NONE)
         StateMachine_Fault(m, i->timing_fault, i->now_ms);
-    if (m->state == STATE_READY || m->state == STATE_STARTING ||
-        m->state == STATE_RUNNING || m->state == STATE_STOP || m->state == STATE_STOPPED_PREPARE)
+    if (m->state == STATE_READY || m->state == STATE_STARTING || m->state == STATE_RUNNING ||
+        m->state == STATE_STOP || m->state == STATE_STOPPED_PREPARE)
     {
         if (!pitot_permits(i))
             StateMachine_Fault(m, FAULT_SENSOR, i->now_ms);
@@ -297,8 +299,8 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
             StateMachine_Fault(m, FAULT_MODBUS, i->now_ms);
         else if (!i->v20_configuration_valid)
             StateMachine_Fault(m, FAULT_CONFIGURATION, i->now_ms);
-        else if (((!i->drive_ready || (!i->drive_ok && !verifying)) && m->state != STATE_STOPPED_PREPARE &&
-                  !i->drive_run_locked) ||
+        else if (((!i->drive_ready || (!i->drive_ok && !verifying)) &&
+                  m->state != STATE_STOPPED_PREPARE && !i->drive_run_locked) ||
                  (m->state == STATE_RUNNING && !i->drive_operation_enabled) ||
                  (m->state == STATE_READY && i->drive_operation_enabled))
             StateMachine_Fault(m, FAULT_DRIVE_INHIBIT, i->now_ms);
@@ -308,10 +310,11 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
             StateMachine_Fault(m, FAULT_PI_CONNECTION, i->now_ms);
         else if (!healthy)
             interlock_fault(m, i,
-                (!i->safety.valid ? SAFETY_SNAPSHOT_INVALID :
-                 !fresh ? SAFETY_SNAPSHOT_STALE : 0u) |
-                (!i->safety.outputs_ok ? DIGITAL_OUTPUT_UNHEALTHY : 0u) |
-                (!i->safety.commissioned ? SAFETY_NOT_COMMISSIONED : 0u));
+                            (!i->safety.valid ? SAFETY_SNAPSHOT_INVALID
+                             : !fresh         ? SAFETY_SNAPSHOT_STALE
+                                              : 0u) |
+                                (!i->safety.outputs_ok ? DIGITAL_OUTPUT_UNHEALTHY : 0u) |
+                                (!i->safety.commissioned ? SAFETY_NOT_COMMISSIONED : 0u));
     }
     if (i->reset && (m->state == STATE_WAIT || m->state == STATE_FAULT) && fresh &&
         !i->safety.estop_pressed && !i->safety.reset_pressed && i->safety.stop_ok &&
@@ -327,10 +330,9 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
         m->reset_pending = false;
     if (m->state == STATE_FAULT &&
         (m->fault == FAULT_EMERGENCY_STOP || m->fault == FAULT_STARTUP_RESET_REQUIRED) &&
-        m->reset_pending && fresh &&
-        i->safety.outputs_ok && i->safety.relay_ok && i->safety.stop_ok &&
-        !i->safety.estop_pressed && !i->safety.reset_pressed && i->urgent_fault == FAULT_NONE &&
-        i->timing_fault == FAULT_NONE)
+        m->reset_pending && fresh && i->safety.outputs_ok && i->safety.relay_ok &&
+        i->safety.stop_ok && !i->safety.estop_pressed && !i->safety.reset_pressed &&
+        i->urgent_fault == FAULT_NONE && i->timing_fault == FAULT_NONE)
     {
         m->fault = FAULT_NONE;
         m->reset_pending = false;
@@ -411,11 +413,11 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
         break;
     }
     /* Keep the non-safety OFF2 permissive through a healthy normal OFF1 ramp. */
-    m->permissive = healthy && process && m->fault == FAULT_NONE &&
-                    (m->state == STATE_STARTING || m->state == STATE_RUNNING || m->state == STATE_STOP);
-    if (m->reset_accepted &&
-        m->fault == FAULT_NONE && healthy && stopped_process && i->safety.stop_ok &&
-        i->stop_command_acknowledged &&
+    m->permissive =
+        healthy && process && m->fault == FAULT_NONE &&
+        (m->state == STATE_STARTING || m->state == STATE_RUNNING || m->state == STATE_STOP);
+    if (m->reset_accepted && m->fault == FAULT_NONE && healthy && stopped_process &&
+        i->safety.stop_ok && i->stop_command_acknowledged &&
         (m->state == STATE_STOPPED_PREPARE || m->state == STATE_READY))
         m->permissive = true;
 }

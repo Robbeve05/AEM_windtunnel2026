@@ -82,7 +82,6 @@ static void handle_client(int fd);
 
 bool OtaUpdate_Active(void)
 {
-
     return atomic_load(&active);
 }
 #if OTA_MAINTENANCE_ENABLED

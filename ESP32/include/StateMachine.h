@@ -56,7 +56,8 @@ typedef enum
 } FaultReason_t;
 /* Bits describe only predicates reached at an INTERLOCK decision. Dedicated
  * E-stop/relay/VFD/contactor faults retain their existing priority. */
-typedef enum {
+typedef enum
+{
     INTERLOCK_NONE = 0,
     SAFETY_SNAPSHOT_INVALID = 1u << 0,
     SAFETY_SNAPSHOT_STALE = 1u << 1,
@@ -102,7 +103,8 @@ typedef struct
     bool vfd_fault_available, vfd_fault, contactor_available, contactor_ok;
     bool start_pressed, reset_pressed;
     uint64_t timestamp_us;
-    uint32_t snapshot_sequence; /* InputHandler publication sequence, independent of button events. */
+    uint32_t
+        snapshot_sequence; /* InputHandler publication sequence, independent of button events. */
     uint32_t tick_ms, raw_levels, start_sequence, reset_sequence, start_ms, reset_ms;
 } SafetySnapshot;
 typedef struct

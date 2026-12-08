@@ -14,9 +14,15 @@
 #include "FaultSnapshot.h"
 
 static bool ethernet_up = true;
-bool Ethernet_LinkUp(void) { return ethernet_up; }
+bool Ethernet_LinkUp(void)
+{
+    return ethernet_up;
+}
 static DigitalOutputStatus output_status;
-bool I2CBus_Init(void) { return true; }
+bool I2CBus_Init(void)
+{
+    return true;
+}
 void DigitalOutputs_GetStatus(DigitalOutputStatus *status)
 {
     if (status != NULL)
@@ -25,9 +31,20 @@ void DigitalOutputs_GetStatus(DigitalOutputStatus *status)
 
 /* Calibration storage is exercised by the separate NVS host suite. */
 static bool calibration_enabled;
-bool FanCalibration_IsValid(void) { return calibration_enabled; }
-bool FanCalibration_ControlGate(bool safe) { (void)safe;return false; }
-float FanCalibration_GetBaseFrequency(float v,float f) { (void)v;return calibration_enabled?20.0f:f; }
+bool FanCalibration_IsValid(void)
+{
+    return calibration_enabled;
+}
+bool FanCalibration_ControlGate(bool safe)
+{
+    (void)safe;
+    return false;
+}
+float FanCalibration_GetBaseFrequency(float v, float f)
+{
+    (void)v;
+    return calibration_enabled ? 20.0f : f;
+}
 static Queue q[8];
 static PitotSample next_pitot;
 static unsigned pitot_reads;
@@ -45,13 +62,21 @@ static bool publish_safety_during_read;
 static bool stop_confirmed;
 static TaskHandle_t notified[4];
 static unsigned notification_count;
-static MotorStatus drive = {
-    .ready = true, .ok = true, .initialized = true, .response_received = true,
-    .status_healthy = true, .communication_ok = true, .drive_fault_free = true,
-    .operational_ready = true, .diagnostics_complete = true, .status_valid = true,
-    .reference_valid = true, .reference_config_valid = true, .status = 0x0231,
-    .stopped_command_acknowledged = true, .reference_value = 5000
-};
+static MotorStatus drive = {.ready = true,
+                            .ok = true,
+                            .initialized = true,
+                            .response_received = true,
+                            .status_healthy = true,
+                            .communication_ok = true,
+                            .drive_fault_free = true,
+                            .operational_ready = true,
+                            .diagnostics_complete = true,
+                            .status_valid = true,
+                            .reference_valid = true,
+                            .reference_config_valid = true,
+                            .status = 0x0231,
+                            .stopped_command_acknowledged = true,
+                            .reference_value = 5000};
 int64_t esp_timer_get_time(void)
 {
     return fake_us;
@@ -76,7 +101,7 @@ TickType_t xTaskGetTickCount(void)
 }
 void vTaskNotifyGiveFromISR(TaskHandle_t t, BaseType_t *w)
 {
-    notified[notification_count++]=t;
+    notified[notification_count++] = t;
     (void)w;
 }
 uint32_t ulTaskNotifyTake(int clear, TickType_t wait)
@@ -134,8 +159,13 @@ int xQueuePeek(QueueHandle_t p, void *dst, TickType_t wait)
     TEST_QUEUE_LOCK();
     assert(wait == 0);
     assert(p != pitot_samples); /* Control must never consume its own publication. */
-    if (!p->count) { TEST_QUEUE_UNLOCK(); return 0; }
-    if (p == safety_status && publish_safety_during_read) {
+    if (!p->count)
+    {
+        TEST_QUEUE_UNLOCK();
+        return 0;
+    }
+    if (p == safety_status && publish_safety_during_read)
+    {
         publish_safety_during_read = false;
         fake_us += 1000; /* InputHandler publishes after the old clock sample. */
         SafetySnapshot coherent = *(SafetySnapshot *)p->data;
@@ -157,7 +187,8 @@ int xQueuePeek(QueueHandle_t p, void *dst, TickType_t wait)
 int xQueueOverwrite(QueueHandle_t p, const void *src)
 {
     TEST_QUEUE_LOCK();
-    if (p == pitot_samples) next_pitot = *(const PitotSample *)src;
+    if (p == pitot_samples)
+        next_pitot = *(const PitotSample *)src;
     memcpy(p->data, src, p->size);
     p->count = 1;
     TEST_QUEUE_UNLOCK();
@@ -222,8 +253,15 @@ bool ModbusTask_Arm(uint32_t epoch)
 void ModbusTask_RequestRecheck(void)
 {
 }
-bool ModbusTask_RequestFaultAck(void) { return false; }
-bool ModbusTask_StartConfirmed(int64_t t) { (void)t;return drive.operation_enabled; }
+bool ModbusTask_RequestFaultAck(void)
+{
+    return false;
+}
+bool ModbusTask_StartConfirmed(int64_t t)
+{
+    (void)t;
+    return drive.operation_enabled;
+}
 bool ModbusTask_StopConfirmed(int64_t t, float hz)
 {
     (void)t;
@@ -235,11 +273,23 @@ void ModbusTask_GetStatus(MotorStatus *m)
     *m = drive;
 }
 #ifndef HOST_PITOT_INTEGRATION
-bool SensorLib_Init(void) { return true; }
-bool SensorLib_PitotStep(PitotSample *out) { pitot_reads++; *out=next_pitot; return true; }
+bool SensorLib_Init(void)
+{
+    return true;
+}
+bool SensorLib_PitotStep(PitotSample *out)
+{
+    pitot_reads++;
+    *out = next_pitot;
+    return true;
+}
 #endif
 /* Model the production snapshot/command/acquisition stages in these unit tests. */
-static void read_cycle_inputs(ControlContext *ctx) { Control_ReadInputs(ctx); Control_AcquirePitot(ctx); }
+static void read_cycle_inputs(ControlContext *ctx)
+{
+    Control_ReadInputs(ctx);
+    Control_AcquirePitot(ctx);
+}
 #ifndef HOST_PITOT_INTEGRATION
 bool SensorLib_PitotCommunicationOk(void)
 {
@@ -269,18 +319,26 @@ static void healthy_context(ControlContext *c)
     StateMachine_Init(&c->machine, 0);
     c->machine.state = STATE_READY;
     c->machine.entered_ms = 900;
-    const RegelaarParameters parameters = {.kp=2, .ti_s=2, .tf_s=0.05f,
-        .sample_s=CONTROL_CLOCK_PERIOD_S, .mode=REGELAAR_PI};
+    const RegelaarParameters parameters = {
+        .kp = 2, .ti_s = 2, .tf_s = 0.05f, .sample_s = CONTROL_CLOCK_PERIOD_S, .mode = REGELAAR_PI};
     assert(Regelaar_Init(&c->controller, &parameters));
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
     c->torque_model_ready = true;
-    c->torque_model = (TorqueModel){.inertia_kgm2=0.3f, .slip_gain_nm_per_rad_s=1,
-        .load_coeff_nm_per_rad_s2=0.001f, .pole_pairs=2,
-        .nominal_air_omega_gain=0.25f, .max_command_hz=50};
+    c->torque_model = (TorqueModel){.inertia_kgm2 = 0.3f,
+                                    .slip_gain_nm_per_rad_s = 1,
+                                    .load_coeff_nm_per_rad_s2 = 0.001f,
+                                    .pole_pairs = 2,
+                                    .nominal_air_omega_gain = 0.25f,
+                                    .max_command_hz = 50};
 #else
     c->frequency_controller_ready = true;
-    c->frequency_model = (FrequencyModel){.max_hz=50, .commissioned=true,
-        .identified_valid=true, .gain_mps_per_hz=0.8f, .tau_s=2, .delay_s=0.1f, .lambda_s=1};
+    c->frequency_model = (FrequencyModel){.max_hz = 50,
+                                          .commissioned = true,
+                                          .identified_valid = true,
+                                          .gain_mps_per_hz = 0.8f,
+                                          .tau_s = 2,
+                                          .delay_s = 0.1f,
+                                          .lambda_s = 1};
     calibration_enabled = true;
 #endif
 }
@@ -289,122 +347,186 @@ static void test_manual_five_seconds(void)
 {
     ControlContext c;
     healthy_context(&c);
-    c.machine.state=STATE_RUNNING; c.machine.permissive=true;
-    c.motor.operation_enabled=true; c.status.mode=MODE_MANUAL; c.status.manual_hz=50;
-    c.motor.tick=c.now_tick; c.motor.actual_hz=0;
-    float previous=0;
-    const int ticks=(int)lroundf(5.0f/CONTROL_CLOCK_PERIOD_S);
-    for(int n=0;n<ticks;n++) {
-        Control_UpdateController(&c); Control_PublishStatus(&c);
-        assert(c.machine.state==STATE_RUNNING);
-        assert(c.status.applied_hz>=previous && c.status.applied_hz<=50);
-        assert(c.status.applied_hz-previous<=MANUAL_MAX_SLEW_HZ_PER_S*CONTROL_CLOCK_PERIOD_S+1e-5f);
-        assert(((MotorRequest*)q[2].data)->output<=100);
-        previous=c.status.applied_hz;
-    }
-    assert(c.frequency_curve.duration==5 && c.frequency_curve.elapsed==5);
-    assert(c.status.applied_hz==50);
-    c.status.manual_hz=20;
-    for(int n=0;n<ticks;n++) {
+    c.machine.state = STATE_RUNNING;
+    c.machine.permissive = true;
+    c.motor.operation_enabled = true;
+    c.status.mode = MODE_MANUAL;
+    c.status.manual_hz = 50;
+    c.motor.tick = c.now_tick;
+    c.motor.actual_hz = 0;
+    float previous = 0;
+    const int ticks = (int)lroundf(5.0f / CONTROL_CLOCK_PERIOD_S);
+    for (int n = 0; n < ticks; n++)
+    {
         Control_UpdateController(&c);
-        assert(c.status.applied_hz<=previous && c.status.applied_hz>=20);
-        previous=c.status.applied_hz;
+        Control_PublishStatus(&c);
+        assert(c.machine.state == STATE_RUNNING);
+        assert(c.status.applied_hz >= previous && c.status.applied_hz <= 50);
+        assert(c.status.applied_hz - previous <=
+               MANUAL_MAX_SLEW_HZ_PER_S * CONTROL_CLOCK_PERIOD_S + 1e-5f);
+        assert(((MotorRequest *)q[2].data)->output <= 100);
+        previous = c.status.applied_hz;
     }
-    assert(c.status.applied_hz==20 && c.frequency_curve.elapsed==5);
-    PiCommand invalid={.type=CMD_FREQ,.values={51}};
-    xQueueOverwrite(commands,&invalid); Control_ProcessCommands(&c,0);
-    assert(c.status.manual_hz==20);
-    c.status.manual_hz=50; Control_UpdateController(&c);
-    assert(c.frequency_running && c.frequency_curve.elapsed<c.frequency_curve.duration);
-    c.stop=true; stop_confirmed=false;
-    const unsigned before=disarms;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    Control_UpdateController(&c); Control_PublishStatus(&c);
-    MotorRequest r=*(MotorRequest*)q[2].data;
-    assert(c.machine.state==STATE_STOP && !c.frequency_running && disarms>before);
-    assert(!r.run && r.permissive && !r.coast && r.output==0);
-    healthy_context(&c); c.machine.state=STATE_RUNNING; c.machine.permissive=true;
-    c.motor.operation_enabled=true; c.status.mode=MODE_MANUAL; c.status.manual_hz=50; c.motor.tick=c.now_tick;
-    Control_UpdateController(&c); assert(c.frequency_running);
-    c.motor.communication_ok=false;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    Control_UpdateController(&c); Control_PublishStatus(&c);
-    r=*(MotorRequest*)q[2].data;
-    assert(c.machine.state==STATE_FAULT && !c.frequency_running);
-    assert(!r.run && !r.permissive && r.coast && r.output==0);
-    puts("PASS MANUAL 0->50 and 50->20 in 5s, no overshoot, 50Hz cap, active-curve STOP/OFF1 and FAULT bypass");
+    assert(c.frequency_curve.duration == 5 && c.frequency_curve.elapsed == 5);
+    assert(c.status.applied_hz == 50);
+    c.status.manual_hz = 20;
+    for (int n = 0; n < ticks; n++)
+    {
+        Control_UpdateController(&c);
+        assert(c.status.applied_hz <= previous && c.status.applied_hz >= 20);
+        previous = c.status.applied_hz;
+    }
+    assert(c.status.applied_hz == 20 && c.frequency_curve.elapsed == 5);
+    PiCommand invalid = {.type = CMD_FREQ, .values = {51}};
+    xQueueOverwrite(commands, &invalid);
+    Control_ProcessCommands(&c, 0);
+    assert(c.status.manual_hz == 20);
+    c.status.manual_hz = 50;
+    Control_UpdateController(&c);
+    assert(c.frequency_running && c.frequency_curve.elapsed < c.frequency_curve.duration);
+    c.stop = true;
+    stop_confirmed = false;
+    const unsigned before = disarms;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    Control_UpdateController(&c);
+    Control_PublishStatus(&c);
+    MotorRequest r = *(MotorRequest *)q[2].data;
+    assert(c.machine.state == STATE_STOP && !c.frequency_running && disarms > before);
+    assert(!r.run && r.permissive && !r.coast && r.output == 0);
+    healthy_context(&c);
+    c.machine.state = STATE_RUNNING;
+    c.machine.permissive = true;
+    c.motor.operation_enabled = true;
+    c.status.mode = MODE_MANUAL;
+    c.status.manual_hz = 50;
+    c.motor.tick = c.now_tick;
+    Control_UpdateController(&c);
+    assert(c.frequency_running);
+    c.motor.communication_ok = false;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    Control_UpdateController(&c);
+    Control_PublishStatus(&c);
+    r = *(MotorRequest *)q[2].data;
+    assert(c.machine.state == STATE_FAULT && !c.frequency_running);
+    assert(!r.run && !r.permissive && r.coast && r.output == 0);
+    puts("PASS MANUAL 0->50 and 50->20 in 5s, no overshoot, 50Hz cap, active-curve STOP/OFF1 and "
+         "FAULT bypass");
 }
 static void test_start_configuration(void)
 {
     ControlContext c;
     healthy_context(&c);
-    c.status.mode=MODE_AUTO;
-    c.motor.status=0xeb31; c.motor.operation_enabled=false;
-    c.motor.watchdog_config_known=c.motor.watchdog_config_valid=false;
-    const unsigned initial_arms=arms;
+    c.status.mode = MODE_AUTO;
+    c.motor.status = 0xeb31;
+    c.motor.operation_enabled = false;
+    c.motor.watchdog_config_known = c.motor.watchdog_config_valid = false;
+    const unsigned initial_arms = arms;
     /* READY has validated drive/safety readiness; no START means no arm. */
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c); Control_PublishStatus(&c);
-    assert(c.machine.state==STATE_READY && arms==initial_arms);
-    assert(c.status.configuration.start_ready); /* Optional unknown watchdog mapping is not a failure. */
-    c.safety.start_sequence=1; c.safety.start_ms=950;
-    Control_ProcessCommands(&c,0); Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_STARTING && c.machine.fault==FAULT_NONE && arms==initial_arms+1);
-    Control_UpdateController(&c); Control_PublishStatus(&c);
-    MotorRequest request; xQueuePeek(motor_requests,&request,0);
-    assert(request.run && request.permissive && request.output==0); /* First RUN is a zero reference. */
-    c.motor.operation_enabled=true; c.motor.status=0xeb37; drive.operation_enabled=true;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_RUNNING); drive.operation_enabled=false;
-    healthy_context(&c); c.status.mode=MODE_AUTO;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    Control_PublishStatus(&c);
+    assert(c.machine.state == STATE_READY && arms == initial_arms);
+    assert(c.status.configuration
+               .start_ready); /* Optional unknown watchdog mapping is not a failure. */
+    c.safety.start_sequence = 1;
+    c.safety.start_ms = 950;
+    Control_ProcessCommands(&c, 0);
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_STARTING && c.machine.fault == FAULT_NONE &&
+           arms == initial_arms + 1);
+    Control_UpdateController(&c);
+    Control_PublishStatus(&c);
+    MotorRequest request;
+    xQueuePeek(motor_requests, &request, 0);
+    assert(request.run && request.permissive &&
+           request.output == 0); /* First RUN is a zero reference. */
+    c.motor.operation_enabled = true;
+    c.motor.status = 0xeb37;
+    drive.operation_enabled = true;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_RUNNING);
+    drive.operation_enabled = false;
+    healthy_context(&c);
+    c.status.mode = MODE_AUTO;
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
-    c.frequency_model.gain_mps_per_hz=0; c.frequency_model.tau_s=0;
-    c.frequency_controller_ready=false;
+    c.frequency_model.gain_mps_per_hz = 0;
+    c.frequency_model.tau_s = 0;
+    c.frequency_controller_ready = false;
 #else
-    c.torque_model_ready=false;
+    c.torque_model_ready = false;
 #endif
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_READY); /* Operator can still select MANUAL in READY. */
-    const unsigned before=arms;
-    c.safety.start_sequence=1; c.safety.start_ms=950;
-    Control_ProcessCommands(&c,0); Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_FAULT && c.machine.fault==FAULT_CONFIGURATION && arms==before);
-    assert(c.machine.fault_from==STATE_READY && c.status.first_fault.previous_state==STATE_READY);
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_READY); /* Operator can still select MANUAL in READY. */
+    const unsigned before = arms;
+    c.safety.start_sequence = 1;
+    c.safety.start_ms = 950;
+    Control_ProcessCommands(&c, 0);
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_FAULT && c.machine.fault == FAULT_CONFIGURATION &&
+           arms == before);
+    assert(c.machine.fault_from == STATE_READY &&
+           c.status.first_fault.previous_state == STATE_READY);
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
-    assert(!strcmp(c.status.first_fault.configuration.failure_reason,"FREQUENCY_MODEL_GAIN_INVALID"));
+    assert(
+        !strcmp(c.status.first_fault.configuration.failure_reason, "FREQUENCY_MODEL_GAIN_INVALID"));
 #else
-    assert(!strcmp(c.status.first_fault.configuration.failure_reason,"TORQUE_CONTROLLER_INVALID"));
+    assert(!strcmp(c.status.first_fault.configuration.failure_reason, "TORQUE_CONTROLLER_INVALID"));
 #endif
-    const uint32_t sequence=c.status.first_fault.sequence;
-    c.status.mode=MODE_MANUAL; c.start=false;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c); Control_PublishStatus(&c);
-    xQueuePeek(motor_requests,&request,0);
-    assert(c.machine.state==STATE_FAULT && !request.run && !request.permissive && arms==before);
-    assert(c.status.first_fault.sequence==sequence); /* Recovery cannot overwrite the first reason. */
-    healthy_context(&c); c.status.mode=MODE_MANUAL; c.motor.tick=c.now_tick;
+    const uint32_t sequence = c.status.first_fault.sequence;
+    c.status.mode = MODE_MANUAL;
+    c.start = false;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    Control_PublishStatus(&c);
+    xQueuePeek(motor_requests, &request, 0);
+    assert(c.machine.state == STATE_FAULT && !request.run && !request.permissive && arms == before);
+    assert(c.status.first_fault.sequence ==
+           sequence); /* Recovery cannot overwrite the first reason. */
+    healthy_context(&c);
+    c.status.mode = MODE_MANUAL;
+    c.motor.tick = c.now_tick;
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
-    c.frequency_controller_ready=false; calibration_enabled=false;
+    c.frequency_controller_ready = false;
+    calibration_enabled = false;
 #else
-    c.torque_model_ready=false;
+    c.torque_model_ready = false;
 #endif
-    c.safety.start_sequence=1; c.safety.start_ms=950;
-    Control_ProcessCommands(&c,0); Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_STARTING && c.machine.fault==FAULT_NONE);
-    healthy_context(&c); c.status.mode=MODE_AUTO; c.motor.reference_config_valid=false;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.fault==FAULT_CONFIGURATION);
-    assert(!strcmp(c.status.first_fault.configuration.failure_reason,"V20_REFERENCE_INVALID"));
+    c.safety.start_sequence = 1;
+    c.safety.start_ms = 950;
+    Control_ProcessCommands(&c, 0);
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_STARTING && c.machine.fault == FAULT_NONE);
+    healthy_context(&c);
+    c.status.mode = MODE_AUTO;
+    c.motor.reference_config_valid = false;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.fault == FAULT_CONFIGURATION);
+    assert(!strcmp(c.status.first_fault.configuration.failure_reason, "V20_REFERENCE_INVALID"));
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
-    healthy_context(&c); c.status.mode=MODE_AUTO; c.frequency_model.tau_s=0;
+    healthy_context(&c);
+    c.status.mode = MODE_AUTO;
+    c.frequency_model.tau_s = 0;
     Control_UpdateConfiguration(&c);
-    assert(!strcmp(c.status.configuration.failure_reason,"FREQUENCY_MODEL_TAU_INVALID"));
-    healthy_context(&c); c.status.mode=MODE_AUTO; calibration_enabled=false;
+    assert(!strcmp(c.status.configuration.failure_reason, "FREQUENCY_MODEL_TAU_INVALID"));
+    healthy_context(&c);
+    c.status.mode = MODE_AUTO;
+    calibration_enabled = false;
     Control_UpdateConfiguration(&c);
-    assert(!strcmp(c.status.configuration.failure_reason,"FAN_CALIBRATION_MISSING"));
+    assert(!strcmp(c.status.configuration.failure_reason, "FAN_CALIBRATION_MISSING"));
     healthy_context(&c);
 #endif
     /* Do not leak mock arm counts into older tests' independent expectations. */
-    arms=initial_arms;
-    puts("PASS EB31 AUTO/MANUAL start preflight, optional watchdog mapping, precise invalid-model reasons, latch/no restart");
+    arms = initial_arms;
+    puts("PASS EB31 AUTO/MANUAL start preflight, optional watchdog mapping, precise invalid-model "
+         "reasons, latch/no restart");
 }
 
 static void test_connection_and_first_fault(void)
@@ -426,7 +548,8 @@ static void test_connection_and_first_fault(void)
         Control_BeginCycle(&c, 1);
         sample.tick = xTaskGetTickCount();
         c.safety.tick_ms = (uint32_t)(fake_us / 1000);
-        if (cycle % 50 == 0) hb.tick = xTaskGetTickCount();
+        if (cycle % 50 == 0)
+            hb.tick = xTaskGetTickCount();
         xQueueOverwrite(pitot_samples, &sample);
         xQueueOverwrite(safety_status, &c.safety);
         xQueueOverwrite(pi_heartbeat, &hb);
@@ -445,15 +568,21 @@ static void test_connection_and_first_fault(void)
     assert(c.status.pi_ok);
     /* Deadline is unchanged: 1999 ms accepted, exactly 2000 ms rejected. */
     hb.tick = xTaskGetTickCount() - 1999u;
-    xQueueOverwrite(pi_heartbeat, &hb); read_cycle_inputs(&c);
+    xQueueOverwrite(pi_heartbeat, &hb);
+    read_cycle_inputs(&c);
     assert(c.status.pi_ok);
-    hb.tick--; xQueueOverwrite(pi_heartbeat, &hb); read_cycle_inputs(&c);
+    hb.tick--;
+    xQueueOverwrite(pi_heartbeat, &hb);
+    read_cycle_inputs(&c);
     assert(!c.status.pi_ok);
     c.safety.tick_ms = c.now_ms;
     c.status.sensor_ok = true;
-    output_status = (DigitalOutputStatus){.initialized=true, .vfd_requested=true,
-        .vfd_acknowledged=true, .confirmed_valid=true};
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
+    output_status = (DigitalOutputStatus){.initialized = true,
+                                          .vfd_requested = true,
+                                          .vfd_acknowledged = true,
+                                          .confirmed_valid = true};
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
     assert(c.machine.fault == FAULT_PI_CONNECTION && !c.machine.permissive);
     assert(c.status.first_fault.valid && c.status.first_fault.code == FAULT_PI_CONNECTION);
     assert(c.status.first_fault.previous_state == STATE_RUNNING);
@@ -469,107 +598,167 @@ static void test_connection_and_first_fault(void)
     xQueuePeek(motor_requests, &request, 0);
     assert(!request.run && !request.permissive && request.coast && request.output == 0);
     output_status.vfd_requested = output_status.vfd_acknowledged = false;
-    fake_us += 10000; Control_RecordEvent(&c);
+    fake_us += 10000;
+    Control_RecordEvent(&c);
     assert(c.status.fault_do1_off_observed_ms && !c.status.fault_off2_observed_ms);
-    c.motor.off2_active = true; c.motor.status_valid = true;
-    fake_us += 10000; Control_RecordEvent(&c);
+    c.motor.off2_active = true;
+    c.motor.status_valid = true;
+    fake_us += 10000;
+    Control_RecordEvent(&c);
     assert(c.status.fault_off2_observed_ms > c.status.fault_do1_off_observed_ms);
     char formatted[4096];
     assert(FaultSnapshot_Format(&first, formatted, sizeof(formatted)) > 0);
-    assert(strstr(formatted, "first_fault_code=PI_CONNECTION") && strstr(formatted, "do1_acknowledged=1"));
+    assert(strstr(formatted, "first_fault_code=PI_CONNECTION") &&
+           strstr(formatted, "do1_acknowledged=1"));
     assert(FaultSnapshot_Format(&first, formatted, 16) == 0);
-    FirstFaultSnapshot largest=first;
-    largest.history_count=FAULT_HISTORY_SIZE;
-    for(unsigned i=0;i<FAULT_HISTORY_SIZE;++i)
-        largest.history[i]=(FaultEvent){.timestamp_ms=UINT32_MAX,.state=STATE_STOPPED_PREPARE,
-            .statusword=UINT16_MAX,.status_valid=true,.do1_requested=true,.do1_acknowledged=true,
-            .do1_valid=true,.tcp_connected=true,.heartbeat_valid=true};
-    largest.motor.transaction.tx_bytes=13; largest.motor.transaction.rx_bytes=32;
-    memset(largest.motor.transaction.tx_frame,255,13);
-    memset(largest.motor.transaction.rx_frame,255,32);
-    largest.motor.transaction.id=largest.motor.transaction.start_ms=largest.motor.transaction.deadline_ms=UINT32_MAX;
-    largest.motor.errors=largest.motor.timeouts=largest.motor.max_process_data_gap_ms=UINT32_MAX;
-    largest.configuration.failure_reason="FREQUENCY_MODEL_NOT_COMMISSIONED";
+    FirstFaultSnapshot largest = first;
+    largest.history_count = FAULT_HISTORY_SIZE;
+    for (unsigned i = 0; i < FAULT_HISTORY_SIZE; ++i)
+        largest.history[i] = (FaultEvent){.timestamp_ms = UINT32_MAX,
+                                          .state = STATE_STOPPED_PREPARE,
+                                          .statusword = UINT16_MAX,
+                                          .status_valid = true,
+                                          .do1_requested = true,
+                                          .do1_acknowledged = true,
+                                          .do1_valid = true,
+                                          .tcp_connected = true,
+                                          .heartbeat_valid = true};
+    largest.motor.transaction.tx_bytes = 13;
+    largest.motor.transaction.rx_bytes = 32;
+    memset(largest.motor.transaction.tx_frame, 255, 13);
+    memset(largest.motor.transaction.rx_frame, 255, 32);
+    largest.motor.transaction.id = largest.motor.transaction.start_ms =
+        largest.motor.transaction.deadline_ms = UINT32_MAX;
+    largest.motor.errors = largest.motor.timeouts = largest.motor.max_process_data_gap_ms =
+        UINT32_MAX;
+    largest.configuration.failure_reason = "FREQUENCY_MODEL_NOT_COMMISSIONED";
     assert(FaultSnapshot_Format(&largest, formatted, sizeof(formatted)) > 0);
-    assert(strstr(formatted,"modbus_rx_hex=ffffffff"));
+    assert(strstr(formatted, "modbus_rx_hex=ffffffff"));
 
     /* Recovering heartbeat/socket never resets a fault or re-arms RUN. */
-    hb.tick = xTaskGetTickCount(); hb.disconnect_sequence++;
+    hb.tick = xTaskGetTickCount();
+    hb.disconnect_sequence++;
     xQueueOverwrite(pi_heartbeat, &hb);
     c.machine.fault = FAULT_PI_CONNECTION;
     c.safety.tick_ms = c.now_ms;
-    read_cycle_inputs(&c); c.status.sensor_ok = true;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
+    read_cycle_inputs(&c);
+    c.status.sensor_ok = true;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
     assert(c.machine.state == STATE_FAULT && !c.machine.permissive);
     /* A complete disconnect/reconnect between two control reads is still latched. */
-    healthy_context(&c); c.machine.state=STATE_RUNNING; c.motor=drive;
+    healthy_context(&c);
+    c.machine.state = STATE_RUNNING;
+    c.motor = drive;
     c.previous_disconnect_sequence = hb.disconnect_sequence;
-    hb.disconnect_sequence++; hb.tick=xTaskGetTickCount();
-    xQueueOverwrite(pi_heartbeat, &hb); read_cycle_inputs(&c);
-    c.status.sensor_ok=true; c.safety.tick_ms=c.now_ms;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.fault==FAULT_PI_CONNECTION);
+    hb.disconnect_sequence++;
+    hb.tick = xTaskGetTickCount();
+    xQueueOverwrite(pi_heartbeat, &hb);
+    read_cycle_inputs(&c);
+    c.status.sensor_ok = true;
+    c.safety.tick_ms = c.now_ms;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.fault == FAULT_PI_CONNECTION);
     assert(!strcmp(c.status.first_fault.source, "pi_tcp_disconnect"));
     /* Simultaneous faults retain the existing state-machine ordering, not Pi relabeling. */
-    healthy_context(&c); c.machine.state=STATE_RUNNING; c.motor=drive;
-    c.motor.communication_ok=false; c.status.pi_ok=false;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.fault==FAULT_MODBUS && c.status.first_fault.code==FAULT_MODBUS);
+    healthy_context(&c);
+    c.machine.state = STATE_RUNNING;
+    c.motor = drive;
+    c.motor.communication_ok = false;
+    c.status.pi_ok = false;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.fault == FAULT_MODBUS && c.status.first_fault.code == FAULT_MODBUS);
     assert(!c.status.first_fault.heartbeat_valid && !c.status.first_fault.motor.communication_ok);
     /* A real disconnect and physical Ethernet loss also fail closed. */
-    healthy_context(&c); c.machine.state=STATE_RUNNING; c.motor=drive;
-    hb.connected=false; hb.tcp_connected=false; hb.disconnect_sequence=0;
-    xQueueOverwrite(pi_heartbeat,&hb); read_cycle_inputs(&c);
+    healthy_context(&c);
+    c.machine.state = STATE_RUNNING;
+    c.motor = drive;
+    hb.connected = false;
+    hb.tcp_connected = false;
+    hb.disconnect_sequence = 0;
+    xQueueOverwrite(pi_heartbeat, &hb);
+    read_cycle_inputs(&c);
     assert(!c.status.pi_ok);
-    hb.connected=hb.tcp_connected=true; hb.tick=xTaskGetTickCount();
-    xQueueOverwrite(pi_heartbeat,&hb); ethernet_up=false; read_cycle_inputs(&c);
-    assert(!c.status.pi_ok); ethernet_up=true;
+    hb.connected = hb.tcp_connected = true;
+    hb.tick = xTaskGetTickCount();
+    xQueueOverwrite(pi_heartbeat, &hb);
+    ethernet_up = false;
+    read_cycle_inputs(&c);
+    assert(!c.status.pi_ok);
+    ethernet_up = true;
     /* Unsigned age remains correct across RTOS tick wrap. */
     fake_us = ((int64_t)UINT32_MAX + 50LL) * 1000;
-    hb.tick=UINT32_MAX-100u; xQueueOverwrite(pi_heartbeat,&hb);
-    read_cycle_inputs(&c); assert(c.status.pi_ok);
-    hb.tick=xTaskGetTickCount()-2000u; xQueueOverwrite(pi_heartbeat,&hb);
-    read_cycle_inputs(&c); assert(!c.status.pi_ok);
-    drive.operation_enabled=false; drive.status=0x0231;
-    output_status=(DigitalOutputStatus){0}; fake_us=0;
-    puts("PASS 10min RUN, heartbeat race/deadline/wrap, disconnect/reconnect, first-fault before DO1, no restart");
+    hb.tick = UINT32_MAX - 100u;
+    xQueueOverwrite(pi_heartbeat, &hb);
+    read_cycle_inputs(&c);
+    assert(c.status.pi_ok);
+    hb.tick = xTaskGetTickCount() - 2000u;
+    xQueueOverwrite(pi_heartbeat, &hb);
+    read_cycle_inputs(&c);
+    assert(!c.status.pi_ok);
+    drive.operation_enabled = false;
+    drive.status = 0x0231;
+    output_status = (DigitalOutputStatus){0};
+    fake_us = 0;
+    puts("PASS 10min RUN, heartbeat race/deadline/wrap, disconnect/reconnect, first-fault before "
+         "DO1, no restart");
 }
 
 static void test_bounded_write_verification(void)
 {
     ControlContext c;
-    healthy_context(&c); c.machine.state=STATE_RUNNING; c.status.mode=MODE_MANUAL;
-    c.motor.operation_enabled=true; c.motor.tick=c.now_tick;
-    c.status.manual_hz=15; c.motor.actual_hz=15;
-    Control_UpdateController(&c); assert(c.frequency_running);
-    c.motor.communication_ok=c.motor.ok=false;
-    c.motor.write_verification_pending=true;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
+    healthy_context(&c);
+    c.machine.state = STATE_RUNNING;
+    c.status.mode = MODE_MANUAL;
+    c.motor.operation_enabled = true;
+    c.motor.tick = c.now_tick;
+    c.status.manual_hz = 15;
+    c.motor.actual_hz = 15;
     Control_UpdateController(&c);
-    assert(c.machine.state==STATE_RUNNING && c.machine.permissive);
-    c.started_us=fake_us;
+    assert(c.frequency_running);
+    c.motor.communication_ok = c.motor.ok = false;
+    c.motor.write_verification_pending = true;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    Control_UpdateController(&c);
+    assert(c.machine.state == STATE_RUNNING && c.machine.permissive);
+    c.started_us = fake_us;
     Control_UpdateDiagnostics(&c);
-    assert(c.machine.state==STATE_RUNNING);
-    c.motor.write_verification_pending=false;
+    assert(c.machine.state == STATE_RUNNING);
+    c.motor.write_verification_pending = false;
     Control_UpdateDiagnostics(&c);
-    assert(c.machine.state==STATE_FAULT && c.machine.fault==FAULT_MODBUS);
-    healthy_context(&c); c.machine.state=STATE_RUNNING; c.started_us=fake_us;
-    c.motor.communication_ok=false; c.motor.status_valid=true; c.motor.status=0x023f;
+    assert(c.machine.state == STATE_FAULT && c.machine.fault == FAULT_MODBUS);
+    healthy_context(&c);
+    c.machine.state = STATE_RUNNING;
+    c.started_us = fake_us;
+    c.motor.communication_ok = false;
+    c.motor.status_valid = true;
+    c.motor.status = 0x023f;
     Control_UpdateDiagnostics(&c);
-    assert(c.machine.fault==FAULT_VFD);
-    healthy_context(&c); c.machine.state=STATE_RUNNING; c.started_us=fake_us;
-    c.motor.modbus_timing_fault=true; c.motor.communication_ok=false; c.motor.run_locked=true;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.fault==FAULT_CONTROL_OVERRUN && c.latched_timing_fault==FAULT_CONTROL_OVERRUN);
-    c.reset=true; Control_CheckSafety(&c);
-    assert(c.latched_timing_fault==FAULT_NONE && c.inputs.timing_fault==FAULT_NONE);
-    puts("PASS bounded write uncertainty crosses ControlTask without false inhibit; terminal failure faults");
+    assert(c.machine.fault == FAULT_VFD);
+    healthy_context(&c);
+    c.machine.state = STATE_RUNNING;
+    c.started_us = fake_us;
+    c.motor.modbus_timing_fault = true;
+    c.motor.communication_ok = false;
+    c.motor.run_locked = true;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.fault == FAULT_CONTROL_OVERRUN &&
+           c.latched_timing_fault == FAULT_CONTROL_OVERRUN);
+    c.reset = true;
+    Control_CheckSafety(&c);
+    assert(c.latched_timing_fault == FAULT_NONE && c.inputs.timing_fault == FAULT_NONE);
+    puts("PASS bounded write uncertainty crosses ControlTask without false inhibit; terminal "
+         "failure faults");
 }
 
 int main(void)
 {
-    const unsigned sizes[] = {sizeof(PiCommand),   sizeof(PitotSample),    sizeof(MotorRequest),
-                              sizeof(MotorStatus), sizeof(Telemetry), sizeof(SafetySnapshot),
+    const unsigned sizes[] = {sizeof(PiCommand),   sizeof(PitotSample),      sizeof(MotorRequest),
+                              sizeof(MotorStatus), sizeof(Telemetry),        sizeof(SafetySnapshot),
                               sizeof(PiHeartbeat), sizeof(PressureTapSample)};
     for (unsigned i = 0; i < 8; i++)
         q[i].size = sizes[i];
@@ -676,8 +865,8 @@ int main(void)
     Control_CheckSafety(&c);
     Control_UpdateStateMachine(&c);
     assert(c.machine.state == STATE_WAIT && c.machine.fault == FAULT_NONE &&
-           c.machine.reset_accepted && !c.machine.reset_pending &&
-           !c.machine.permissive && arms == 1);
+           c.machine.reset_accepted && !c.machine.reset_pending && !c.machine.permissive &&
+           arms == 1);
     Control_PublishStatus(&c);
     assert(!c.status.reset_required);
     puts("PASS physical RESET recovery without arm; unsafe emergency latch cannot clear");
@@ -819,8 +1008,9 @@ int main(void)
     assert(ControlTiming_Tick(&timing, 6 * CONTROL_PERIOD_US + 50, 3) == FAULT_CONTROL_OVERRUN &&
            timing.missed_deadlines == 2 && timing.fault_reason == FAULT_CONTROL_OVERRUN &&
            timing.fault_missed_ticks == 2);
-    assert(ControlTiming_Tick(&timing, 6 * CONTROL_PERIOD_US + 50 +
-                                  CONTROL_CLOCK_TIMEOUT_MS * 1000u, 0) == FAULT_CLOCK_TIMEOUT &&
+    assert(ControlTiming_Tick(&timing,
+                              6 * CONTROL_PERIOD_US + 50 + CONTROL_CLOCK_TIMEOUT_MS * 1000u,
+                              0) == FAULT_CLOCK_TIMEOUT &&
            timing.missed_deadlines == 2 + CONTROL_CLOCK_TIMEOUT_MS / (CONTROL_PERIOD_US / 1000) &&
            timing.fault_reason == FAULT_CONTROL_OVERRUN);
     assert(ControlTiming_Execution(&timing, CONTROL_PERIOD_US - 1, 999));
@@ -842,14 +1032,16 @@ int main(void)
            tolerated_timing.consecutive_missed_ticks == 0);
     assert(ControlTiming_Tick(&tolerated_timing, 7 * CONTROL_PERIOD_US, 1) == FAULT_NONE &&
            tolerated_timing.consecutive_missed_ticks == 1);
-    assert(ControlTiming_Tick(&tolerated_timing, 9 * CONTROL_PERIOD_US, 1) == FAULT_CONTROL_OVERRUN &&
+    assert(ControlTiming_Tick(&tolerated_timing, 9 * CONTROL_PERIOD_US, 1) ==
+               FAULT_CONTROL_OVERRUN &&
            tolerated_timing.consecutive_missed_ticks == 2);
     ControlTiming timeout_fault = {0};
     assert(ControlTiming_Tick(&timeout_fault, CONTROL_PERIOD_US, 1) == FAULT_NONE);
-    assert(ControlTiming_Tick(&timeout_fault, CONTROL_PERIOD_US +
-                                  CONTROL_CLOCK_TIMEOUT_MS * 1000u, 0) == FAULT_CLOCK_TIMEOUT &&
+    assert(ControlTiming_Tick(&timeout_fault, CONTROL_PERIOD_US + CONTROL_CLOCK_TIMEOUT_MS * 1000u,
+                              0) == FAULT_CLOCK_TIMEOUT &&
            timeout_fault.fault_reason == FAULT_CLOCK_TIMEOUT &&
-           timeout_fault.fault_missed_ticks == CONTROL_CLOCK_TIMEOUT_MS / (CONTROL_PERIOD_US / 1000));
+           timeout_fault.fault_missed_ticks ==
+               CONTROL_CLOCK_TIMEOUT_MS / (CONTROL_PERIOD_US / 1000));
     assert(ControlTiming_Execution(&tolerated_timing, CONTROL_PERIOD_US - 1, 999));
     assert(!ControlTiming_Execution(&tolerated_timing, CONTROL_PERIOD_US, 999));
     healthy_context(&c);
@@ -859,76 +1051,102 @@ int main(void)
     assert(request.epoch == 42);
     puts("PASS timing boundaries, missed deadlines and state epoch publication");
     healthy_context(&c);
-    PiCommand mode = {.type=CMD_MODE,.values={MODE_MANUAL}};
-    xQueueOverwrite(commands,&mode);
-    Control_ProcessCommands(&c,0);
-    assert(c.status.mode==MODE_MANUAL && !c.start && arms==1 && c.status.output==0);
-    c.machine.state=STATE_RUNNING;
-    mode.values[0]=MODE_AUTO;
-    xQueueOverwrite(commands,&mode);
-    Control_ProcessCommands(&c,0);
-    assert(c.status.mode==MODE_MANUAL);
-    c.machine.state=STATE_STOP;
-    xQueueOverwrite(commands,&mode);Control_ProcessCommands(&c,0);
-    assert(c.status.mode==MODE_MANUAL && arms==1);
-    c.machine.state=STATE_RUNNING;
-    c.motor.actual_hz=10; c.motor.tick=c.now_tick;
-    c.status.manual_hz=50;
-    c.sample.value=999; /* Would produce a PI error; MANUAL must ignore it. */
-    const Regelaar before=c.controller;
+    PiCommand mode = {.type = CMD_MODE, .values = {MODE_MANUAL}};
+    xQueueOverwrite(commands, &mode);
+    Control_ProcessCommands(&c, 0);
+    assert(c.status.mode == MODE_MANUAL && !c.start && arms == 1 && c.status.output == 0);
+    c.machine.state = STATE_RUNNING;
+    mode.values[0] = MODE_AUTO;
+    xQueueOverwrite(commands, &mode);
+    Control_ProcessCommands(&c, 0);
+    assert(c.status.mode == MODE_MANUAL);
+    c.machine.state = STATE_STOP;
+    xQueueOverwrite(commands, &mode);
+    Control_ProcessCommands(&c, 0);
+    assert(c.status.mode == MODE_MANUAL && arms == 1);
+    c.machine.state = STATE_RUNNING;
+    c.motor.actual_hz = 10;
+    c.motor.tick = c.now_tick;
+    c.status.manual_hz = 50;
+    c.sample.value = 999; /* Would produce a PI error; MANUAL must ignore it. */
+    const Regelaar before = c.controller;
     Control_UpdateController(&c);
-    assert(c.frequency_running && c.status.applied_hz>=10 && c.status.applied_hz<10.001f);
-    assert(memcmp(&before,&c.controller,sizeof(before))==0);
-    float previous_hz=c.status.applied_hz;
+    assert(c.frequency_running && c.status.applied_hz >= 10 && c.status.applied_hz < 10.001f);
+    assert(memcmp(&before, &c.controller, sizeof(before)) == 0);
+    float previous_hz = c.status.applied_hz;
     const int active_steps = (int)(c.frequency_curve.duration / CONTROL_CLOCK_PERIOD_S) - 2;
     assert(active_steps > 100);
-    for(int n=0;n<active_steps;n++) {
-        if(n==100) c.status.manual_hz=0;
+    for (int n = 0; n < active_steps; n++)
+    {
+        if (n == 100)
+            c.status.manual_hz = 0;
         Control_UpdateController(&c);
-        assert(fabsf(c.status.applied_hz-previous_hz)<=
-               MANUAL_MAX_SLEW_HZ_PER_S*CONTROL_CLOCK_PERIOD_S+0.00001f);
-        previous_hz=c.status.applied_hz;
-        assert(c.frequency_curve.target==50); /* Latest request deferred. */
+        assert(fabsf(c.status.applied_hz - previous_hz) <=
+               MANUAL_MAX_SLEW_HZ_PER_S * CONTROL_CLOCK_PERIOD_S + 0.00001f);
+        previous_hz = c.status.applied_hz;
+        assert(c.frequency_curve.target == 50); /* Latest request deferred. */
     }
-    StateMachine_Fault(&c.machine,FAULT_EMERGENCY_STOP,c.now_ms);
-    Control_UpdateController(&c); Control_PublishStatus(&c);
-    assert(!c.frequency_running && c.status.output==0 && !((MotorRequest*)q[2].data)->run);
-    healthy_context(&c); c.status.mode=MODE_MANUAL;
-    c.safety.start_sequence=1;c.safety.start_ms=950;
-    c.motor.tick=c.now_tick-MOTOR_STATUS_TIMEOUT_MS;
-    Control_ProcessCommands(&c,0);Control_CheckSafety(&c);Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_FAULT && arms==1);
-    healthy_context(&c);c.machine.state=STATE_RUNNING;c.sample.value=0;c.status.setpoint=10;
+    StateMachine_Fault(&c.machine, FAULT_EMERGENCY_STOP, c.now_ms);
+    Control_UpdateController(&c);
+    Control_PublishStatus(&c);
+    assert(!c.frequency_running && c.status.output == 0 && !((MotorRequest *)q[2].data)->run);
+    healthy_context(&c);
+    c.status.mode = MODE_MANUAL;
+    c.safety.start_sequence = 1;
+    c.safety.start_ms = 950;
+    c.motor.tick = c.now_tick - MOTOR_STATUS_TIMEOUT_MS;
+    Control_ProcessCommands(&c, 0);
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_FAULT && arms == 1);
+    healthy_context(&c);
+    c.machine.state = STATE_RUNNING;
+    c.sample.value = 0;
+    c.status.setpoint = 10;
     Control_UpdateController(&c);
     assert(c.curve_running && !c.frequency_running && c.controller.previous_valid);
-    puts("PASS manual quintic, no torque PID in MANUAL, AUTO torque PID only, deferred target, stale feedback inhibits arm, immediate fault bypass");
-    control_task_handle=(void*)1; sensor_task_handle=(void*)2;
-    for(unsigned n=0;n<4;n++) (void)ControlClockInterrupt(NULL,NULL,NULL);
-    assert(notified[0]==sensor_task_handle && notified[1]==control_task_handle &&
-           notified[2]==sensor_task_handle && notified[3]==control_task_handle);
+    puts("PASS manual quintic, no torque PID in MANUAL, AUTO torque PID only, deferred target, "
+         "stale feedback inhibits arm, immediate fault bypass");
+    control_task_handle = (void *)1;
+    sensor_task_handle = (void *)2;
+    for (unsigned n = 0; n < 4; n++)
+        (void)ControlClockInterrupt(NULL, NULL, NULL);
+    assert(notified[0] == sensor_task_handle && notified[1] == control_task_handle &&
+           notified[2] == sensor_task_handle && notified[3] == control_task_handle);
     puts("PASS alternating 5ms sensor/control phases preserve 10ms control period");
     puts("All focused control regression checks passed (mocked hardware/RTOS).");
     healthy_context(&c);
-    c.status.mode=MODE_AUTO;
-    c.safety.start_sequence=1;c.safety.start_ms=950;
+    c.status.mode = MODE_AUTO;
+    c.safety.start_sequence = 1;
+    c.safety.start_ms = 950;
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
-    c.torque_model_ready=false;
+    c.torque_model_ready = false;
 #else
-    c.frequency_controller_ready=false;
+    c.frequency_controller_ready = false;
 #endif
-    const unsigned arms_before_inhibited_start=arms;
-    Control_ProcessCommands(&c,0);Control_CheckSafety(&c);Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_FAULT && arms==arms_before_inhibited_start);
+    const unsigned arms_before_inhibited_start = arms;
+    Control_ProcessCommands(&c, 0);
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_FAULT && arms == arms_before_inhibited_start);
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
-    healthy_context(&c);c.status.mode=MODE_AUTO;calibration_enabled=false;
-    c.safety.start_sequence=1;c.safety.start_ms=950;
-    Control_ProcessCommands(&c,0);Control_CheckSafety(&c);Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_FAULT && arms==arms_before_inhibited_start);
+    healthy_context(&c);
+    c.status.mode = MODE_AUTO;
+    calibration_enabled = false;
+    c.safety.start_sequence = 1;
+    c.safety.start_ms = 950;
+    Control_ProcessCommands(&c, 0);
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_FAULT && arms == arms_before_inhibited_start);
 #endif
-    puts("PASS invalid selected model and unavailable frequency calibration inhibit AUTO start without arming");
-    healthy_context(&c);c.machine.state=STATE_RUNNING;c.sample.value=-1;
+    puts("PASS invalid selected model and unavailable frequency calibration inhibit AUTO start "
+         "without arming");
+    healthy_context(&c);
+    c.machine.state = STATE_RUNNING;
+    c.sample.value = -1;
     Control_UpdateController(&c);
-    assert(c.machine.state==STATE_FAULT && c.status.output==0);
+    assert(c.machine.state == STATE_FAULT && c.status.output == 0);
     puts("PASS invalid negative airspeed cannot enter either automatic plant");
     /* Released but still-latched safety must recover through physical RESET,
      * without the test manually calling SafetyIO_Acknowledge first. */
@@ -937,66 +1155,102 @@ int main(void)
     (void)SafetyIO_Simulate("STOP", false);
     (void)SafetyIO_Simulate("ESTOP", false);
     SafetyIO_Acknowledge();
-    healthy_context(&c); c.machine.state=STATE_FAULT; c.machine.fault=FAULT_EMERGENCY_STOP;
-    unsigned arms_before=arms;
+    healthy_context(&c);
+    c.machine.state = STATE_FAULT;
+    c.machine.fault = FAULT_EMERGENCY_STOP;
+    unsigned arms_before = arms;
     assert(SafetyIO_Simulate("ESTOP", true));
     assert(SafetyIO_Simulate("ESTOP", false));
-    assert(SafetyIO_Fault()==FAULT_EMERGENCY_STOP);
-    c.safety=SafetyIO_Read(); c.reset=false;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_FAULT && SafetyIO_Fault()==FAULT_EMERGENCY_STOP);
-    c.reset=true;
+    assert(SafetyIO_Fault() == FAULT_EMERGENCY_STOP);
+    c.safety = SafetyIO_Read();
+    c.reset = false;
     Control_CheckSafety(&c);
-    assert(SafetyIO_Fault()==FAULT_NONE);
     Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_WAIT && arms==arms_before);
-    c.reset=false; Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_STOPPED_PREPARE && arms==arms_before);
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(c.machine.state==STATE_READY && arms==arms_before);
-    (void)SafetyIO_Simulate("ESTOP", true); c.safety=SafetyIO_Read(); c.reset=true;
-    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
-    assert(SafetyIO_Fault()==FAULT_EMERGENCY_STOP && c.machine.state==STATE_FAULT && arms==arms_before);
-    (void)SafetyIO_Simulate("ESTOP", false); SafetyIO_Acknowledge();
+    assert(c.machine.state == STATE_FAULT && SafetyIO_Fault() == FAULT_EMERGENCY_STOP);
+    c.reset = true;
+    Control_CheckSafety(&c);
+    assert(SafetyIO_Fault() == FAULT_NONE);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_WAIT && arms == arms_before);
+    c.reset = false;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_STOPPED_PREPARE && arms == arms_before);
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_READY && arms == arms_before);
+    (void)SafetyIO_Simulate("ESTOP", true);
+    c.safety = SafetyIO_Read();
+    c.reset = true;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(SafetyIO_Fault() == FAULT_EMERGENCY_STOP && c.machine.state == STATE_FAULT &&
+           arms == arms_before);
+    (void)SafetyIO_Simulate("ESTOP", false);
+    SafetyIO_Acknowledge();
     /* Diagnostic milliseconds are independent of the RTOS tick value. */
-    healthy_context(&c); c.now_tick=42; c.now_ms=1000; c.safety.tick_ms=950;
-    Control_PublishStatus(&c); assert(c.status.ready_diag.safety_inputs_fresh);
-    c.safety.tick_ms=900; Control_PublishStatus(&c);
+    healthy_context(&c);
+    c.now_tick = 42;
+    c.now_ms = 1000;
+    c.safety.tick_ms = 950;
+    Control_PublishStatus(&c);
+    assert(c.status.ready_diag.safety_inputs_fresh);
+    c.safety.tick_ms = 900;
+    Control_PublishStatus(&c);
     assert(!c.status.ready_diag.safety_inputs_fresh);
-    puts("PASS released safety latch RESET integration, active emergency rejection, no automatic START, millisecond freshness");
-    healthy_context(&c); c.machine.state=STATE_FAULT; c.machine.fault=FAULT_INITIALIZATION;
-    FaultRecorder_Reset(); c.status.mode=MODE_MANUAL;
-    c.tasks_ready=false; thread_bits=EVT_ALL_TASKS_READY;
+    puts("PASS released safety latch RESET integration, active emergency rejection, no automatic "
+         "START, millisecond freshness");
+    healthy_context(&c);
+    c.machine.state = STATE_FAULT;
+    c.machine.fault = FAULT_INITIALIZATION;
+    FaultRecorder_Reset();
+    c.status.mode = MODE_MANUAL;
+    c.tasks_ready = false;
+    thread_bits = EVT_ALL_TASKS_READY;
     Control_HoldInitializationFault(&c);
-    assert(c.tasks_ready && c.machine.state==STATE_INIT && !c.machine.reset_accepted);
-    FaultRecord archived; bool episode_active;
-    assert(FaultRecorder_First(&archived,&episode_active) && !episode_active);
-    assert(archived.now_ms==c.now_ms && archived.manual_mode);
+    assert(c.tasks_ready && c.machine.state == STATE_INIT && !c.machine.reset_accepted);
+    FaultRecord archived;
+    bool episode_active;
+    assert(FaultRecorder_First(&archived, &episode_active) && !episode_active);
+    assert(archived.now_ms == c.now_ms && archived.manual_mode);
     assert(!c.fault_episode_active);
-    Control_PublishStatus(&c); assert(!((MotorRequest*)q[2].data)->run);
+    Control_PublishStatus(&c);
+    assert(!((MotorRequest *)q[2].data)->run);
     puts("PASS recovered task barrier resumes INIT without reset acceptance or RUN");
     healthy_context(&c);
-    c.machine.state=STATE_RUNNING;
-    c.inputs=(MachineInputs){.now_ms=c.now_ms,.safety={.valid=false,.raw_levels=0x35},
-        .do1_requested=true,.do1_acknowledged=true,.do_ack_valid=true,.motor_hz=31.5f,
-        .v20_status=0x1234,.v20_status_valid=true};
-    MachineInputs triggering=c.inputs;
+    c.machine.state = STATE_RUNNING;
+    c.inputs = (MachineInputs){.now_ms = c.now_ms,
+                               .safety = {.valid = false, .raw_levels = 0x35},
+                               .do1_requested = true,
+                               .do1_acknowledged = true,
+                               .do_ack_valid = true,
+                               .motor_hz = 31.5f,
+                               .v20_status = 0x1234,
+                               .v20_status_valid = true};
+    MachineInputs triggering = c.inputs;
     /* Refreshed producers look healthy by the time the fault is published. */
-    c.safety.valid=true; c.safety.outputs_ok=true;
-    output_status=(DigitalOutputStatus){.initialized=true,.confirmed_valid=true};
+    c.safety.valid = true;
+    c.safety.outputs_ok = true;
+    output_status = (DigitalOutputStatus){.initialized = true, .confirmed_valid = true};
     Control_UpdateStateMachine(&c);
-    triggering.timestamp_us=c.inputs.timestamp_us;
-    assert(c.status.first_fault.code==FAULT_INTERLOCK);
-    assert(c.status.first_fault.interlock_reason==(SAFETY_SNAPSHOT_INVALID|DIGITAL_OUTPUT_UNHEALTHY));
-    assert(!memcmp(&c.status.first_fault.triggering_inputs,&triggering,sizeof(triggering)));
+    triggering.timestamp_us = c.inputs.timestamp_us;
+    assert(c.status.first_fault.code == FAULT_INTERLOCK);
+    assert(c.status.first_fault.interlock_reason ==
+           (SAFETY_SNAPSHOT_INVALID | DIGITAL_OUTPUT_UNHEALTHY));
+    assert(!memcmp(&c.status.first_fault.triggering_inputs, &triggering, sizeof(triggering)));
     assert(!c.status.first_fault.safety.valid && c.status.first_fault.do1_requested);
-    FirstFaultSnapshot immutable=c.status.first_fault;
-    c.inputs.safety=(SafetySnapshot){.valid=true,.commissioned=true,.outputs_ok=true,
-        .relay_ok=true,.stop_ok=true,.tick_ms=c.now_ms};
+    FirstFaultSnapshot immutable = c.status.first_fault;
+    c.inputs.safety = (SafetySnapshot){.valid = true,
+                                       .commissioned = true,
+                                       .outputs_ok = true,
+                                       .relay_ok = true,
+                                       .stop_ok = true,
+                                       .tick_ms = c.now_ms};
     Control_UpdateStateMachine(&c);
-    Control_Fault(&c,FAULT_EMERGENCY_STOP,"later_estop");
-    assert(!memcmp(&immutable,&c.status.first_fault,sizeof(immutable)));
-    puts("PASS exact interlock decision survives healthy producer refresh and later emergency priority");
+    Control_Fault(&c, FAULT_EMERGENCY_STOP, "later_estop");
+    assert(!memcmp(&immutable, &c.status.first_fault, sizeof(immutable)));
+    puts("PASS exact interlock decision survives healthy producer refresh and later emergency "
+         "priority");
     test_manual_five_seconds();
     return 0;
 }

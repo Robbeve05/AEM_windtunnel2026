@@ -39,8 +39,7 @@ void V20Simulation_Command(V20Simulation *m, uint16_t control, uint16_t setpoint
     const bool ack = (control & 0x80u) != 0;
     if (ack && !m->ack_previous && !on && !m->persistent_fault)
         m->fault = false;
-    const bool off2 = m->off2 || !(control & 2u) ||
-                      (m->relay_required && !m->relay_permission);
+    const bool off2 = m->off2 || !(control & 2u) || (m->relay_required && !m->relay_permission);
     const bool off3 = m->off3 || !(control & 4u);
     if (!on && !off2 && !off3)
         m->inhibit = false;
@@ -61,8 +60,7 @@ void V20Simulation_Step(V20Simulation *m, float seconds)
 {
     if (!isfinite(seconds) || seconds <= 0)
         return;
-    const bool off2 = m->off2 || !(m->control & 2u) ||
-                      (m->relay_required && !m->relay_permission);
+    const bool off2 = m->off2 || !(m->control & 2u) || (m->relay_required && !m->relay_permission);
     const bool off3 = m->off3 || !(m->control & 4u);
     if (off2 || off3)
     {
@@ -86,15 +84,20 @@ void V20Simulation_Step(V20Simulation *m, float seconds)
 
 uint16_t V20Simulation_Status(const V20Simulation *m)
 {
-    const bool off2 = m->off2 || !(m->control & 2u) ||
-                      (m->relay_required && !m->relay_permission);
+    const bool off2 = m->off2 || !(m->control & 2u) || (m->relay_required && !m->relay_permission);
     const bool off3 = m->off3 || !(m->control & 4u);
     uint16_t z = 0xeb00u;
-    if (!off2) z |= 0x10u;
-    if (!off3) z |= 0x20u;
-    if (m->fault) z |= 8u;
-    if (m->inhibit || off2 || off3) z |= 0x40u;
-    if (!m->fault && !m->inhibit && !off2 && !off3) z |= 3u;
-    if (m->enabled) z |= 4u;
+    if (!off2)
+        z |= 0x10u;
+    if (!off3)
+        z |= 0x20u;
+    if (m->fault)
+        z |= 8u;
+    if (m->inhibit || off2 || off3)
+        z |= 0x40u;
+    if (!m->fault && !m->inhibit && !off2 && !off3)
+        z |= 3u;
+    if (m->enabled)
+        z |= 4u;
     return z;
 }
