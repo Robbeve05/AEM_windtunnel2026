@@ -36,6 +36,26 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -c "from PySide6.QtWidgets import QApplication; from desktop import HMIWindow; from unittest.mock import patch; app=QApplication([]); p=patch.object(HMIWindow,'_get',lambda *a,**kw:None); p.start(); w=HMIWindow(); w.resize(1600,900); w.show(); app.processEvents(); w._show_page('settings'); w.settings_tabs.setCurrentIndex(1); app.processEvents(); w._show_page('overview'); app.processEvents(); assert w.chart_card.isVisibleTo(w); print('Native smoke check OK'); w.close(); p.stop()"
+  linux-checks:
+    name: Linux source layout checks and advisory lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Firmware source layout and ownership invariants
+        working-directory: ESP32
+        run: |
+          python tests/test_source_layout.py -v
+          python tests/test_acquisition_layout.py -v
+      - name: Install Ruff
+        run: python -m pip install ruff
+      - name: Ruff lint of the HMI (advisory, see CODING_STANDARD.md section 15)
+        working-directory: HMI
+        continue-on-error: true
+        run: python -m ruff check .
   esp32-host:
     name: Windows C host regression suite
     runs-on: windows-latest
