@@ -24,6 +24,8 @@
 #include "FaultRecorder.h"
 #include "FaultCodeRegistry.h"
 #include "FaultSnapshot.h"
+#include "I2CBus.h"
+#include "PressureSensors.h"
 #include "V20Modbus.h"
 #include "TaskData.h"
 
@@ -81,11 +83,46 @@ static void PrintFaultEvidence(const FaultRecord *record)
            (unsigned)f->safety.stop_ok, (unsigned)f->safety.outputs_ok,
            (unsigned)f->do1_requested, (unsigned)f->do1_acknowledged,
            (unsigned)f->do1_valid);
+    if (f->output_unhealthy_event.valid) {
+        const OutputDiagnosticEvent *output_event = &f->output_unhealthy_event;
+        printf("FAULT_OUTPUT output_i2c_result=%s output_i2c_raw_error=%d"
+               " output_ack_valid=%u output_requested_image=%u"
+               " output_confirmed_image=%u output_transaction_us=%lu\n",
+               I2CBus_ResultName(output_event->bus_result), output_event->driver_error,
+               (unsigned)output_event->ack_valid,
+               (unsigned)output_event->requested_image, (unsigned)output_event->confirmed_image,
+               (unsigned long)output_event->duration_us);
+    }
     printf("FAULT_DRIVE v20_status=0x%04x actual_hz=%.2f"
            " modbus_errors=%lu timeouts=%lu last_operation=%u last_result=%u\n",
            (unsigned)f->motor.status, (double)f->motor.actual_hz,
            (unsigned long)f->motor.errors, (unsigned long)f->motor.timeouts,
            (unsigned)f->motor.transaction.type, (unsigned)f->motor.transaction.result);
+    if (f->code == FAULT_SENSOR) {
+        /* Exact reason the speed feedback was rejected at the decision. */
+        const PitotSample *p = &f->pitot;
+        printf("FAULT_PITOT pitot_address=0x%02x reject_reason=%s pitot_i2c_result=%s last_result=%s"
+               " pitot_valid=%u pitot_acquisition_ok=%u pitot_pressure_pa=%.3f"
+               " pitot_velocity_ms=%.3f pitot_age_ms=%lu timeout_ms=%u"
+               " pitot_consecutive_failures=%lu pitot_i2c_busy=%lu pitot_i2c_nack=%lu"
+               " pitot_i2c_timeout=%lu pitot_i2c_driver=%lu pitot_status_stale=%lu"
+               " pitot_status_diagnostic=%lu pitot_invalid_pressure=%lu"
+               " pitot_status_bits=%u pitot_acquisition_us=%lu\n",
+               (unsigned)PITOT_ADDRESS, SensorLib_PitotRejectName(f->pitot_reject_reason),
+               SensorLib_PitotI2CResultName(p->result), SensorLib_PitotResultName(p->result),
+               (unsigned)p->valid,
+               (unsigned)p->acquisition_ok, (double)p->pressure_pa, (double)p->value,
+               (unsigned long)f->pitot_age_ms, (unsigned)SENSOR_TIMEOUT_MS,
+               (unsigned long)p->consecutive_failures,
+               (unsigned long)p->result_counts[PITOT_ACQ_I2C_BUSY],
+               (unsigned long)p->result_counts[PITOT_ACQ_I2C_NACK],
+               (unsigned long)p->result_counts[PITOT_ACQ_I2C_TIMEOUT],
+               (unsigned long)p->result_counts[PITOT_ACQ_I2C_DRIVER],
+               (unsigned long)p->result_counts[PITOT_ACQ_STATUS_STALE],
+               (unsigned long)p->result_counts[PITOT_ACQ_STATUS_DIAGNOSTIC],
+               (unsigned long)p->result_counts[PITOT_ACQ_INVALID_PRESSURE],
+               (unsigned)p->status_bits, (unsigned long)p->acquisition_us);
+    }
     if (f->code == FAULT_MODBUS) {
         const ModbusTransactionDiagnostics *t = &f->motor.transaction;
         printf("FAULT_MODBUS operation=%s result=%s register=%u"
@@ -192,6 +229,33 @@ static void PrintLiveStatus(bool *initialized, SystemState_t *last_state,
            (unsigned long)motor.final_comm_errors, (unsigned long)motor.bus.uart_error_flags,
            (unsigned long)state.execution_us,
            (unsigned long)state.max_jitter_us, (unsigned long)state.missed_deadlines);
+    static PitotSample pitot;
+    if (xQueuePeek(pitot_samples, &pitot, 0) == pdTRUE) {
+        const TickType_t pitot_now = xTaskGetTickCount();
+        uint32_t age_ms = 0;
+        const PitotRejectReason reason = SensorLib_PitotRejectReason(&pitot, pitot_now, &age_ms);
+        printf("PITOT pitot_address=0x%02x pitot_sensor_ok=%u pitot_reject_reason=%s"
+               " pitot_valid=%u pitot_acquisition_ok=%u pitot_i2c_result=%s pitot_last_result=%s"
+               " pitot_pressure_pa=%.3f pitot_velocity_ms=%.3f pitot_age_ms=%lu"
+               " pitot_consecutive_failures=%lu pitot_consecutive_failures_max=%lu"
+               " pitot_i2c_busy=%lu pitot_i2c_nack=%lu pitot_i2c_timeout=%lu"
+               " pitot_status_stale=%lu pitot_status_diagnostic=%lu pitot_invalid_pressure=%lu"
+               " pitot_status_bits=%u pitot_acquisition_us=%lu\n",
+               (unsigned)PITOT_ADDRESS, (unsigned)(reason == PITOT_REJECT_NONE),
+               SensorLib_PitotRejectName(reason), (unsigned)pitot.valid,
+               (unsigned)pitot.acquisition_ok, SensorLib_PitotI2CResultName(pitot.result),
+               SensorLib_PitotResultName(pitot.result),
+               (double)pitot.pressure_pa, (double)pitot.value, (unsigned long)age_ms,
+               (unsigned long)pitot.consecutive_failures,
+               (unsigned long)pitot.max_consecutive_failures,
+               (unsigned long)pitot.result_counts[PITOT_ACQ_I2C_BUSY],
+               (unsigned long)pitot.result_counts[PITOT_ACQ_I2C_NACK],
+               (unsigned long)pitot.result_counts[PITOT_ACQ_I2C_TIMEOUT],
+               (unsigned long)pitot.result_counts[PITOT_ACQ_STATUS_STALE],
+               (unsigned long)pitot.result_counts[PITOT_ACQ_STATUS_DIAGNOSTIC],
+               (unsigned long)pitot.result_counts[PITOT_ACQ_INVALID_PRESSURE],
+               (unsigned)pitot.status_bits, (unsigned long)pitot.acquisition_us);
+    }
     printf("MODBUS_TIMING period_ms=%u task_us=%lu task_max_us=%lu service_gap_max_us=%lu"
            " jitter_max_us=%lu task_overruns=%lu stack_free_bytes=%lu"
            " first_rx_us=%lu first_rx_max_us=%lu rtt_us=%lu"

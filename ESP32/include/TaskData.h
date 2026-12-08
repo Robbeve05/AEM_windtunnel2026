@@ -44,13 +44,38 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Public data structures
 
+/* Outcome of ONE Pitot acquisition attempt. This is not sensor health: a
+ * failed attempt leaves the last valid measurement in place until it ages out. */
+typedef enum
+{
+    PITOT_ACQ_NONE = 0,         /* No attempt yet. */
+    PITOT_ACQ_OK,               /* Valid, calibrated measurement accepted. */
+    PITOT_ACQ_CALIBRATING,      /* Valid read consumed by the boot zero calibration. */
+    PITOT_ACQ_I2C_BUSY,         /* Bus mutex held by another device transaction. */
+    PITOT_ACQ_I2C_NACK,         /* Address or data not acknowledged. */
+    PITOT_ACQ_I2C_TIMEOUT,      /* Driver transaction timeout. */
+    PITOT_ACQ_I2C_DRIVER,       /* Other driver error / bus not ready. */
+    PITOT_ACQ_STATUS_STALE,     /* Sensor status bits 0b10: no new conversion. */
+    PITOT_ACQ_STATUS_DIAGNOSTIC,/* Sensor status bits 0b01/0b11: not normal operation. */
+    PITOT_ACQ_INVALID_PRESSURE, /* Count outside the type A 10..90 % band, or non-finite. */
+    PITOT_ACQ_COUNT
+} PitotAcquisitionResult;
+
 typedef struct
 {
+    /* Last valid measurement; retained (never zeroed) when an attempt fails. */
     float value, pressure_pa, temperature_c;
     uint32_t acquisition_us;
     uint32_t errors, sequence;
-    TickType_t tick;
-    bool valid;
+    TickType_t tick;         /* Time of the last valid measurement, not of this attempt. */
+    TickType_t attempt_tick; /* Time of this acquisition attempt. */
+    uint32_t consecutive_failures, max_consecutive_failures;
+    uint32_t result_counts[PITOT_ACQ_COUNT]; /* Lifetime attempt outcomes. */
+    PitotAcquisitionResult result;           /* Outcome of this attempt. */
+    PitotAcquisitionResult invalidated_by;   /* Why no measurement is held (valid == false). */
+    uint8_t status_bits;                     /* Latest sensor status bits; 255 = no reply. */
+    bool acquisition_ok;                     /* This attempt produced a new valid measurement. */
+    bool valid;                              /* A valid measurement is held; consumers check age. */
 } PitotSample;
 
 /* Independent producer: SensorTask; each channel has its own acquisition age. */
@@ -189,6 +214,10 @@ typedef struct
     SafetyGPIOEvent safety_gpio_event;
     FaultEvent history[FAULT_HISTORY_SIZE];
     unsigned history_count;
+    /* Pitot evidence at the decision: sample, health verdict and its age. */
+    PitotSample pitot;
+    uint8_t pitot_reject_reason;
+    uint32_t pitot_age_ms;
 } FirstFaultSnapshot;
 typedef struct
 {
@@ -227,6 +256,8 @@ typedef struct
     const char *reason;
     float control_hz, modbus_hz;
     uint32_t pitot_acquisition_us, pitot_acquisition_max_us;
+    uint32_t pitot_age_ms;       /* Age of the held measurement at the health decision. */
+    uint8_t pitot_reject_reason; /* PitotRejectReason; NONE when sensor_ok. */
     uint32_t execution_us, max_jitter_us, missed_deadlines, overruns, stack_free;
     uint32_t timing_fault_execution_us, timing_fault_service_us, timing_fault_missed_ticks;
     FaultReason_t timing_fault_reason;

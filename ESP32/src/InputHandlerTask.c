@@ -156,8 +156,7 @@ void InputHandlerTask(void *argument)
             last_init_retry_ms = s.tick_ms;
             (void)I2CBus_Init();
         }
-        /* Changes write immediately; unchanged images get a 10 ms latch probe.
-         * Unknown/mismatching DO1 still invalidates outputs in this cycle. */
+        /* Verify the complete output image with an I2C write ACK each pass. */
         s.outputs_ok = DigitalOutputs_Set(enable, indicators);
         s.snapshot_sequence = previous.snapshot_sequence + 1u;
         xQueueOverwrite(safety_status, &s);

@@ -135,6 +135,7 @@ static void Control_WaitForTasks(ControlContext *ctx);
 static void Control_HoldInitializationFault(ControlContext *ctx);
 static EventBits_t Control_ReadButtonEvents(void);
 static void Control_ReadInputs(ControlContext *ctx);
+static void Control_EvaluatePitot(ControlContext *ctx, TickType_t now);
 static void Control_AcquirePitot(ControlContext *ctx);
 static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits);
 static void Control_CheckSafety(ControlContext *ctx);
@@ -385,8 +386,7 @@ static void Control_ReadInputs(ControlContext *ctx)
     const TickType_t observed_tick = xTaskGetTickCount();
     ctx->now_tick = observed_tick;
     ctx->now_ms = (uint32_t)(esp_timer_get_time() / 1000);
-    ctx->status.sensor_ok = ctx->sample.valid && (TickType_t)(observed_tick - ctx->sample.tick) <
-                                                     pdMS_TO_TICKS(SENSOR_TIMEOUT_MS);
+    Control_EvaluatePitot(ctx, observed_tick);
     ctx->status.motor_ok = ctx->motor.operational_ready && ctx->motor.ok;
     ctx->disconnected_since_read =
         ctx->heartbeat.disconnect_sequence != ctx->previous_disconnect_sequence;
@@ -398,6 +398,22 @@ static void Control_ReadInputs(ControlContext *ctx)
          ctx->heartbeat.tcp_connected && ctx->heartbeat.connected &&
          (TickType_t)(observed_tick - ctx->heartbeat.tick) < pdMS_TO_TICKS(COMMAND_TIMEOUT_MS));
     ctx->status.safety = ctx->safety;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Control_EvaluatePitot()
+
+/*
+ * Speed-feedback health from the held measurement's availability and age, not
+ * from the latest attempt. Records the exact rejection reason for diagnostics.
+ */
+static void Control_EvaluatePitot(ControlContext *ctx, TickType_t now)
+{
+    uint32_t age_ms = 0;
+    const PitotRejectReason reason = SensorLib_PitotRejectReason(&ctx->sample, now, &age_ms);
+    ctx->status.sensor_ok = reason == PITOT_REJECT_NONE;
+    ctx->status.pitot_reject_reason = (uint8_t)reason;
+    ctx->status.pitot_age_ms = age_ms;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -417,8 +433,7 @@ static void Control_AcquirePitot(ControlContext *ctx)
     ctx->now_tick = xTaskGetTickCount();
     ctx->now_ms = (uint32_t)(esp_timer_get_time() / 1000);
     ctx->status.measurement = ctx->sample.value;
-    ctx->status.sensor_ok = ctx->sample.valid &&
-        (TickType_t)(ctx->now_tick - ctx->sample.tick) < pdMS_TO_TICKS(SENSOR_TIMEOUT_MS);
+    Control_EvaluatePitot(ctx, ctx->now_tick);
     ctx->status.pitot_acquisition_us = ctx->sample.acquisition_us;
     if (ctx->sample.acquisition_us > ctx->status.pitot_acquisition_max_us)
         ctx->status.pitot_acquisition_max_us = ctx->sample.acquisition_us;
@@ -1028,6 +1043,10 @@ static void Control_CaptureFault(ControlContext *ctx, SystemState_t previous, co
     f->do1_acknowledged = outputs->vfd_acknowledged;
     f->do1_valid = outputs->confirmed_valid;
     f->history_count = ctx->history_count;
+    /* Pitot sample and the health verdict the decision used (same cycle). */
+    f->pitot = ctx->sample;
+    f->pitot_reject_reason = ctx->status.pitot_reject_reason;
+    f->pitot_age_ms = ctx->status.pitot_age_ms;
     /* These are the already assembled decision inputs, never refreshed GPIO/DO. */
     f->timestamp_us = ctx->inputs.timestamp_us;
     f->triggering_inputs = ctx->machine.interlock_decision_valid ?

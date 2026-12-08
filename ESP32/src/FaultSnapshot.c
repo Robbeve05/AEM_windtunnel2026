@@ -18,6 +18,8 @@
 // Application includes
 
 #include "FaultSnapshot.h"
+#include "I2CBus.h"
+#include "PressureSensors.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Module-specific functionality
@@ -152,9 +154,11 @@ size_t FaultSnapshot_Format(const FirstFaultSnapshot *f, char *buffer, size_t si
     n = snprintf(buffer + used, size - used,
         " trigger_us=%llu interlock_reason_mask=%lu interlock_decision_us=%llu"
         " trigger_safety_us=%llu trigger_safety_age_ms=%lu do1_shutdown_requested_us=%llu"
-        " output_event=%d,%llu,%lu,%u,%u,%u,%d,%u,%u,%d,%u,%d,%lu,%d,%d"
-        " do_last_ack_us=%llu output_readback_image=%u trigger_motor_hz=%.3f trigger_v20_status=%u trigger_v20_valid=%d"
+        " output_event=%d,%llu,%lu,%u,%u,%u,%d,%u,%u,%d,%u,%d,%u,%lu,%d,%d"
+        " do_last_ack_us=%llu output_event_confirmed_image=%u trigger_motor_hz=%.3f trigger_v20_status=%u trigger_v20_valid=%d"
         " output_unhealthy_event=%d,%llu,%u"
+        " output_i2c_result=%s output_i2c_raw_error=%d output_ack_valid=%d"
+        " output_requested_image=%u output_confirmed_image=%u output_transaction_us=%lu"
         " safety_gpio_event=%d,%llu,%lu,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
         (unsigned long long)f->timestamp_us, (unsigned long)f->interlock_reason,
         (unsigned long long)f->interlock_decision_us,
@@ -163,11 +167,17 @@ size_t FaultSnapshot_Format(const FirstFaultSnapshot *f, char *buffer, size_t si
         o->valid, (unsigned long long)o->timestamp_us, (unsigned long)o->sequence,
         o->reason, o->address, o->operation, o->driver_error, o->bus_result,
         o->requested_image, o->last_written_valid, o->last_written_image,
-        o->readback_valid, (unsigned long)o->duration_us, o->do1_requested, o->do1_acknowledged,
-        (unsigned long long)f->triggering_inputs.do_last_ack_us, o->readback_image, (double)f->triggering_inputs.motor_hz, f->triggering_inputs.v20_status,
+        o->ack_valid, o->confirmed_image, (unsigned long)o->duration_us, o->do1_requested, o->do1_acknowledged,
+        (unsigned long long)f->triggering_inputs.do_last_ack_us, o->confirmed_image, (double)f->triggering_inputs.motor_hz, f->triggering_inputs.v20_status,
         f->triggering_inputs.v20_status_valid,
         f->output_unhealthy_event.valid, (unsigned long long)f->output_unhealthy_event.timestamp_us,
         f->output_unhealthy_event.reason,
+        I2CBus_ResultName(f->output_unhealthy_event.valid ?
+            f->output_unhealthy_event.bus_result : I2C_RESULT_COUNT),
+        f->output_unhealthy_event.driver_error,
+        f->output_unhealthy_event.ack_valid, f->output_unhealthy_event.requested_image,
+        f->output_unhealthy_event.confirmed_image,
+        (unsigned long)f->output_unhealthy_event.duration_us,
         g->valid, (unsigned long long)g->timestamp_us, (unsigned long)g->generation,
         (unsigned long)g->unsafe_generation, g->gpio, g->raw_level, g->active_level,
         g->estop_raw, g->relay_raw, g->stop_raw, g->estop_polarity, g->relay_polarity, g->stop_polarity,
@@ -179,8 +189,33 @@ size_t FaultSnapshot_Format(const FirstFaultSnapshot *f, char *buffer, size_t si
         " unhealthy_output_detail=%lu,%u,%u,%d,%u,%u,%u,%d,%u,%d,%lu,%d,%d",
         (unsigned long)o->sequence, o->address, o->operation, o->driver_error, o->bus_result,
         o->requested_image, o->last_written_image, o->last_written_valid,
-        o->readback_image, o->readback_valid, (unsigned long)o->duration_us,
+        o->confirmed_image, o->ack_valid, (unsigned long)o->duration_us,
         o->do1_requested, o->do1_acknowledged);
+    if (n < 0 || (size_t)n >= size - used) return 0;
+    used += (size_t)n;
+    const PitotSample *p = &f->pitot;
+    n = snprintf(buffer + used, size - used,
+        " pitot_address=0x%02x pitot_sensor_ok=%d pitot_reject_reason=%s pitot_valid=%d"
+        " pitot_acquisition_ok=%d pitot_i2c_result=%s pitot_acquisition_result=%s pitot_pressure_pa=%.3f"
+        " pitot_velocity_ms=%.3f pitot_age_ms=%lu pitot_consecutive_failures=%lu"
+        " pitot_consecutive_failures_max=%lu pitot_i2c_busy=%lu pitot_i2c_nack=%lu"
+        " pitot_i2c_timeout=%lu pitot_i2c_driver=%lu pitot_status_stale=%lu"
+        " pitot_status_diagnostic=%lu pitot_invalid_pressure=%lu pitot_status_bits=%u"
+        " pitot_acquisition_us=%lu pitot_sample_seq=%lu",
+        (unsigned)PITOT_ADDRESS, f->pitot_reject_reason == PITOT_REJECT_NONE,
+        SensorLib_PitotRejectName(f->pitot_reject_reason), p->valid, p->acquisition_ok,
+        SensorLib_PitotI2CResultName(p->result), SensorLib_PitotResultName(p->result),
+        (double)p->pressure_pa, (double)p->value,
+        (unsigned long)f->pitot_age_ms, (unsigned long)p->consecutive_failures,
+        (unsigned long)p->max_consecutive_failures,
+        (unsigned long)p->result_counts[PITOT_ACQ_I2C_BUSY],
+        (unsigned long)p->result_counts[PITOT_ACQ_I2C_NACK],
+        (unsigned long)p->result_counts[PITOT_ACQ_I2C_TIMEOUT],
+        (unsigned long)p->result_counts[PITOT_ACQ_I2C_DRIVER],
+        (unsigned long)p->result_counts[PITOT_ACQ_STATUS_STALE],
+        (unsigned long)p->result_counts[PITOT_ACQ_STATUS_DIAGNOSTIC],
+        (unsigned long)p->result_counts[PITOT_ACQ_INVALID_PRESSURE],
+        (unsigned)p->status_bits, (unsigned long)p->acquisition_us, (unsigned long)p->sequence);
     if (n < 0 || (size_t)n >= size - used) return 0;
     used += (size_t)n;
     for (unsigned i = 0; i < f->history_count && i < FAULT_HISTORY_SIZE; ++i)

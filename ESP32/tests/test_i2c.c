@@ -78,7 +78,7 @@ int main(void) {
         inject(ESP_OK,ESP_OK,0);assert(I2CBus_TryRead(0x28,data,4));
         inject(ESP_OK,ESP_OK,0);assert(I2CBus_ReadRegister(0x20,1,data,1));
     }
-    printf("MODEL hz=%u 100 sensor reads + 100 latch probes: bus_us=%lld load=%.3f%% (wire-only fake, not hardware)\n",
+    printf("MODEL hz=%u 100 sensor reads + 100 register reads: bus_us=%lld load=%.3f%% (wire-only fake, not hardware)\n",
         SENSOR_I2C_HZ,(long long)(now-begin),(double)(now-begin)/10000.0);
     assert(now-begin==(int64_t)100*(((45*1000000+SENSOR_I2C_HZ-1)/SENSOR_I2C_HZ)+(36*1000000/SENSOR_I2C_HZ)));
     assert(!I2CBus_GetDiagnostics(128,&d) && !I2CBus_GetDiagnostics(0,NULL));

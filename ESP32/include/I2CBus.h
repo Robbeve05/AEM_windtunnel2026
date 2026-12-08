@@ -35,6 +35,16 @@ typedef enum {
     I2C_RESULT_OK, I2C_RESULT_BUSY, I2C_RESULT_NACK,
     I2C_RESULT_TIMEOUT, I2C_RESULT_DRIVER, I2C_RESULT_COUNT
 } I2CBusResult;
+
+///////////////////////////////////////////////////////////////////////////////
+// I2CBus_ResultName()
+
+static inline const char *I2CBus_ResultName(unsigned result)
+{
+    static const char *const names[I2C_RESULT_COUNT] = {
+        "OK", "BUSY", "NACK", "TIMEOUT", "DRIVER"};
+    return result < I2C_RESULT_COUNT ? names[result] : "UNKNOWN";
+}
 typedef struct {
     uint32_t results[I2C_RESULT_COUNT];
     uint32_t last_us, max_us, max_call_us;
@@ -71,5 +81,8 @@ typedef struct {
     int driver_error;
     I2CBusResult result;
 } I2CTransactionEvent;
+/* Same bounded, non-waiting single attempt as I2CBus_TryReadOnce; also reports
+ * the exact outcome (BUSY/NACK/TIMEOUT/DRIVER) for the caller's diagnostics. */
+bool I2CBus_TryReadOnceObserved(uint8_t address, uint8_t *data, size_t size, I2CTransactionEvent *event);
 bool I2CBus_WriteObserved(uint8_t address, const uint8_t *data, size_t size, I2CTransactionEvent *event);
 bool I2CBus_ReadRegisterObserved(uint8_t address, uint8_t reg, uint8_t *data, size_t size, I2CTransactionEvent *event);

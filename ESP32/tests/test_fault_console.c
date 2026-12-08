@@ -9,6 +9,8 @@
 static char output[16384];
 static unsigned capture_used, detail_calls;
 static jmp_buf done;
+static TickType_t test_tick=100;
+static bool publish_pitot_during_peek;
 static int capture_printf(const char *format, ...)
 {
     va_list ap; va_start(ap,format);
@@ -24,15 +26,25 @@ static int capture_fputs(const char *text,FILE *stream) { (void)stream;return ca
 #undef printf
 #undef puts
 #undef fputs
-static Queue q, mq;
-QueueHandle_t telemetry=&q, motor_status=&mq;
-TickType_t xTaskGetTickCount(void) { return 100; }
+static Queue q, mq, pq;
+QueueHandle_t telemetry=&q, motor_status=&mq, pitot_samples=&pq;
+static bool pitot_published;
+TickType_t xTaskGetTickCount(void) { return test_tick; }
 const char *V20Modbus_ErrorName(V20CommError error) { (void)error; return "TIMEOUT"; }
 const char *V20Modbus_OperationName(V20Operation operation) { (void)operation; return "WRITE_CONTROL"; }
 int xQueuePeek(QueueHandle_t queue,void *out,TickType_t wait)
 {
     assert(wait==0);
-    if(queue==motor_status) memcpy(out,mq.data,sizeof(MotorStatus));
+    if(queue==pitot_samples) {
+        if(!pitot_published) return pdFALSE;
+        if(publish_pitot_during_peek) {
+            ((PitotSample *)pq.data)->tick=(TickType_t)(test_tick+1u);
+            test_tick++;
+            publish_pitot_during_peek=false;
+        }
+        memcpy(out,pq.data,sizeof(PitotSample));
+    }
+    else if(queue==motor_status) memcpy(out,mq.data,sizeof(MotorStatus));
     else { assert(queue==telemetry); memcpy(out,q.data,sizeof(Telemetry)); }
     return pdTRUE;
 }
@@ -72,6 +84,39 @@ int main(void)
     capture_used=0; output[0]=0;
     PrintLiveStatus(&initialized,&last_state,&last_mode,&last_fault,&last_tick);
     assert(!strstr(output,"MODBUS_RECOVERY")); /* completion reported once */
-    puts("PASS compact default, FAULT?/HISTORY/DETAIL, retained decision and no live-data substitution");
+    assert(!strstr(output,"PITOT ")); /* No Pitot publication yet: no line. */
+    /* Live PITOT line: held measurement, latest attempt busy, age from last valid. */
+    PitotSample pitot={.value=12.5f,.pressure_pa=95.7f,.tick=60,.attempt_tick=100,.valid=true,
+        .result=PITOT_ACQ_I2C_BUSY,.status_bits=255,.consecutive_failures=4,.acquisition_us=35};
+    pitot.result_counts[PITOT_ACQ_I2C_BUSY]=7;pitot.result_counts[PITOT_ACQ_I2C_NACK]=2;
+    memcpy(pq.data,&pitot,sizeof(pitot));pitot_published=true;
+    capture_used=0;output[0]=0;last_state=STATE_WAIT; /* State change forces the LIVE block. */
+    PrintLiveStatus(&initialized,&last_state,&last_mode,&last_fault,&last_tick);
+    assert(strstr(output,"PITOT pitot_address=0x28 pitot_sensor_ok=1 pitot_reject_reason=NONE"));
+    assert(strstr(output,"pitot_acquisition_ok=0 pitot_i2c_result=BUSY pitot_last_result=I2C_BUSY") &&
+        strstr(output,"pitot_age_ms=40 "));
+    assert(strstr(output,"pitot_consecutive_failures=4 ") && strstr(output,"pitot_i2c_busy=7 pitot_i2c_nack=2 "));
+    /* A producer may publish a sample after the console's periodic timestamp
+     * was read. Freshness must use a tick captured after the queue snapshot. */
+    pitot.tick=101;memcpy(pq.data,&pitot,sizeof(pitot));test_tick=100;
+    publish_pitot_during_peek=true;capture_used=0;output[0]=0;last_state=STATE_WAIT;
+    PrintLiveStatus(&initialized,&last_state,&last_mode,&last_fault,&last_tick);
+    assert(strstr(output,"pitot_sensor_ok=1 pitot_reject_reason=NONE") &&
+        strstr(output,"pitot_age_ms=0 "));
+    /* SENSOR fault evidence states the exact rejection reason. */
+    state.first_fault.code=FAULT_SENSOR;state.first_fault.triggering_inputs.now_ms=500;
+    state.first_fault.pitot=pitot;state.first_fault.pitot_reject_reason=PITOT_REJECT_EXPIRED;
+    state.first_fault.pitot_age_ms=151;
+    state.first_fault.output_unhealthy_event=(OutputDiagnosticEvent){.valid=true,
+        .bus_result=2u,.driver_error=-1,.ack_valid=false,
+        .requested_image=0xfe,.confirmed_image=0xff,.duration_us=1750};
+    memcpy(q.data,&state,sizeof(state));
+    FaultRecord sensor_record={0};sensor_record.now_ms=500;sensor_record.reason=FAULT_SENSOR;
+    capture_used=0;output[0]=0;PrintFaultEvidence(&sensor_record);
+    assert(strstr(output,"FAULT_PITOT pitot_address=0x28 reject_reason=EXPIRED pitot_i2c_result=BUSY last_result=I2C_BUSY"));
+    assert(strstr(output,"pitot_age_ms=151 timeout_ms=150"));
+    assert(strstr(output,"FAULT_OUTPUT output_i2c_result=NACK output_i2c_raw_error=-1 output_ack_valid=0") &&
+        strstr(output,"output_requested_image=254 output_confirmed_image=255 output_transaction_us=1750"));
+    puts("PASS compact default, FAULT?/HISTORY/DETAIL, retained decision and no live-data substitution, live PITOT line, SENSOR rejection reason");
     return 0;
 }

@@ -12,10 +12,8 @@ static __declspec(thread) int critical_depth;
 static LONG entered, exited, writes;
 static bool no_mutex, inhibited;
 static LONG fail_write;
-static LONG reads;
-static bool fail_read, mismatch;
 static uint8_t output_latch;
-static uint8_t registers[128],images[128];
+static uint8_t registers[256],images[256];
 static HANDLE write_started, release_write;
 static LONG pause_write;
 void Host_EnterCritical(portMUX_TYPE *lock) {
@@ -33,29 +31,18 @@ bool SafetyIO_Inhibited(void) {return inhibited;}
 bool I2CBus_Write(uint8_t address,const uint8_t *data,size_t size) {
     assert(critical_depth==0 && address==BOARD_DO_I2C_ADDRESS && size==2);
     LONG n=InterlockedIncrement(&writes);
-    assert(n<=128); registers[n-1]=data[0];images[n-1]=data[1];
+    assert(n<=256); registers[n-1]=data[0];images[n-1]=data[1];
     if(InterlockedCompareExchange(&pause_write,0,1)==1) {
         SetEvent(write_started); assert(WaitForSingleObject(release_write,5000)==WAIT_OBJECT_0);
     }
     if(n!=fail_write && data[0]==1) output_latch=data[1];
     return n!=fail_write;
 }
-bool I2CBus_ReadRegister(uint8_t address,uint8_t reg,uint8_t *data,size_t size) {
-    assert(critical_depth==0 && address==BOARD_DO_I2C_ADDRESS && reg==1 && size==1);
-    InterlockedIncrement(&reads);
-    *data=output_latch ^ (mismatch ? (1u<<VFD_ENABLE_DO_BIT) : 0);
-    return !fail_read;
-}
 int64_t esp_timer_get_time(void) { return (int64_t)GetTickCount64()*1000; }
 bool I2CBus_WriteObserved(uint8_t a, const uint8_t *d, size_t n, I2CTransactionEvent *e) {
     bool ok=I2CBus_Write(a,d,n);
     *e=(I2CTransactionEvent){.timestamp_us=(uint64_t)esp_timer_get_time(), .duration_us=123,
         .driver_error=ok?0:77,.result=ok?I2C_RESULT_OK:I2C_RESULT_DRIVER}; return ok;
-}
-bool I2CBus_ReadRegisterObserved(uint8_t a, uint8_t r, uint8_t *d, size_t n, I2CTransactionEvent *e) {
-    bool ok=I2CBus_ReadRegister(a,r,d,n);
-    *e=(I2CTransactionEvent){.timestamp_us=(uint64_t)esp_timer_get_time(), .duration_us=456,
-        .driver_error=ok?0:88,.result=ok?I2C_RESULT_OK:I2C_RESULT_TIMEOUT}; return ok;
 }
 static bool vfd_on(uint8_t image) {return !!(image&(1u<<VFD_ENABLE_DO_BIT))==(VFD_ENABLE_ACTIVE_LEVEL!=0);}
 static DWORD WINAPI enable_thread(LPVOID unused) {(void)unused;assert(DigitalOutputs_Set(true,(StatusIndicator){0}));return 0;}
@@ -92,6 +79,9 @@ int main(void) {
     InterlockedExchange(&pause_write,1);
     HANDLE enable=CreateThread(NULL,0,enable_thread,NULL,0,NULL);
     assert(WaitForSingleObject(write_started,5000)==WAIT_OBJECT_0);
+    DigitalOutputs_GetStatus(&s);
+    assert(!s.vfd_requested && !s.vfd_acknowledged && s.confirmed_valid &&
+        s.requested_image==0xfdu && s.confirmed_image==0xfdu);
     HANDLE disable=CreateThread(NULL,0,disable_thread,NULL,0,NULL);
     SetEvent(release_write);
     assert(WaitForSingleObject(enable,5000)==WAIT_OBJECT_0 && WaitForSingleObject(disable,5000)==WAIT_OBJECT_0);
@@ -104,29 +94,38 @@ int main(void) {
     DigitalOutputs_GetStatus(&s);assert(!s.confirmed_valid && !s.vfd_acknowledged && s.write_errors==1);
     assert(s.last_event.reason==OUTPUT_I2C_FAILURE && s.last_event.driver_error==77);
     assert(s.last_event.operation==OUTPUT_OP_WRITE && s.last_event.duration_us==123);
-    assert(s.last_event.last_written_valid && !s.last_event.readback_valid);
+    assert(s.last_event.last_written_valid && !s.last_event.ack_valid);
+    assert(s.last_event.confirmed_image==s.confirmed_image);
     const OutputDiagnosticEvent original_failure=s.last_unhealthy_event;
     fail_write=0;assert(DigitalOutputs_Set(false,(StatusIndicator){0}));DigitalOutputs_GetStatus(&s);assert(s.confirmed_valid && !vfd_on(s.confirmed_image));
     assert(s.last_unhealthy_event.sequence==original_failure.sequence);
-    LONG before=writes, before_reads=reads;
+    LONG before=writes;
     for(int i=0;i<100;i++) assert(DigitalOutputs_Set(false,(StatusIndicator){0}));
-    assert(writes==before && reads-before_reads==100); /* 10 ms probes, zero duplicate writes */
-    mismatch=true;assert(!DigitalOutputs_Set(false,(StatusIndicator){0}));
-    DigitalOutputs_GetStatus(&s);assert(!s.confirmed_valid && s.latch_valid && s.latch_mismatches==1 && !s.vfd_acknowledged);
-    assert(s.last_event.reason==OUTPUT_READBACK_MISMATCH && s.last_event.driver_error==0);
-    assert(s.last_event.readback_valid && s.last_event.readback_image!=s.requested_image);
-    const uint32_t mismatch_sequence=s.last_event.sequence;
-    mismatch=false;fail_read=true;assert(!DigitalOutputs_Set(false,(StatusIndicator){0}));
-    DigitalOutputs_GetStatus(&s);assert(!s.confirmed_valid && !s.latch_valid && s.read_errors==1);
-    assert(s.last_event.sequence==mismatch_sequence); /* unhealthy episode does not overwrite first edge */
-    fail_read=false;assert(DigitalOutputs_Set(false,(StatusIndicator){0}));
-    DigitalOutputs_GetStatus(&s);assert(s.confirmed_valid && !s.vfd_requested && !s.vfd_acknowledged);
-    fail_read=true;assert(!DigitalOutputs_Set(false,(StatusIndicator){0}));
+    assert(writes==before+100); /* Every 10 ms image heartbeat is an acknowledged write. */
+    for (unsigned transition=0;transition<20;transition++) {
+        assert(DigitalOutputs_Set(true,(StatusIndicator){0}));
+        DigitalOutputs_GetStatus(&s);
+        assert(s.confirmed_valid && s.write_ack_valid &&
+            s.vfd_requested==(SAFETY_IO_COMMISSIONED!=0) &&
+            s.vfd_acknowledged==s.vfd_requested);
+        assert(DigitalOutputs_Set(false,(StatusIndicator){0}));
+        DigitalOutputs_GetStatus(&s);
+        assert(s.confirmed_valid && s.write_ack_valid &&
+            !s.vfd_requested && !s.vfd_acknowledged);
+    }
+    assert(DigitalOutputs_Set(true,(StatusIndicator){0}));
+    fail_write=writes+1;
+    assert(!DigitalOutputs_Set(true,(StatusIndicator){0}));
     DigitalOutputs_GetStatus(&s);
-    assert(s.last_event.reason==OUTPUT_I2C_FAILURE && s.last_event.driver_error==88);
-    assert(!s.last_event.readback_valid && s.last_event.operation==OUTPUT_OP_READ_LATCH);
-    fail_read=false;assert(DigitalOutputs_Set(false,(StatusIndicator){0}));
-    assert(writes==before); /* recovery never writes RUN/DO1 back on */
+    assert(!s.confirmed_valid && !s.write_ack_valid && !s.vfd_acknowledged);
+    assert(s.last_unhealthy_event.reason==OUTPUT_I2C_FAILURE &&
+        s.last_unhealthy_event.requested_image==s.requested_image &&
+        !s.last_unhealthy_event.ack_valid);
+    fail_write=0;
+    assert(DigitalOutputs_Set(false,(StatusIndicator){0}));
+    DigitalOutputs_GetStatus(&s);
+    assert(s.confirmed_valid && !s.vfd_requested && !s.vfd_acknowledged &&
+        !vfd_on(s.confirmed_image));
     // Failing direction setup never publishes initialized/confirmed outputs.
     fail_write=writes+2;assert(!DigitalOutputs_Init());DigitalOutputs_GetStatus(&s);
     assert(!s.initialized && !s.confirmed_valid && s.write_errors==1 && !DigitalOutputs_Set(true,(StatusIndicator){0}));

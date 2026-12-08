@@ -66,7 +66,7 @@ static StatusIndicator status_indicators;
 
 static void missing_ack_event(void);
 static void set_output(uint8_t *image, unsigned bit, bool active, int active_level);
-static uint8_t compose(void);
+static uint8_t compose(bool vfd_requested, StatusIndicator indicators);
 static bool write_image(uint8_t image, I2CTransactionEvent *event);
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -87,7 +87,7 @@ bool DigitalOutputs_Init(void)
     }
     portENTER_CRITICAL(&state_lock);
     state = (DigitalOutputStatus){0};
-    const uint8_t inactive = compose();
+    const uint8_t inactive = compose(state.vfd_requested, status_indicators);
     state.requested_image = inactive;
     portEXIT_CRITICAL(&state_lock);
     // Load inactive latches before enabling any output direction, including relay
@@ -143,13 +143,13 @@ static void set_output(uint8_t *image, unsigned bit, bool active, int active_lev
 ///////////////////////////////////////////////////////////////////////////////
 // compose()
 
-static uint8_t compose(void)
+static uint8_t compose(bool vfd_requested, StatusIndicator indicators)
 {
     uint8_t image = BOARD_DO_ACTIVE_LEVEL ? 0x00u : 0xffu;
-    set_output(&image, RED_INDICATOR_DO_BIT, status_indicators.red, BOARD_DO_ACTIVE_LEVEL);
-    set_output(&image, GREEN_INDICATOR_DO_BIT, status_indicators.green, BOARD_DO_ACTIVE_LEVEL);
-    set_output(&image, YELLOW_INDICATOR_DO_BIT, status_indicators.amber, BOARD_DO_ACTIVE_LEVEL);
-    set_output(&image, VFD_ENABLE_DO_BIT, state.vfd_requested, VFD_ENABLE_ACTIVE_LEVEL);
+    set_output(&image, RED_INDICATOR_DO_BIT, indicators.red, BOARD_DO_ACTIVE_LEVEL);
+    set_output(&image, GREEN_INDICATOR_DO_BIT, indicators.green, BOARD_DO_ACTIVE_LEVEL);
+    set_output(&image, YELLOW_INDICATOR_DO_BIT, indicators.amber, BOARD_DO_ACTIVE_LEVEL);
+    set_output(&image, VFD_ENABLE_DO_BIT, vfd_requested, VFD_ENABLE_ACTIVE_LEVEL);
     return image;
 }
 
@@ -212,64 +212,35 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
     portENTER_CRITICAL(&state_lock);
     const bool shutdown = state.vfd_requested && !authorized;
     const bool was_healthy = state.confirmed_valid;
-    if (shutdown)
-        state.shutdown_requested_us = (uint64_t)esp_timer_get_time();
+    const uint8_t image = compose(authorized, indicators);
+    portEXIT_CRITICAL(&state_lock);
+    const uint64_t shutdown_requested_us = shutdown ? (uint64_t)esp_timer_get_time() : 0;
+
+    /* Each 10 ms pass verifies the current image with one idempotent write.
+     * The expander ACK confirms I2C communication, not relay-contact position. */
+    I2CTransactionEvent transaction = {0};
+    const bool ok = write_image(image, &transaction);
+
+    portENTER_CRITICAL(&state_lock);
     state.vfd_requested = authorized;
     status_indicators = indicators;
-    const uint8_t image = compose();
-    const bool changed = image != state.requested_image;
     state.requested_image = image;
-    portEXIT_CRITICAL(&state_lock);
-    /* Unchanged images are verified, never rewritten. Keep the 10 ms probe,
-     * including DO1, and no retry/grace for unknown outputs. */
-    uint8_t latch = 0;
-    bool read_ok = false;
-    bool ok;
-    I2CTransactionEvent transaction = {0};
-    if (changed)
-        ok = write_image(image, &transaction);
-    else
-    {
-#if SIMULATION_MODE
-        latch = image;
-        read_ok = true;
-        transaction.timestamp_us = (uint64_t)esp_timer_get_time();
-#else
-        read_ok = I2CBus_ReadRegisterObserved(BOARD_DO_I2C_ADDRESS, 1, &latch, 1, &transaction);
-#endif
-        ok = read_ok && latch == image;
-    }
-    portENTER_CRITICAL(&state_lock);
+    if (shutdown)
+        state.shutdown_requested_us = shutdown_requested_us;
     state.confirmed_valid = ok;
-    if (changed)
-    {
-        state.write_ack_valid = ok;
-        state.latch_valid = false;
-    }
-    else
-    {
-        state.latch_image = latch;
-        state.latch_valid = read_ok;
-        if (!read_ok) state.read_errors++;
-        else if (latch != image) state.latch_mismatches++;
-    }
+    state.write_ack_valid = ok;
     if (ok)
     {
         state.confirmed_image = image;
         state.vfd_acknowledged = authorized;
+        state.last_ack_us = transaction.timestamp_us;
+        state.last_written_image = image;
+        state.last_written_valid = true;
     }
     else
     {
         state.vfd_acknowledged = false;
-        if (changed) state.write_errors++;
-    }
-    if (ok)
-    {
-        state.last_ack_us = transaction.timestamp_us;
-        if (changed) {
-            state.last_written_image = image;
-            state.last_written_valid = true;
-        }
+        state.write_errors++;
     }
     if ((was_healthy && !ok) || shutdown)
     {
@@ -277,14 +248,13 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
             .timestamp_us = transaction.timestamp_us,
             .sequence = state.last_event.sequence + 1u,
             .duration_us = transaction.duration_us, .address = BOARD_DO_I2C_ADDRESS,
-            .operation = changed ? OUTPUT_OP_WRITE : OUTPUT_OP_READ_LATCH,
+            .operation = OUTPUT_OP_WRITE,
             .driver_error = transaction.driver_error, .bus_result = transaction.result,
             .requested_image = image, .last_written_image = state.last_written_image,
             .last_written_valid = state.last_written_valid,
-            .readback_image = latch, .readback_valid = read_ok,
+            .confirmed_image = state.confirmed_image, .ack_valid = ok,
             .do1_requested = authorized, .do1_acknowledged = state.vfd_acknowledged,
-            .reason = !ok ? (!changed && read_ok ? OUTPUT_READBACK_MISMATCH : OUTPUT_I2C_FAILURE)
-                          : OUTPUT_SOFTWARE_SHUTDOWN};
+            .reason = !ok ? OUTPUT_I2C_FAILURE : OUTPUT_SOFTWARE_SHUTDOWN};
         state.last_event = e;
         if (!ok) state.last_unhealthy_event = e;
     }

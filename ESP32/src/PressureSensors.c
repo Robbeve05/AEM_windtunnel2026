@@ -47,10 +47,21 @@ static float window_pressure, window_temperature;
 static float pressure_window[PITOT_AVERAGE_SAMPLES], temperature_window[PITOT_AVERAGE_SAMPLES];
 static unsigned window_index;
 static int64_t previous_us;
-static bool sample_valid;
+/* Last-valid-sample state. Separate from the latest attempt outcome. */
+static bool has_valid_measurement, restart_window, has_valid_read;
+static TickType_t last_valid_tick, last_valid_read_tick;
+static float last_valid_airspeed_ms;
+static PitotAcquisitionResult invalidated_by;
+static uint32_t consecutive_failures, max_consecutive_failures;
+static uint32_t result_counts[PITOT_ACQ_COUNT];
 #if SIMULATION_MODE
 static float sim_drive, sim_velocity;
 #endif
+
+///////////////////////////////////////////////////////////////////////////////
+// Function prototypes
+
+static void ResetAveraging(void);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Initialization
@@ -73,7 +84,12 @@ bool SensorLib_Init(void)
     zero_sum = 0;
     zero_pressure = filtered_pressure = pressure_pa = temperature_c = 0.0f;
     previous_us = 0;
-    sample_valid = false;
+    has_valid_measurement = restart_window = has_valid_read = false;
+    last_valid_tick = last_valid_read_tick = 0;
+    last_valid_airspeed_ms = 0.0f;
+    invalidated_by = PITOT_ACQ_CALIBRATING;
+    consecutive_failures = max_consecutive_failures = 0;
+    memset(result_counts, 0, sizeof(result_counts));
 #if SIMULATION_MODE
     sim_velocity = 0.0f;
 #endif
@@ -120,8 +136,26 @@ void Simulation_SetOutput(float value)
 #endif
 }
 
-/* ControlTask only: every attempt publishes a distinct sample, including invalid
- * attempts. No queue is read here; filter/calibration state has one owner. */
+/* ControlTask only: every attempt publishes a distinct sample, including failed
+ * attempts. No queue is read here; filter/calibration state has one owner.
+ * A failed attempt never zeroes, filters or re-timestamps the held measurement;
+ * consumers decide usability from its age (SensorLib_PitotRejectReason). */
+
+///////////////////////////////////////////////////////////////////////////////
+// ResetAveraging()
+
+/* Discards rolling-average and low-pass history (never the boot zero offset).
+ * Used when the held measurement was invalidated or aged out, so pre-gap data
+ * cannot blend into the first measurements after recovery. */
+static void ResetAveraging(void)
+{
+    window_pressure = window_temperature = 0.0f;
+    memset(pressure_window, 0, sizeof(pressure_window));
+    memset(temperature_window, 0, sizeof(temperature_window));
+    window_index = 0;
+    samples_in_window = 0;
+    previous_us = 0; /* Next accepted measurement re-seeds the low-pass filter. */
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // SensorLib_PitotStep()
@@ -135,6 +169,7 @@ bool SensorLib_PitotStep(PitotSample *out)
     uint16_t count = 0;
     uint8_t status = 255;
     uint32_t acquisition_us = 0;
+    PitotAcquisitionResult result = PITOT_ACQ_I2C_DRIVER;
 #if SIMULATION_MODE
     portENTER_CRITICAL(&config_lock);
     const float drive = sim_drive;
@@ -142,29 +177,59 @@ bool SensorLib_PitotStep(PitotSample *out)
     sim_velocity += (drive * 0.30f - sim_velocity) * CONTROL_CLOCK_PERIOD_S / 0.5f;
     p = 0.5f * AIR_DENSITY * sim_velocity * sim_velocity;
     temp = 20.0f;
+    status = 0;
     valid_read = true;
 #else
-    uint8_t raw[4];
+    uint8_t raw[4] = {0};
+    I2CTransactionEvent transaction = {.result = I2C_RESULT_DRIVER};
     const int64_t started = esp_timer_get_time();
-    const bool received = I2CBus_TryReadOnce(PITOT_ADDRESS, raw, sizeof(raw));
+    const bool received = I2CBus_TryReadOnceObserved(PITOT_ADDRESS, raw, sizeof(raw), &transaction);
     acquisition_us = (uint32_t)(esp_timer_get_time() - started);
-    if (received)
+    if (!received)
     {
+        result = transaction.result == I2C_RESULT_BUSY ? PITOT_ACQ_I2C_BUSY :
+                 transaction.result == I2C_RESULT_NACK ? PITOT_ACQ_I2C_NACK :
+                 transaction.result == I2C_RESULT_TIMEOUT ? PITOT_ACQ_I2C_TIMEOUT :
+                 PITOT_ACQ_I2C_DRIVER;
+    }
+    else
+    {
+        /* Status bits are the two MSBs of the first byte: 0b00 normal,
+         * 0b10 stale (no new conversion since the last fetch); 0b01 and 0b11
+         * are treated as sensor diagnostics. Pressure count must lie in the
+         * type A 10..90 % band (1638..14746, MS4525DO datasheet 07/2023 p.5). */
         status = raw[0] >> 6;
         count = (uint16_t)(((raw[0] & 0x3fu) << 8) | raw[1]);
-        if (status == 0 && count >= 1638u && count <= 14746u)
+        if (status == 2u)
+            result = PITOT_ACQ_STATUS_STALE;
+        else if (status != 0u)
+            result = PITOT_ACQ_STATUS_DIAGNOSTIC;
+        else if (count < 1638u || count > 14746u)
+            result = PITOT_ACQ_INVALID_PRESSURE;
+        else
         {
             p = ((float)count - 0.1f * 16383.0f) * (PITOT_MAX_PA - PITOT_MIN_PA) /
                 (0.8f * 16383.0f) + PITOT_MIN_PA;
             temp = 200.0f * ((raw[2] << 3) | (raw[3] >> 5)) / 2047.0f - 50.0f;
             valid_read = isfinite(p) && isfinite(temp);
+            if (!valid_read)
+                result = PITOT_ACQ_INVALID_PRESSURE;
         }
     }
 #endif
+    const TickType_t now_tick = xTaskGetTickCount();
     float raw_average = 0.0f;
-    sample_valid = false;
+    bool accepted = false;
     if (valid_read)
     {
+        if (restart_window || (has_valid_read &&
+            (TickType_t)(now_tick - last_valid_read_tick) >= pdMS_TO_TICKS(SENSOR_TIMEOUT_MS)))
+        {
+            ResetAveraging();
+            restart_window = false;
+        }
+        has_valid_read = true;
+        last_valid_read_tick = now_tick;
 #if !SIMULATION_MODE
         /* Zero uses exactly 200 valid raw reads, independent of rolling averaging. */
         const bool calibrating = zero_samples < PITOT_ZERO_SAMPLES;
@@ -197,25 +262,70 @@ bool SensorLib_PitotStep(PitotSample *out)
             }
             previous_us = now;
             pressure_pa = fabsf(filtered_pressure) < PITOT_DEADBAND_PA ? 0.0f : filtered_pressure;
-            sample_valid = true;
+            accepted = true;
         }
+        else
+            result = PITOT_ACQ_CALIBRATING;
 #else
         pressure_pa = p;
-        sample_valid = true;
+        accepted = true;
 #endif
     }
-    else error_count++;
+    if (accepted)
+    {
+#if SIMULATION_MODE
+        const float airspeed = sim_velocity;
+#else
+        const float airspeed = sqrtf(2.0f * fabsf(pressure_pa) / AIR_DENSITY);
+#endif
+        if (isfinite(airspeed) && isfinite(pressure_pa))
+        {
+            /* New valid measurement: only path that refreshes value and tick. */
+            last_valid_airspeed_ms = airspeed;
+            last_valid_tick = now_tick;
+            has_valid_measurement = true;
+            invalidated_by = PITOT_ACQ_NONE;
+            consecutive_failures = 0;
+            result = PITOT_ACQ_OK;
+        }
+        else
+        {
+            accepted = false;
+            result = PITOT_ACQ_INVALID_PRESSURE;
+        }
+    }
+    if (!accepted && result != PITOT_ACQ_CALIBRATING)
+    {
+        error_count++;
+        consecutive_failures++;
+        if (consecutive_failures > max_consecutive_failures)
+            max_consecutive_failures = consecutive_failures;
+        /* Transport failures (busy/NACK/timeout) and stale status keep the held
+         * measurement; it ages out at SENSOR_TIMEOUT_MS. A sensor that reports
+         * a diagnostic or an out-of-band pressure invalidates it at once. */
+        if (result == PITOT_ACQ_STATUS_DIAGNOSTIC || result == PITOT_ACQ_INVALID_PRESSURE)
+        {
+            has_valid_measurement = false;
+            invalidated_by = result;
+            restart_window = true;
+        }
+    }
+    result_counts[result]++;
     out->pressure_pa = pressure_pa;
     out->temperature_c = temperature_c;
-#if SIMULATION_MODE
-    out->value = sim_velocity;
-#else
-    out->value = sqrtf(2.0f * fabsf(pressure_pa) / AIR_DENSITY);
-#endif
+    out->value = last_valid_airspeed_ms;
     out->acquisition_us = acquisition_us;
     out->errors = error_count;
-    out->tick = xTaskGetTickCount();
-    out->valid = valid_read && sample_valid && isfinite(out->value);
+    out->tick = last_valid_tick;
+    out->attempt_tick = now_tick;
+    out->consecutive_failures = consecutive_failures;
+    out->max_consecutive_failures = max_consecutive_failures;
+    memcpy(out->result_counts, result_counts, sizeof(result_counts));
+    out->result = result;
+    out->invalidated_by = has_valid_measurement ? PITOT_ACQ_NONE : invalidated_by;
+    out->status_bits = status;
+    out->acquisition_ok = accepted;
+    out->valid = has_valid_measurement;
     portENTER_CRITICAL(&config_lock);
     pitot_communication_ok = valid_read;
     diagnostics.pitot_status_bits = status;

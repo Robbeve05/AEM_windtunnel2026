@@ -258,6 +258,14 @@ bool I2CBus_TryReadOnce(uint8_t address, uint8_t *data, size_t size)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// I2CBus_TryReadOnceObserved()
+
+bool I2CBus_TryReadOnceObserved(uint8_t address, uint8_t *data, size_t size, I2CTransactionEvent *event)
+{
+    return transfer(address, NULL, data, size, false, NULL, false, event);
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // I2CBus_WriteObserved()
 
 bool I2CBus_WriteObserved(uint8_t address, const uint8_t *data, size_t size, I2CTransactionEvent *event)

@@ -447,14 +447,14 @@
 // Shared bus speed, transaction timeout and onboard device addresses.
 // Physical SDA/SCL pin assignments remain in MachinePins.h.
 
-// [Hz, fixed] I2C bus clock; increasing shortens transfers but requires all
-// devices/wiring to support it.
+// [Hz, adjustable] Shared bus uses Standard-mode by default; Fast-mode requires
+// validating rise times with the installed devices and wiring.
 
 ///////////////////////////////////////////////////////////////////////////////
 // 10. I2C COMMUNICATION
 
 #ifndef SENSOR_I2C_HZ
-#define SENSOR_I2C_HZ 400000
+#define SENSOR_I2C_HZ 100000
 #endif
 #if SENSOR_I2C_HZ != 100000 && SENSOR_I2C_HZ != 400000
 #error SENSOR_I2C_HZ must be 100000 or 400000

@@ -344,8 +344,8 @@ void PiCommunicationTask(void *argument)
                     "remote_start=%d crc_errors=%lu exceptions=%lu exception_code=%lu "
                     "late_replies=%lu",
                     t.running,
-                    (pitot_available && sample.valid &&
-                     xTaskGetTickCount() - sample.tick < pdMS_TO_TICKS(SENSOR_TIMEOUT_MS)),
+                    (pitot_available &&
+                     SensorLib_PitotRejectReason(&sample, sensor_now, NULL) == PITOT_REJECT_NONE),
                     t.motor_ok, t.setpoint, sample.value, t.output, t.reason, SIMULATION_MODE,
                     t.control_setpoint, t.mode == MODE_MANUAL ? "MANUAL" : "AUTO", t.manual_hz,
                     t.applied_hz, sample.pressure_pa, sample.temperature_c, motor.actual_hz,
@@ -362,7 +362,7 @@ void PiCommunicationTask(void *argument)
                     t.reset_required, !t.safety.stop_ok, t.safety.valid, t.pi_ok,
                     t.safety.commissioned, t.safety.estop_pressed, t.safety.relay_ok,
                     t.safety.stop_ok, t.pi_ok,
-                    (unsigned long)((xTaskGetTickCount() - sample.tick) * portTICK_PERIOD_MS),
+                    (unsigned long)SensorLib_PitotAgeMilliseconds(&sample, sensor_now),
                     (unsigned long)t.safety.raw_levels, t.safety.start_pressed,
                     t.safety.reset_pressed, t.safety.vfd_fault_available,
                     t.safety.contactor_available, t.safety.contactor_ok, CONTROL_PERIOD_US,
@@ -377,11 +377,13 @@ void PiCommunicationTask(void *argument)
                         " taps_seq=%lu taps_age_ms=%lu taps_available=%d taps_errors=%lu taps_updated=%u"
                         " pitot_acquisition_us=%lu pitot_acquisition_max_us=%lu",
                         (unsigned long)taps.sequence,
-                        taps_available ? (unsigned long)((sensor_now - taps.tick) * portTICK_PERIOD_MS) : (unsigned long)UINT32_MAX,
+                        taps_available ? (unsigned long)SensorLib_TicksToMilliseconds(
+                            (TickType_t)(sensor_now - taps.tick)) : (unsigned long)UINT32_MAX,
                         taps_available, (unsigned long)taps.errors, (unsigned)taps.updated_mask,
                         (unsigned long)sample.acquisition_us, (unsigned long)t.pitot_acquisition_max_us);
                 PitotDiagnostics pitot;
                 SensorLib_GetPitotDiagnostics(&pitot);
+                const TickType_t pitot_diagnostics_now = xTaskGetTickCount();
                 if (length > 0 && length < (int)sizeof(buffer) - 768)
                     length += snprintf(buffer + length, sizeof(buffer) - length,
                         " pitot_raw_count=%u pitot_status_bits=%u pitot_raw_pressure_pa=%.3f pitot_zero_offset_pa=%.3f pitot_corrected_pressure_pa=%.3f pitot_filtered_pressure_pa=%.3f pitot_pressure_pa=%.3f pitot_airspeed_ms=%.3f pitot_zero_samples=%lu pitot_calibrated=%lu pitot_sample_seq=%lu pitot_read_ok=%lu pitot_valid=%lu pitot_age_ms=%lu",
@@ -398,7 +400,34 @@ void PiCommunicationTask(void *argument)
                         (unsigned long)pitot.pitot_sample_seq,
                         (unsigned long)pitot.pitot_read_ok,
                         (unsigned long)pitot.pitot_valid,
-                        (unsigned long)((xTaskGetTickCount() - pitot.pitot_tick) * portTICK_PERIOD_MS));
+                        pitot.pitot_valid ? (unsigned long)SensorLib_TicksToMilliseconds(
+                            (TickType_t)(pitot_diagnostics_now - pitot.pitot_tick)) :
+                            (unsigned long)UINT32_MAX);
+                if (length > 0 && length < (int)sizeof(buffer) - 768)
+                {
+                    /* pitot_valid/pitot_age_ms above describe the held measurement;
+                     * pitot_read_ok and these keys describe the latest attempt. */
+                    const PitotRejectReason reject = pitot_available ?
+                        SensorLib_PitotRejectReason(&sample, sensor_now, NULL) : PITOT_REJECT_NO_MEASUREMENT;
+                    length += snprintf(buffer + length, sizeof(buffer) - length,
+                        " pitot_address=0x%02x pitot_acquisition_ok=%d pitot_i2c_result=%s pitot_acquisition_result=%s"
+                        " pitot_reject_reason=%s pitot_velocity_ms=%.3f pitot_consecutive_failures=%lu"
+                        " pitot_consecutive_failures_max=%lu pitot_i2c_busy=%lu pitot_i2c_nack=%lu"
+                        " pitot_i2c_timeout=%lu pitot_i2c_driver=%lu pitot_status_stale=%lu"
+                        " pitot_status_diagnostic=%lu pitot_invalid_pressure=%lu",
+                        (unsigned)PITOT_ADDRESS, sample.acquisition_ok,
+                        SensorLib_PitotI2CResultName(sample.result),
+                        SensorLib_PitotResultName(sample.result), SensorLib_PitotRejectName(reject),
+                        sample.value, (unsigned long)sample.consecutive_failures,
+                        (unsigned long)sample.max_consecutive_failures,
+                        (unsigned long)sample.result_counts[PITOT_ACQ_I2C_BUSY],
+                        (unsigned long)sample.result_counts[PITOT_ACQ_I2C_NACK],
+                        (unsigned long)sample.result_counts[PITOT_ACQ_I2C_TIMEOUT],
+                        (unsigned long)sample.result_counts[PITOT_ACQ_I2C_DRIVER],
+                        (unsigned long)sample.result_counts[PITOT_ACQ_STATUS_STALE],
+                        (unsigned long)sample.result_counts[PITOT_ACQ_STATUS_DIAGNOSTIC],
+                        (unsigned long)sample.result_counts[PITOT_ACQ_INVALID_PRESSURE]);
+                }
                 if (length > 0 && length < (int)sizeof(buffer))
                 {
                     const int added = I2CBus_FormatDiagnostics(buffer + length, sizeof(buffer) - (size_t)length);
@@ -429,15 +458,18 @@ void PiCommunicationTask(void *argument)
                 }
                 DigitalOutputStatus outputs;
                 DigitalOutputs_GetStatus(&outputs);
+                const OutputDiagnosticEvent *output_failure = &outputs.last_unhealthy_event;
                 FanCalibrationStatus cal;
                 FanCalibration_GetStatus(&cal);
                 if (length > 0 && length < (int)sizeof(buffer) - 256)
                     length += snprintf(buffer + length, sizeof(buffer) - length,
-                        " output_write_ack_valid=%d output_latch_valid=%d output_latch_image=%u"
-                        " output_latch_match=%d output_read_errors=%lu output_latch_mismatches=%lu",
-                        outputs.write_ack_valid, outputs.latch_valid, outputs.latch_image,
-                        outputs.latch_valid && outputs.latch_image == outputs.requested_image,
-                        (unsigned long)outputs.read_errors, (unsigned long)outputs.latch_mismatches);
+                        " output_i2c_result=%s output_i2c_raw_error=%d output_ack_valid=%d"
+                        " output_requested_image=%u output_confirmed_image=%u output_transaction_us=%lu",
+                        I2CBus_ResultName(output_failure->valid ?
+                            output_failure->bus_result : I2C_RESULT_COUNT),
+                        output_failure->driver_error,
+                        outputs.write_ack_valid, outputs.requested_image, outputs.confirmed_image,
+                        (unsigned long)output_failure->duration_us);
                 if (length > 0 && length < (int)sizeof(buffer) - 160)
                     length += snprintf(buffer + length, sizeof(buffer) - length,
                                        " air_density=%.4f cal_valid=%d cal_active=%d "
