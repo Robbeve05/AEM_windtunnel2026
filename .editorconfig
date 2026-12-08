@@ -1,0 +1,23 @@
+# Editor settings shared by all contributors, see CODING_STANDARD.md.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{md,markdown}]
+trim_trailing_whitespace = false
+
+[*.{yml,yaml,json}]
+indent_size = 2
+
+[{Makefile,*.mk}]
+indent_style = tab
+
+[archive/**]
+trim_trailing_whitespace = false
+insert_final_newline = false

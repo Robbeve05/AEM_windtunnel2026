@@ -1,0 +1,17 @@
+# Python lint configuration for the HMI, see CODING_STANDARD.md section 15.
+# Advisory until REFACTORING_PLAN.md P2-02/P2-12; formatting is not applied yet.
+target-version = "py312"
+line-length = 120
+extend-exclude = ["data", ".venv*"]
+
+[lint]
+select = ["E", "F", "W", "B", "I", "UP", "LOG", "S110"]
+ignore = [
+    "B023",  # Lambdas here are evaluated inside the loop; reviewed false positives.
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["S110"]
+
+[format]
+quote-style = "preserve"
