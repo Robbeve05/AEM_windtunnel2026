@@ -3,7 +3,10 @@
 param([string[]]$Case = @())
 
 $ErrorActionPreference = 'Stop'
-$project = Split-Path -Parent $PSScriptRoot
+# The suite lives in archive/tests/ESP32; the firmware project stays in ESP32/.
+# Source entries starting with 'tests\' resolve to this folder, all others to ESP32/.
+$tests = $PSScriptRoot
+$project = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\ESP32')).Path
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $install) { throw 'Visual Studio C++ build tools are required for the host tests.' }
@@ -64,10 +67,12 @@ foreach ($testCase in $cases) {
     if ($testCase.Name -in @('control','control_frequency','control_pitot','manual_pitot_policy','startup','startup_heartbeat_large','fault_recorder','fault_console','safety_handoff')) {
         $testCase.Sources += @('src\FaultCodes.c', 'src\FaultRecorder.c')
     }
-    $sources = ($testCase.Sources | ForEach-Object { '"' + (Join-Path $project $_) + '"' }) -join ' '
+    $sources = ($testCase.Sources | ForEach-Object {
+        $path = if ($_ -like 'tests\*') { Join-Path $tests $_.Substring(6) } else { Join-Path $project $_ }
+        '"' + $path + '"' }) -join ' '
     $lines = @('@echo off', ('call "' + $vcvars + '" >nul'), 'if errorlevel 1 exit /b 1',
                ('pushd "' + $output + '"'), 'if errorlevel 1 exit /b 1')
-    $lines += 'cl /nologo /W4 /WX /std:c11 /I"' + (Join-Path $project 'tests\host') + '" /I"' +
+    $lines += 'cl /nologo /W4 /WX /std:c11 /I"' + (Join-Path $tests 'host') + '" /I"' +
               (Join-Path $project 'include') + '" ' + $testCase.Flags + ' ' + $sources +
               ' /Fe:' + $testCase.Name + '_tests.exe'
     $lines += 'if errorlevel 1 exit /b 1'

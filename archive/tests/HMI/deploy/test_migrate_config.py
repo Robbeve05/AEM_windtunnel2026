@@ -1,12 +1,15 @@
 """No-hardware regression tests for updating saved Pi configuration."""
 
 import json
+import sys
 import unittest
 from pathlib import Path
 
-from migrate_config import migrate_config
+# The test lives in archive/tests/HMI/deploy; the HMI and its deploy scripts stay in HMI/.
+ROOT = Path(__file__).resolve().parents[4] / 'HMI'
+sys.path.insert(0, str(ROOT / 'deploy'))
 
-ROOT = Path(__file__).resolve().parents[1]
+from migrate_config import migrate_config  # noqa: E402
 DEFAULTS = json.loads((ROOT / 'config/config.json').read_text(encoding='utf-8'))
 
 

@@ -2,7 +2,7 @@
 #define main existing_driver_suite
 #include "test_v20.c"
 #undef main
-#include "../src/ModbusTask.c"
+#include "../../../ESP32/src/ModbusTask.c"
 
 static Queue request_queue, status_queue, safety_queue;
 QueueHandle_t motor_requests=&request_queue, motor_status=&status_queue, safety_status=&safety_queue;

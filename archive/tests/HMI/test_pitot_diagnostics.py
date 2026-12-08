@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from backend.esp32 import ESP32Client, parse_status
 from desktop import HMIWindow
-from tests.test_esp32_ethernet import FRAME
+from test_esp32_ethernet import FRAME
 
 
 class PitotDiagnosticsTests(unittest.TestCase):

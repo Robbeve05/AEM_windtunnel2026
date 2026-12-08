@@ -92,8 +92,8 @@ Build (no upload):
 ```powershell
 cd ESP32
 pio run
-./tests/run_host_tests.ps1
-python -m unittest discover -s tests -p test_source_layout.py -v
+../archive/tests/ESP32/run_host_tests.ps1
+python ../archive/tests/ESP32/test_source_layout.py -v
 ```
 
 ## Identification and commissioning

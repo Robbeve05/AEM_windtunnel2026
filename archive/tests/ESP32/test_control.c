@@ -9,8 +9,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "../src/ControlTask.c"
-#include "../src/InputHandlerTask.c"
+#include "../../../ESP32/src/ControlTask.c"
+#include "../../../ESP32/src/InputHandlerTask.c"
 #include "FaultSnapshot.h"
 
 static bool ethernet_up = true;

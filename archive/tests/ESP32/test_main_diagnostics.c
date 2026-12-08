@@ -20,7 +20,7 @@ static void capture(bool warning, const char *tag, const char *format, ...)
 #undef ESP_LOGW
 #define ESP_LOGI(tag, ...) capture(false,tag,__VA_ARGS__)
 #define ESP_LOGW(tag, ...) capture(true,tag,__VA_ARGS__)
-#include "../src/main.c"
+#include "../../../ESP32/src/main.c"
 TaskHandle_t input_task_handle=(void*)1,sensor_task_handle=(void*)2,control_task_handle=(void*)3;
 TaskHandle_t pi_task_handle=(void*)4,heartbeat_task_handle=(void*)5,fault_diagnostics_task_handle=(void*)6;
 static unsigned available[7]={2048,2048,2048,2048,2048,2048,2048};

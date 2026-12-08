@@ -47,9 +47,9 @@ Principles: consistency over preference, explicit over implicit, simple over cle
 
 | Language | Where | Standard |
 |---|---|---|
-| C (C11, GNU extensions allowed where ESP-IDF requires them) | `ESP32/src`, `ESP32/include`, `ESP32/tests` | Sections 4 to 14 |
-| Python 3.12 | `HMI/`, `ESP32/tests/*.py`, `tools/` | Section 15 |
-| PowerShell / POSIX shell | `ESP32/tests/run_host_tests.ps1`, `HMI/deploy/*.sh` | Section 16 |
+| C (C11, GNU extensions allowed where ESP-IDF requires them) | `ESP32/src`, `ESP32/include`, `archive/tests/ESP32` | Sections 4 to 14 |
+| Python 3.12 | `HMI/`, `archive/tests/**/*.py`, `tools/` | Section 15 |
+| PowerShell / POSIX shell | `archive/tests/ESP32/run_host_tests.ps1`, `HMI/deploy/*.sh` | Section 16 |
 | MATLAB | `simulation/` | Section 16 |
 
 The firmware is C, not C++. Rules derived from C++ guidelines are applied in their C form (for example `const` correctness, no hidden ownership, no implicit narrowing).
@@ -291,7 +291,7 @@ Static analysis: `ESP32/.clang-tidy` (advisory), Cppcheck (advisory), compiler `
 - No blocking I/O in `async` functions; use `asyncio.to_thread`.
 - The backend binds to `127.0.0.1` only.
 - Keep UI modules focused; a new feature gets its own `native_*.py` panel rather than growing `desktop.py`.
-- Tests use `unittest` and live in `HMI/tests/`.
+- Tests use `unittest` and live in `archive/tests/HMI/` (run from `HMI/`, see `HMI/README.md`).
 
 ---
 

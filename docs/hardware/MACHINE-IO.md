@@ -108,11 +108,11 @@ From a short local checkout without spaces (ESP-IDF restriction):
 ```text
 cd ESP32
 pio run -e waveshare_s3
-python tests/test_io_configuration.py --database .pio/build/waveshare_s3/compile_commands.json --output .pio/io-config-tests
-powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_host_tests.ps1
+python ../archive/tests/ESP32/test_io_configuration.py --database .pio/build/waveshare_s3/compile_commands.json --output .pio/io-config-tests
+powershell -NoProfile -ExecutionPolicy Bypass -File ../archive/tests/ESP32/run_host_tests.ps1
 ```
 
 The host suite uses Visual Studio C++ tools and includes real Windows threads for the output
 concurrency tests. Execute HMI tests with its requirements installed using
-`python -m unittest discover -s tests -v` from HMI. See [historical IO validation](../archive/IO-VALIDATION.md) for actual results and
+`python -m unittest discover -s ../archive/tests/HMI -t ../archive/tests/HMI -v` from HMI. See [historical IO validation](../archive/IO-VALIDATION.md) for actual results and
 any execution-policy limitations; these checks do not constitute physical commissioning.

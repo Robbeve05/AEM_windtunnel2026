@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "../src/FanCalibration.c"
+#include "../../../ESP32/src/FanCalibration.c"
 static Table slots[2];static int selected=-1;static bool fail_write,fail_readback,safe=true;
 int nvs_flash_init(void){return 0;}
 int nvs_open(const char *n,int mode,nvs_handle_t *h){(void)n;(void)mode;*h=1;return 0;}

@@ -36,6 +36,6 @@ Saving calibration also exports `dynamics.json` and `dynamic_transitions.csv`. S
 
 The read-only `/api/calibration/fan/runs/{id}/dynamics?lambda_s=1.0` endpoint recalculates candidate tuning/simulation without editing the saved identification or activating hardware. Numerical fit acceptance, independent model validation and hardware commissioning remain separate. Historical runs without dynamics exports still open. See [controller design](../docs/control/TORQUE-CONTROL.md).
 
-Run `python -m pip install -r requirements-test.txt`, then `python -m unittest discover -s tests -v` to include native Qt and PDF export tests.
+Run `python -m pip install -r requirements-test.txt`, then `python -m unittest discover -s ../archive/tests/HMI -t ../archive/tests/HMI -v` from this folder to include native Qt and PDF export tests. The tests live in `archive/tests/HMI/`; the configuration migration test is `python ../archive/tests/HMI/deploy/test_migrate_config.py`.
 
 The right control panel offers AUTO airspeed, MANUAL frequency and AUTO Reynolds number. Reynolds uses the same AUTO controller and `/api/tunnel/setpoint` endpoint. It requires fresh measured temperature, existing Pitot density, desired Re and chord; it never substitutes a default temperature, clamps a request or starts the fan. See [analysis guide](AERODYNAMIC-ANALYSIS.md#reynolds-setpoint).

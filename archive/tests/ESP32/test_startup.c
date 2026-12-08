@@ -7,9 +7,9 @@
 #include <setjmp.h>
 #include <stdio.h>
 #include <string.h>
-#include "../src/ApplicationTasks.c"
-#include "../src/InputHandlerTask.c"
-#include "../src/SensorTask.c"
+#include "../../../ESP32/src/ApplicationTasks.c"
+#include "../../../ESP32/src/InputHandlerTask.c"
+#include "../../../ESP32/src/SensorTask.c"
 
 static Queue queues[8];
 static EventBits_t groups[4];

@@ -58,7 +58,7 @@ From `ESP32/`:
 pio run -e waveshare_s3
 ```
 
-Windows host regression tests: `./tests/run_host_tests.ps1`.
+Windows host regression tests: `archive/tests/ESP32/run_host_tests.ps1`.
 
 The host tests use hardware mocks. Physical commissioning must additionally verify the V20 parameter values, feedback scaling, initial OFF1 behavior, frequency tracking, fault handling, connection-loss watchdog, K2 operational enable, independent emergency stop and fan coast-down.
 

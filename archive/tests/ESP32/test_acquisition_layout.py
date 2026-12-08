@@ -2,7 +2,7 @@
 import re
 import unittest
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[3] / 'ESP32'
 class AcquisitionOwnershipTests(unittest.TestCase):
     def test_single_producer_and_no_control_queue_feedback(self):
         control=(ROOT/'src/ControlTask.c').read_text()

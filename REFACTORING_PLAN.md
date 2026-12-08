@@ -95,8 +95,8 @@ Not proposed, on purpose:
 | Firmware build | `pio run -e waveshare_s3` (and bench env after P3-01) | CI + local |
 | Compiler warnings | Zero new warnings in project sources | CI |
 | Static analysis | clang-tidy, Cppcheck (advisory until P3-17) | CI |
-| Host tests | `ESP32/tests/run_host_tests.ps1` (Windows) and Linux job | CI |
-| HMI tests | `python -m unittest discover -s tests` with `requirements-test.txt` | CI |
+| Host tests | `archive/tests/ESP32/run_host_tests.ps1` (Windows) and Linux job | CI |
+| HMI tests | `python -m unittest discover -s ../archive/tests/HMI -t ../archive/tests/HMI` from `HMI/` with `requirements-test.txt` | CI |
 | Protocol compatibility | Simulation build telemetry and command replies compared with the previous build | Local |
 | Safety logic intact | Review of `StateMachine.c`, `SafetyIO.c`, `ModbusTask.c`, `DigitalOutputs.c` diffs; safety host tests | Reviewer |
 | Diff hygiene | No unrelated files; no generated files | Reviewer |

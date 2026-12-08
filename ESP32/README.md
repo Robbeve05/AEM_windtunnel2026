@@ -33,7 +33,7 @@ The serial console reports startup readiness and task states every five seconds.
 | `src/FanCalibration.c` | Stores and retrieves the calibrated fan characteristic in NVS |
 | `include/AppConfig.h` | Operating limits, timing, model parameters and commissioning flags |
 
-Other drivers and public headers are organized under `src/` and `include/`; host tests are in `tests/`. For module-specific detail see [Torque control](../docs/control/TORQUE-CONTROL.md), [V20 Modbus](../docs/hardware/V20_MODBUS.md), [Machine IO](../docs/hardware/MACHINE-IO.md), and [OTA setup](../docs/deployment/OTA-SETUP.md). Historical migration notes were removed because they contain superseded IO assignments.
+Other drivers and public headers are organized under `src/` and `include/`; host tests are in `../archive/tests/ESP32/`. For module-specific detail see [Torque control](../docs/control/TORQUE-CONTROL.md), [V20 Modbus](../docs/hardware/V20_MODBUS.md), [Machine IO](../docs/hardware/MACHINE-IO.md), and [OTA setup](../docs/deployment/OTA-SETUP.md). Historical migration notes were removed because they contain superseded IO assignments.
 
 ### FreeRTOS tasks
 
@@ -132,8 +132,8 @@ pio run
 Windows host regression tests:
 
 ```powershell
-./tests/run_host_tests.ps1
-python -m unittest discover -s tests -p test_source_layout.py -v
+../archive/tests/ESP32/run_host_tests.ps1
+python ../archive/tests/ESP32/test_source_layout.py -v
 ```
 
 These tests use mocked hardware; they include V20 asynchronous responses, OFF1/stop confirmation, faults and recovery. A passing test suite cannot validate relay wiring, GPIO voltage levels, drive configuration, braking/coast behavior or functional safety.

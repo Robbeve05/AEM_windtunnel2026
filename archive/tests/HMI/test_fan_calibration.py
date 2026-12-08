@@ -72,7 +72,7 @@ class SequenceTests(unittest.IsolatedAsyncioTestCase):
             self.esp,
             Path(self.tmp.name),
             Config.model_validate_json(
-                (Path(__file__).resolve().parents[1] / 'config' / 'config.json').read_text(encoding='utf-8')
+                (Path(__file__).resolve().parents[3] / 'HMI' / 'config' / 'config.json').read_text(encoding='utf-8')
             ),
         )
 

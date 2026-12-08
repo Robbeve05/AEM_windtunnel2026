@@ -3,7 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3] / 'ESP32'
 SEPARATOR = '/' * 79
 FUNCTION = re.compile(
     r'^[ \t]*(?:static\s+)?(?:inline\s+)?(?:const\s+)?[A-Za-z_]\w*'

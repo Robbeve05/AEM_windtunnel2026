@@ -5,7 +5,7 @@
 #include <string.h>
 #include "TaskData.h"
 const char *esp_err_to_name(int error);
-#include "../src/HeartbeatTask.c"
+#include "../../../ESP32/src/HeartbeatTask.c"
 
 QueueHandle_t telemetry;
 static Queue queue;

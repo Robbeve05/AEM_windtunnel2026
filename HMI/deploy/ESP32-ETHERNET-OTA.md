@@ -45,7 +45,7 @@ cat ~/windtunnel-firmware-staged/firmware.json
 
 ```sh
 cd HMI
-python3 -m unittest discover -s tests -p 'test_esp32_ethernet.py'
+python3 -m unittest discover -s ../archive/tests/HMI -t ../archive/tests/HMI -p 'test_esp32_ethernet.py'
 ```
 
 From ESP32 project:

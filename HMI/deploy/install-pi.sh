@@ -10,7 +10,14 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-desktop.txt
 if [[ "${RUN_TESTS:-0}" == "1" ]]; then
   .venv/bin/python -m pip install -r requirements-test.txt
-  .venv/bin/python -m unittest discover -s tests -v
+  # The HMI tests moved to archive/tests/HMI in the repository; copy that folder
+  # to the Pi and point HMI_TESTS_DIR at it when ~/HMI is installed on its own.
+  TESTS_DIR="${HMI_TESTS_DIR:-$APP_DIR/../archive/tests/HMI}"
+  if [[ ! -d "$TESTS_DIR" ]]; then
+    echo "RUN_TESTS=1 but no HMI tests at $TESTS_DIR; set HMI_TESTS_DIR." >&2
+    exit 1
+  fi
+  .venv/bin/python -m unittest discover -s "$TESTS_DIR" -t "$TESTS_DIR" -v
 else
   echo 'Skipping backend tests; set RUN_TESTS=1 to run them before installation.'
 fi

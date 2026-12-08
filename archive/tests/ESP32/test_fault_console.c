@@ -22,7 +22,7 @@ static int capture_fputs(const char *text,FILE *stream) { (void)stream;return ca
 #define printf capture_printf
 #define puts capture_puts
 #define fputs capture_fputs
-#include "../src/FaultDiagnosticsTask.c"
+#include "../../../ESP32/src/FaultDiagnosticsTask.c"
 #undef printf
 #undef puts
 #undef fputs

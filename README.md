@@ -65,7 +65,7 @@ The launcher starts the local API backend when needed. See [HMI/README.md](HMI/R
 pio run -e waveshare_s3
 ```
 
-Host regression tests on Windows: `./tests/run_host_tests.ps1`. Hardware commissioning is **not** implied by compiling or passing tests.
+Host regression tests on Windows: `archive/tests/ESP32/run_host_tests.ps1`. All test suites live under `archive/tests/` (see `archive/README.md`). Hardware commissioning is **not** implied by compiling or passing tests.
 
 ## Documentation
 

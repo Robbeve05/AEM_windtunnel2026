@@ -31,7 +31,7 @@ Telemetry reports cal_valid, cal_active, cal_points, cal_crc, cal_version and ca
 
 ## Verification and commissioning
 
-Run `ESP32/tests/run_host_tests.ps1` with Visual Studio C++ tools, `python -m unittest discover -s tests -v` from HMI with its requirements and httpx installed, the source-layout check, and both PlatformIO model builds. Host NVS tests simulate storage and reboot; they do not demonstrate real flash power-failure behavior. Async tests simulate physical input events and sensors; they do not validate real aerodynamic stability or timing.
+Run `archive/tests/ESP32/run_host_tests.ps1` with Visual Studio C++ tools, `python -m unittest discover -s ../archive/tests/HMI -t ../archive/tests/HMI -v` from HMI with its requirements and httpx installed, the source-layout check, and both PlatformIO model builds. Host NVS tests simulate storage and reboot; they do not demonstrate real flash power-failure behavior. Async tests simulate physical input events and sensors; they do not validate real aerodynamic stability or timing.
 
 Before physical AUTO operation, verify the motor identity, inertia, pole pairs, airspeed/rotor relationship, local torque-slip slope, frequency feedback/ramp behavior, PID gains and anti-windup, Pitot calibration/density, physical buttons, emergency stop, K2, enable polarity, Modbus watchdog, heartbeat and sensor freshness. `SAFETY_IO_COMMISSIONED`, `V20_RUN_COMMISSIONED`, and `MOTOR_MODEL_TORQUE_TO_V20_ENABLED` retain their safe defaults. Test real reboot/reset/power-interruption persistence and measure 10 ms control jitter during NVS writes before commissioning. No firmware upload or motor operation is performed by the software checks.
 
