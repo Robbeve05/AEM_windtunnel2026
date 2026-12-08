@@ -462,9 +462,10 @@ static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits)
     ctx->previous_reset_sequence = ctx->safety.reset_sequence;
 
     /* Sequences remain authoritative across queue/event publication races.
-     * A late or coalesced notification cannot repeat a consumed action. */
-    ctx->start = ((buttonBits & EVT_START_BUTTON) != 0 || fresh_start) && fresh_start;
-    ctx->reset = ((buttonBits & EVT_RESET_BUTTON) != 0 || fresh_reset) && fresh_reset;
+     * A late or coalesced notification cannot repeat a consumed action, so
+     * the START/RESET event bits are not consulted; only STOP uses buttonBits. */
+    ctx->start = fresh_start;
+    ctx->reset = fresh_reset;
 
     /* An old START edge must never be replayed when READY is entered. */
     bool calibration_busy = FanCalibration_ControlGate(

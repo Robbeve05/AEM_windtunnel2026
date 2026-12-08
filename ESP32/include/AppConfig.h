@@ -112,25 +112,13 @@
 // [Fixed] UART stop-bit format; must match the drive framing.
 #define MODBUS_STOP_BITS UART_STOP_BITS_1
 
-// [ms, legacy] Retained compatibility constant; V20Modbus uses the separate
-// bounded V20_RESPONSE_TIMEOUT_MS below.
-#define MODBUS_RESPONSE_TIMEOUT_MS 1500
-
 // [ms, safety-critical] Maximum status age; increasing permits older drive
 // feedback.
 #define MOTOR_STATUS_TIMEOUT_MS 600
 
-// [us, fixed legacy] Retained status-period setting; currently unused by
-// production sources.
-#define VFD_STATUS_PERIOD_US 100000u
-
 // [us, fixed] RTU inter-frame silence; reducing risks frame-boundary
 // violations.
 #define MODBUS_SILENCE_US 1750u
-
-// [ms, fixed legacy] Retained watchdog setting; currently unused by production
-// sources.
-#define MODBUS_WATCHDOG_MS 500u
 
 #ifndef V20_STATUS_PERIOD_MS
 // [ms, adjustable] Status polling interval; reducing increases bus traffic and
@@ -285,10 +273,6 @@
 // validated tunnel operating limits.
 #define MAX_SETPOINT 40.0f
 
-// [%, safety-critical] Controller output ceiling used when applying PID
-// settings; raising permits higher motor demand.
-#define MAX_OUTPUT 100.0f
-
 // [s, adjustable] Requested minimum airspeed transition duration; derivative
 // limits may extend it.
 #define SETPOINT_TRANSITION_TIME_S 5.0f
@@ -311,10 +295,6 @@
 // 07. TORQUE PID & FAN/MOTOR MODEL
 
 #define LUCHTSNELHEID_NOM (40.0f)
-
-// [Hz, preliminary model reference] Frequency corresponding to nominal airspeed
-// and 100% output; changes model/scaling gain.
-#define FREQUENTIE_NOM (50.0f)
 
 // 07A. THEORETICAL ONE-MASS CONTROLLER DESIGN (NOT V20 GAINS)
 // Verified rotating inertias for RUCK EL 710 D4 02, article 146531.
@@ -608,10 +588,6 @@
 // [ms, safety-critical] Maximum input snapshot age; increasing delays
 // stale-input fault detection.
 #define INPUT_TIMEOUT_MS 100u
-
-// [ms, adjustable] WAIT diagnostics are emitted on entry/change and at this
-// interval.
-#define WAIT_DIAGNOSTICS_INTERVAL_MS 2000u
 
 // [ms, adjustable] Required stable button time; increasing rejects longer
 // glitches but delays button response.
