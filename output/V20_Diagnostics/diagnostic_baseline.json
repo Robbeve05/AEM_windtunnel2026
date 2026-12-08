@@ -1,0 +1,10 @@
+{
+  "src/bench_core.c": "ee5db4171330c22292abaa937e4d01754be7c9af00736da192ec716558aad0cc",
+  "src/SafetyIO.c": "76c125a285e9cf536e4bc25754568d3a64c4364cab24466144a0f33a7b430f35",
+  "src/DigitalOutputs.c": "f468a9f7f7b59985ef18638cabd09afa2ecdd2a09d7b5897ae29dbabfa40b56f",
+  "src/I2CBus.c": "f4f8cb15765b0299c0778e4a0f4d36778b37f2daa7363634aaa623bd65aad1e6",
+  "include/AppConfig.h": "f7a4d350245ebdd6b863c726d20663e91dbc511c799c0f8ac047d0951a47fd62",
+  "include/MachinePins.h": "0f99b64b68294c74fe15695d15761ce59a1ed6047e2a92a68ea330ff1164a03f",
+  "sdkconfig.defaults": "06115d684f5930bea35b8930fa853b8cd376d0c3e9574aa45e81cf69b09d3728",
+  "sdkconfig.waveshare_s3": "f36f154b3ac616c16451d48b5027548c8eb96feafba84809551da0f7852040ba"
+}

@@ -81,9 +81,15 @@
 #define CONTROL_CLOCK_MISSED_TICKS_ALLOWED 1u
 #endif
 
-// [us, fixed] V20 service execution budget; increasing leaves less time within
-// the control deadline.
+// [us, fixed] UART-owner execution budget. At or above this value latches
+// the existing timing fault; the independent control deadline remains 10 ms.
 #define V20_SERVICE_BUDGET_US 5000u
+
+// [ms] Independent UART service cadence; the control algorithm remains 100 Hz.
+#define MODBUS_TASK_PERIOD_MS 1u
+
+// [ms, fixed] Existing latest-demand freshness bound, shared by owner and driver.
+#define V20_MAX_REQUEST_AGE_MS 50u
 
 // RTU framing, service cadence and drive verification. Match settings to the
 // V20. Retained legacy timing constants are documented even where no source
@@ -98,7 +104,7 @@
 
 // [bit/s, fixed] UART baud rate; a mismatch prevents communication with the
 // V20.
-#define MODBUS_BAUD 115200
+#define MODBUS_BAUD 38400
 
 // [Fixed] UART parity; must match the drive or frames will be rejected.
 #define MODBUS_PARITY UART_PARITY_EVEN

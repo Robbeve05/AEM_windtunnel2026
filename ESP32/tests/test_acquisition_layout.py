@@ -22,4 +22,17 @@ class AcquisitionOwnershipTests(unittest.TestCase):
         self.assertLess(loop.index('Control_ProcessCommands'),loop.index('Control_AcquirePitot'))
         self.assertLess(loop.index('Control_AcquirePitot'),loop.index('Control_UpdateController'))
 
+class ModbusOwnershipTests(unittest.TestCase):
+    def test_control_uses_mailbox_and_uart_has_one_owner(self):
+        control=(ROOT/'src/ControlTask.c').read_text()
+        owner=(ROOT/'src/ModbusTask.c').read_text()
+        self.assertNotIn('V20Modbus_',control)
+        self.assertNotIn('xQueueOverwrite(motor_status',control)
+        self.assertIn('xQueueOverwrite(motor_status',owner)
+        self.assertIn('V20Modbus_Service(&request, safe)',owner)
+        self.assertIn('SafetyIO_StopPending()',owner)
+        self.assertNotIn('SafetyIO_Stop()',owner)
+        self.assertNotIn('printf(',owner)
+        self.assertIn('CONFIG_FREERTOS_HZ=1000',(ROOT/'sdkconfig.defaults').read_text())
+
 if __name__=='__main__':unittest.main()

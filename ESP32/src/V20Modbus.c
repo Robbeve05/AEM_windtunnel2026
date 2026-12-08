@@ -6,8 +6,8 @@
  *
  * Siemens SINAMICS V20: Modbus RTU protocol + UART/RS-485 transport.
  *
- * This entire module is serviced within ControlTask (Core 1, 10 ms).
- * No vTaskDelay(), blocking UART receive, or actuator FreeRTOS task.
+ * ModbusTask exclusively owns this context and services UART on Core 1.
+ * No blocking receive, TX-completion wait or second active transaction.
  *
  * IMPORTANT: This is an operational motor interface, NOT a safety function.
  * A separately validated hardware safety circuit must inhibit motor torque
@@ -59,7 +59,6 @@ _Static_assert(V20_REFERENCE_HZ == 50.0f && MANUAL_MAX_HZ <= 50.0f,
 #define V20_MAX_FRAME 32u
 _Static_assert(V20_RESPONSE_TIMEOUT_MS <= 100u, "Response timeout must fit P2014=500 ms");
 _Static_assert(V20_EXPECTED_WATCHDOG_PARAMETER_MS > 50u, "Recovery requires watchdog margins");
-#define V20_MAX_REQUEST_AGE_MS 50u
 #define US_PER_MS 1000LL
 #define V20_TX_BUFFER 256
 #define V20_RX_BUFFER 256
@@ -128,7 +127,7 @@ typedef struct
     uint32_t valid_reads, valid_writes, crc_errors, invalid_frames, late_replies, exceptions;
     float requested_hz;
     ModbusTransactionDiagnostics transaction;
-    uint32_t transaction_sequence, max_rtt_us;
+    uint32_t transaction_sequence, max_rtt_us, write_blockers;
     int64_t previous_service_us;
     int64_t last_status_us, last_status_tx_us;
     int64_t diagnostics_started_us, last_completed_us;
@@ -749,11 +748,22 @@ static bool send_operation(V20Operation operation, bool run, float percent, int6
                 const uint32_t jitter = d.bus.write_cycle_us > period ?
                     d.bus.write_cycle_us - period : period - d.bus.write_cycle_us;
                 if (jitter > d.bus.max_write_jitter_us) d.bus.max_write_jitter_us = jitter;
+                d.bus.write_lateness_us = d.bus.write_cycle_us > period ? d.bus.write_cycle_us - period : 0;
+                if (d.bus.write_lateness_us > d.bus.max_write_lateness_us)
+                    d.bus.max_write_lateness_us = d.bus.write_lateness_us;
+                /* Preserve strict historical semantics: even 1 us late counts.
+                 * Extra counters explain severity and accumulated bus blockers. */
                 if (d.bus.write_cycle_us > period) d.bus.write_deadline_misses++;
+                if (d.bus.write_lateness_us > MODBUS_TASK_PERIOD_MS * 1000u) d.bus.write_late_over_tick++;
+                d.bus.last_write_blockers = d.write_blockers;
+                if (d.write_blockers & 3u) d.bus.write_busy_delays++;
+                if (d.write_blockers & 4u) d.bus.write_recovery_delays++;
+                if (d.write_blockers & 8u) d.bus.write_silence_delays++;
             }
             const uint32_t gap = (uint32_t)((queued_us - d.last_process_data_tx_us) / US_PER_MS);
             if (gap > d.max_process_data_tx_gap_ms) d.max_process_data_tx_gap_ms = gap;
         }
+        d.write_blockers = 0;
         d.last_process_data_tx_us = queued_us;
         d.requested_hz = (float)d.active_hsw * V20_REFERENCE_HZ / 16384.0f;
     }
@@ -987,7 +997,13 @@ static void receive_pending(int64_t now_us)
             return;
         }
         memcpy(d.rx + d.rx_used, bytes, (size_t)n);
-        if (!d.rx_used) d.transaction.first_rx_ms = (uint32_t)(esp_timer_get_time() / US_PER_MS);
+        if (!d.rx_used) {
+            const int64_t first_us = esp_timer_get_time();
+            d.transaction.first_rx_ms = (uint32_t)(first_us / US_PER_MS);
+            d.transaction.first_rx_latency_us = (uint32_t)(first_us - d.tx_started_us);
+            if (d.transaction.first_rx_latency_us > d.bus.max_first_rx_latency_us)
+                d.bus.max_first_rx_latency_us = d.transaction.first_rx_latency_us;
+        }
         d.transaction.last_rx_ms = (uint32_t)(esp_timer_get_time() / US_PER_MS);
         d.rx_used += (size_t)n;
         d.transaction.rx_bytes = (uint8_t)d.rx_used;
@@ -1139,6 +1155,12 @@ void V20Modbus_Service(const MotorRequest *request, bool safety_ok)
         if (gap > d.transaction.max_service_gap_us) d.transaction.max_service_gap_us = gap;
     }
     d.previous_service_us = now_us;
+    if (d.demand_run && d.last_process_data_tx_us > 0 &&
+        now_us - d.last_process_data_tx_us >= (int64_t)V20_COMMAND_PERIOD_MS * US_PER_MS) {
+        if (d.phase == PH_WAIT_RESPONSE) d.write_blockers |= d.active_operation == V20_OP_WRITE_CONTROL ? 2u : 1u;
+        if (d.phase == PH_RECOVERY || d.heartbeat_verification) d.write_blockers |= 4u;
+        if (now_us < d.bus_quiet_until_us) d.write_blockers |= 8u;
+    }
 #if !SIMULATION_MODE
     uart_event_t event;
     uint32_t uart_errors = 0;
@@ -1359,6 +1381,18 @@ void V20Modbus_Service(const MotorRequest *request, bool safety_ok)
     const uint32_t stopped_period_ms = request != NULL && request->permissive && !request->coast &&
         V20_STOP_HEARTBEAT_MS > V20_COMMAND_PERIOD_MS ? V20_COMMAND_PERIOD_MS : V20_STOP_HEARTBEAT_MS;
     const uint32_t period_ms = d.demand_run ? V20_COMMAND_PERIOD_MS : stopped_period_ms;
+    /* A short write period must not starve independent status feedback when
+     * slave RTT exceeds that period. After an acknowledged write, allow one
+     * overdue read before the next overdue write, within the watchdog budget. */
+    const bool status_due = now_us - d.last_status_tx_us >= (int64_t)V20_STATUS_PERIOD_MS * US_PER_MS;
+    if (d.demand_run && status_due && d.last_status_tx_us < d.last_process_data_tx_us &&
+        d.last_process_data_us >= d.last_process_data_tx_us &&
+        now_us - d.last_process_data_tx_us >= (int64_t)period_ms * US_PER_MS &&
+        now_us - d.acknowledged_process_tx_us +
+            (int64_t)(V20_RESPONSE_TIMEOUT_MS + 30u) * US_PER_MS < 450000) {
+        (void)send_operation(V20_OP_READ_STATUS, false, 0, now_us);
+        return;
+    }
     if (!d.latched_fault && d.configured &&
         now_us - d.last_process_data_tx_us >= (int64_t)period_ms * US_PER_MS)
     {

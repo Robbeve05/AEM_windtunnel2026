@@ -1,0 +1,28 @@
+[
+  {
+    "file": 7,
+    "polarity": -1,
+    "start_ms": 1.29407999,
+    "hex": "01 03 00 6D 00 02 55 D6",
+    "crc_ok": true,
+    "length": 8
+  },
+  {
+    "file": 8,
+    "polarity": -1,
+    "start_ms": 3.79263998,
+    "hex": "01 03 04 EB",
+    "crc_ok": null,
+    "length": 4,
+    "note": "Partial capture; CRC cannot be checked"
+  },
+  {
+    "file": 64,
+    "polarity": -1,
+    "start_ms": 3.17311998,
+    "hex": "01 03 00 6D 00 02",
+    "crc_ok": null,
+    "length": 6,
+    "note": "Partial capture; CRC cannot be checked"
+  }
+]

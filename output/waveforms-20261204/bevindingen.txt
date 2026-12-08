@@ -1,0 +1,53 @@
+ANALYSE 20261204.zip EN MODBUS-LOG
+================================
+64 CSV-opnamen, elk 3908 samples en 5.00096 ms, stap 1.28 us (~781.25 kS/s).
+Geen absolute acquisitietijd/triggerinstellingen in de CSV; ZIP-tijden zijn
+bestandstijden, geen bewijs van synchronisatie met ESP32 microseconden.
+
+Log: STATUS id=2439, 0x107 RESPONSE_TIMER_EXPIRED, ~83.584 ms.
+TX 01 03 00 6D 00 02 55 D6. RX slechts B5 E3, discarded=1.
+UART parity=1; framing/FIFO/RX-overflow/break=0. Twee ontvangen bytes werden
+weggegooid en er kwam geen compleet bruikbaar frame. Er is geen CRC beschikbaar
+voor deze twee bytes. Dit is dus niet hetzelfde als een lege RX bij vorige runs.
+
+Scoop: opname 07 bevat de bovenstaande STATUS-aanvraag, 38400 8E1,
+met 8 correcte bytes en geldige CRC, start ~1.29408 ms binnen het venster.
+Opname 08 bevat alleen een responseprefix 01 03 04 EB; het venster eindigt
+voordat het hele antwoord beschikbaar is. CRC hiervan is NIET toetsbaar.
+Opname 64 bevat alleen requestprefix 01 03 00 6D 00 02; ook onvolledig.
+A-B heeft omgekeerde UART-logische polariteit voor deze offline decode.
+De eenvoudige eerste decoderprobe produceert ook false starts op idle/noise;
+analysis.json is een verkennende uitvoer, GEEN bewijs dat elke kandidaatbyte
+werkelijk een UART-frame was. verified_decode.json bevat de nader gecontroleerde
+ketens. De CRC-geldige aanvraag is tevens zonder filtering in de eerste analyse
+herkenbaar als de middelste 8 bytes; de nadere zoekdecoder gebruikt een 3-sample
+medianfilter als offline hulpfunctie. De ruwe CSV-bestanden zijn niet gewijzigd.
+
+In 13 van de 64 opnamen overschrijdt A ergens -5/+6 V. Opname 01 overschrijdt
+geen van die drempels; dit archief is dus niet aantoonbaar een reeks captures
+waarbij uitsluitend de laatst gekozen venstertrigger is afgegaan. Het kan een
+historiebuffer met oudere/andere triggerinstellingen bevatten.
+
+Pieken bewegen op A/B grotendeels samen. Opname 02: B maximaal 7.9409 V,
+A minimaal -4.1465 V, B minimaal -4.9416 V; gelijktijdige common-mode minimum
+-4.5441 V. Opname 07 bevat een enkele oneindige A-waarde in de export:
+de werkelijke piekamplitude is daar niet kwantificeerbaar.
+Dit is een aanwijzing voor common-mode-storing OF invloed van de meetopstelling;
+geen bewijs dat de receiver-common-mode-specificatie is overschreden.
+
+Conclusie: de foutlog bewijst een door UART gemelde pariteitsfout en een
+onvolledig/weggegooid antwoord. De scoop toont relevante elektrische pieken.
+Zonder tijdkoppeling kan niet bewezen worden dat de twee exact hetzelfde
+storingsmoment weergeven. Evenmin is hiermee de specifieke bron (drive, kabel,
+referentie/aarding, voeding, transceiver of meetlus) vastgesteld.
+
+Volgende stap: verifieer A-tip/B-tip en beide massaverbindingen, probe-attenuatie
+en DC-koppeling. Behoud de galvanische isolatie; de 2204A heeft gedeelde BNC/USB-
+massa. Een piektrigger bewijst geen Modbus-fout. Sla een gerichte opname in het
+native PicoScope-formaat op, samen met de volledige corresponderende log.
+Voor volledige request-responsevergelijking is een langer venster nodig dan
+5 ms (de software-RTT van normale aanvragen is hier vaak 10-20 ms); behoud
+voldoende samplefrequentie. Afzonderlijke historievensters zijn niet zonder
+meer aan elkaar te plakken tot een aaneengesloten opname.
+
+Geen firmware of originele meetbestanden gewijzigd.

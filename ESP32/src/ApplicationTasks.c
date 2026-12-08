@@ -30,6 +30,7 @@
 #include "FanCalibration.h"
 #include "FaultRecorder.h"
 #include "I2CBus.h"
+#include "ModbusTask.h"
 #include "OtaUpdate.h"
 #include "PiProtocol.h"
 #include "SafetyIO.h"
@@ -46,6 +47,7 @@ EventGroupHandle_t handle_ButtonEventGroup;
 EventGroupHandle_t handle_ThreadEventGroup;
 EventGroupHandle_t handle_SystemEventGroup;
 TaskHandle_t control_task_handle;
+static TaskHandle_t modbus_task_handle;
 TaskHandle_t sensor_task_handle;
 TaskHandle_t input_task_handle, pi_task_handle, heartbeat_task_handle, fault_diagnostics_task_handle;
 volatile bool ota_task_alive, ota_valid_task_alive;
@@ -159,6 +161,7 @@ static void CreateTasks(void)
     FaultRecorder_Reset();
     CreateTask(InputHandlerTask, "InputHandler", 3072, 5, &input_task_handle, 0);
     CreateTask(SensorTask, "SensorTask", 4096, 3, &sensor_task_handle, 0);
+    CreateTask(ModbusTask, "ModbusTask", 4096, 6, &modbus_task_handle, 1);
     CreateTask(ControlTask, "ControlTask", 6144, 4, &control_task_handle, 1);
     CreateTask(PiCommunicationTask, "PiCommunication", 8192, 2, &pi_task_handle, 0);
     CreateTask(HeartbeatTask, "Heartbeat", HEARTBEAT_STACK_BYTES, 1, &heartbeat_task_handle, 0);

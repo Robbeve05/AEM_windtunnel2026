@@ -33,6 +33,7 @@ int main(void) {
     SafetyIO_GetLastEvent(&first); assert(first.relay_latch && first.unsafe_generation>=2);
     assert(SafetyIO_Fault()==FAULT_SAFETY_FEEDBACK);
     edge(STOP_BUTTON_OK_GPIO,!STOP_BUTTON_OK_ACTIVE_LEVEL);
+    assert(SafetyIO_StopPending() && SafetyIO_StopPending());
     SafetyIO_GetLastEvent(&first); assert(first.stop_latch && SafetyIO_Stop());
     for(unsigned i=0;i<SAFETY_GPIO_EVENT_CAPACITY+5;i++)
         edge(STOP_BUTTON_OK_GPIO,(int)(i&1u));

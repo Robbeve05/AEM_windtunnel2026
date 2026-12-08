@@ -25,9 +25,10 @@ int main(void) {
     ((PitotSample*)q[1].data)->value=999; /* Queue poison cannot affect local feedback. */
     float pv=c.sample.value;Control_UpdateController(&c);
     assert(c.controller.previous_measurement==pv && c.controller.previous_measurement!=999);
-    fake_modbus_service_us=V20_SERVICE_BUDGET_US-1;
+    drive.bus.task_service_us=V20_SERVICE_BUDGET_US-1; /* Independent owner timing snapshot. */
     Control_UpdateMotor(&c);Control_UpdateDiagnostics(&c);
-    assert(c.status.pitot_acquisition_us==2000 && c.status.execution_us==6999 && !c.status.overruns);
+    assert(c.status.pitot_acquisition_us==2000 && c.status.execution_us==2000 && !c.status.overruns);
+    assert(c.status.service_us==0 && c.motor.bus.task_service_us==4999);
     for(unsigned failure=0;failure<4;failure++) {
         healthy_context(&c);c.machine.state=STATE_RUNNING;c.controller.integral=12;
         status_bits=failure==0?2:failure==1?3:0;read_failure=failure>=2;
@@ -60,7 +61,7 @@ int main(void) {
     c.stop=false;c.safety.estop_pressed=true;Control_AcquirePitot(&c);
     assert(pitot_reads==before+2 && c.sample.valid);
     /* Same total-cycle guard detects an intentionally over-budget fake. */
-    c.safety.estop_pressed=false;c.started_us=fake_us;bus_us=6000;
+    c.safety.estop_pressed=false;c.started_us=fake_us;bus_us=10000;
     Control_AcquirePitot(&c);Control_UpdateMotor(&c);Control_UpdateDiagnostics(&c);
     assert(c.status.execution_us>=10000 && c.status.overruns);
     /* Reproduce the second-peek race: baseline produced UINT32_MAX. */
@@ -72,6 +73,6 @@ int main(void) {
     assert(SafetyTime_Fresh(&c.safety,c.now_ms));
     assert(c.now_ms-c.safety.tick_ms==0);
     puts("PASS concurrent final safety publication cannot underflow control age");
-    puts("PASS same-cycle real Pitot -> ISA, no queue feedback, one read, invalid/stale faults, no restart, STOP bypass, modeled 6999us incl Modbus, overrun latch");
+    puts("PASS same-cycle real Pitot -> ISA, no queue feedback, one read, invalid/stale faults, no restart, STOP bypass, modeled 2000us control with independent 4999us Modbus, overrun latch");
     return 0;
 }

@@ -41,7 +41,7 @@ Requests have bounded response handling, including frame timing and late-respons
 
 ## Current controller architecture
 
-The ESP32 uses an internal GPTimer and a **100 Hz / 10 ms** control cycle. V20 service is asynchronous; responses are not expected to complete inside each 10 ms control period.
+The ESP32 uses an internal GPTimer and a **100 Hz / 10 ms** control cycle. A dedicated ModbusTask owns UART service at a nominal 1 ms cadence; responses are not expected to complete inside each 10 ms control period. ControlTask uses a latest-value mailbox. See [the scheduling investigation](../../ESP32/README.md#independent-modbus-scheduling-and-timing-investigation-2026-12-01) for priorities, measurements and the opt-in 40 ms write evaluation.
 
 - **MANUAL:** frequency setpoint through a separate fifth-order ramp.
 - **AUTO:** selectable identified frequency PI (current selection) or torque PID/inverse model. Both share physical START and safety handling.

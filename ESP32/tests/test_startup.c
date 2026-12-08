@@ -44,14 +44,14 @@ EventGroupHandle_t xEventGroupCreate(void)
 BaseType_t xTaskCreatePinnedToCore(void (*task)(void*),const char *name,unsigned stack,
                                  void *argument,unsigned priority,TaskHandle_t *handle,int core)
 {
-    assert(queue_count == 8 && group_count == 4 && task_count < 8 && argument == NULL);
+    assert(queue_count == 8 && group_count == 4 && task_count < 9 && argument == NULL);
     assert(calibration_initialized);
     assert(commands && pitot_samples && pressure_taps && motor_requests && motor_status && telemetry && safety_status && pi_heartbeat);
     assert(events && handle_ButtonEventGroup && handle_ThreadEventGroup && handle_SystemEventGroup);
-    const unsigned stacks[] = {3072,4096,6144,8192,HEARTBEAT_STACK_BYTES,8192,3072,4096}, priorities[] = {5,3,4,2,1,1,1,1};
-    const int cores[] = {0,0,1,0,0,0,0,0};
-    void (*tasks[])(void*) = {InputHandlerTask,SensorTask,ControlTask,PiCommunicationTask,HeartbeatTask,OtaUpdateTask,OtaMarkValidTask,FaultDiagnosticsTask};
-    const char *names[] = {"InputHandler","SensorTask","ControlTask","PiCommunication","Heartbeat","OTA","OTAValid","FaultDiagnostics"};
+    const unsigned stacks[] = {3072,4096,4096,6144,8192,HEARTBEAT_STACK_BYTES,8192,3072,4096}, priorities[] = {5,3,6,4,2,1,1,1,1};
+    const int cores[] = {0,0,1,1,0,0,0,0,0};
+    void (*tasks[])(void*) = {InputHandlerTask,SensorTask,ModbusTask,ControlTask,PiCommunicationTask,HeartbeatTask,OtaUpdateTask,OtaMarkValidTask,FaultDiagnosticsTask};
+    const char *names[] = {"InputHandler","SensorTask","ModbusTask","ControlTask","PiCommunication","Heartbeat","OTA","OTAValid","FaultDiagnostics"};
     assert(stack == stacks[task_count] && priority == priorities[task_count] && core == cores[task_count]);
     assert(task == tasks[task_count] && strcmp(name,names[task_count]) == 0);
     if (handle) *handle = (void*)1;
@@ -68,6 +68,7 @@ uint32_t ulTaskNotifyTake(int clear, TickType_t wait) {
     if (++calls % 2 == 0) longjmp(task_finished,1);
     return 1;
 }
+void ModbusTask(void *argument) { (void)argument; }
 void ControlTask(void *argument) { (void)argument; }
 void PiCommunicationTask(void *argument) { (void)argument; }
 TickType_t xTaskGetTickCount(void) { return 100; }
@@ -120,7 +121,7 @@ bool SensorLib_TapsStep(PressureTapSample *s) { *s=(PressureTapSample){.sequence
 int main(void)
 {
     StartApplicationTasks();
-    assert(task_count == 8 && *handle_ThreadEventGroup == 0);
+    assert(task_count == 9 && *handle_ThreadEventGroup == 0);
     const unsigned sizes[] = {sizeof(SafetySnapshot),sizeof(PiHeartbeat),sizeof(PiCommand),
         sizeof(PitotSample),sizeof(PressureTapSample),sizeof(MotorRequest),sizeof(MotorStatus),sizeof(Telemetry)};
     for (unsigned i=0;i<8;i++) assert(queues[i].size == sizes[i]);

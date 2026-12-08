@@ -20,6 +20,7 @@ def main():
     cases = [
         ('input', 'InputHandlerTask.c', []),
         ('control', 'ControlTask.c', []),
+        ('modbus', 'ModbusTask.c', []),
         ('recorder', 'FaultRecorder.c', []),
         ('fault_diagnostics', 'FaultDiagnosticsTask.c', []),
         ('heartbeat', 'HeartbeatTask.c', []),

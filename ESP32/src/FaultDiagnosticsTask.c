@@ -113,6 +113,18 @@ static void PrintFaultEvidence(const FaultRecord *record)
                (unsigned long)f->motor.final_comm_errors,
                (unsigned long)f->motor.last_success_age_ms,
                (unsigned long)f->motor.bus.write_deadline_misses);
+        printf("FAULT_MODBUS_TASK service_max_us=%lu gap_max_us=%lu jitter_max_us=%lu"
+               " first_rx_us=%lu write_late_max_us=%lu blockers=0x%lx"
+               " busy_delays=%lu recovery_delays=%lu silence_delays=%lu\n",
+               (unsigned long)f->motor.bus.task_service_max_us,
+               (unsigned long)f->motor.bus.task_service_gap_max_us,
+               (unsigned long)f->motor.bus.task_jitter_max_us,
+               (unsigned long)t->first_rx_latency_us,
+               (unsigned long)f->motor.bus.max_write_lateness_us,
+               (unsigned long)f->motor.bus.last_write_blockers,
+               (unsigned long)f->motor.bus.write_busy_delays,
+               (unsigned long)f->motor.bus.write_recovery_delays,
+               (unsigned long)f->motor.bus.write_silence_delays);
         /* A response timeout on a write cannot establish whether the drive
          * accepted the command. Preserve the run lock and OFF2 response. */
     }
@@ -180,6 +192,21 @@ static void PrintLiveStatus(bool *initialized, SystemState_t *last_state,
            (unsigned long)motor.final_comm_errors, (unsigned long)motor.bus.uart_error_flags,
            (unsigned long)state.execution_us,
            (unsigned long)state.max_jitter_us, (unsigned long)state.missed_deadlines);
+    printf("MODBUS_TIMING period_ms=%u task_us=%lu task_max_us=%lu service_gap_max_us=%lu"
+           " jitter_max_us=%lu task_overruns=%lu stack_free_bytes=%lu"
+           " first_rx_us=%lu first_rx_max_us=%lu rtt_us=%lu"
+           " write_cycle_us=%lu write_misses=%lu write_late_us=%lu write_late_max_us=%lu"
+           " late_over_tick=%lu blockers=0x%lx busy_delays=%lu recovery_delays=%lu silence_delays=%lu\n",
+           (unsigned)V20_COMMAND_PERIOD_MS, (unsigned long)motor.bus.task_service_us,
+           (unsigned long)motor.bus.task_service_max_us, (unsigned long)motor.bus.task_service_gap_max_us,
+           (unsigned long)motor.bus.task_jitter_max_us, (unsigned long)motor.bus.task_overruns,
+           (unsigned long)motor.bus.task_stack_free_bytes, (unsigned long)motor.transaction.first_rx_latency_us,
+           (unsigned long)motor.bus.max_first_rx_latency_us, (unsigned long)motor.transaction.rtt_us,
+           (unsigned long)motor.bus.write_cycle_us, (unsigned long)motor.bus.write_deadline_misses,
+           (unsigned long)motor.bus.write_lateness_us, (unsigned long)motor.bus.max_write_lateness_us,
+           (unsigned long)motor.bus.write_late_over_tick, (unsigned long)motor.bus.last_write_blockers,
+           (unsigned long)motor.bus.write_busy_delays, (unsigned long)motor.bus.write_recovery_delays,
+           (unsigned long)motor.bus.write_silence_delays);
 }
 
 ///////////////////////////////////////////////////////////////////////////////

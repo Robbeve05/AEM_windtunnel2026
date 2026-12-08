@@ -7,8 +7,8 @@ Firmware for the Avans Aerospace wind tunnel, maintained on the **`main` branch*
 ## Architecture
 
 - **Hardware:** Waveshare industrial ESP32-S3-PoE-ETH-8DI-8DO; Ethernet TCP to the Pi, RS-485 Modbus RTU to Siemens SINAMICS V20, I2C to Pitot/pressure-sensor hardware, industrial DI/DO for buttons and the VFD-enable relay.
-- **RTOS:** FreeRTOS with an internal GPTimer, **100 Hz (10 ms)** control cycles. Timer alarms alternate sensor and control notifications at **5 ms** phases. The Pitot sensor is sampled at 100 Hz and averaged in groups of five for 20 Hz telemetry. Modbus communication is serviced asynchronously; responses need not complete within one 10 ms control period.
-- **Timing faults:** `CONTROL_CLOCK_MISSED_TICKS_ALLOWED` defaults to `1`, tolerating one consecutive missed 100 Hz clock tick. Set it to `0` for strict clock-miss handling. A 50 ms clock timeout, control execution at or above 10 ms, or Modbus service at or above 1 ms still faults immediately; the tolerance does not relax those limits.
+- **RTOS:** FreeRTOS with an internal GPTimer, **100 Hz (10 ms)** control cycles. Timer alarms alternate sensor and control notifications at **5 ms** phases. The Pitot sensor is sampled at 100 Hz and averaged in groups of five for 20 Hz telemetry. ModbusTask exclusively services UART every nominal 1 ms; responses need not complete within one 10 ms control period. The FreeRTOS tick is already configured at 1000 Hz.
+- **Timing faults:** `CONTROL_CLOCK_MISSED_TICKS_ALLOWED` defaults to `1`, tolerating one consecutive missed 100 Hz clock tick. Set it to `0` for strict clock-miss handling. A 50 ms clock timeout, control execution at or above 10 ms, or Modbus service at or above 5 ms still faults immediately; the tolerance does not relax those limits.
 - **Startup:** hardware and NVS-backed fan calibration are initialized before application tasks, then queues/event groups and tasks are created. Flash initialization must not overlap the 10 ms control task. The control loop waits for required task-ready bits; those bits indicate local initialization, not live sensor, V20 or Pi health. Failed initialization leaves motor outputs inhibited.
 - **Control modes:** MANUAL commands V20 frequency in Hz through a fifth-order ramp; AUTO uses an airspeed reference ramp and one generic ISA/Tustin regulator with a selectable torque or identified frequency plant to produce V20 Hz. A valid stored fan calibration can supply the base frequency.
 - **Operational state machine:** `INIT → WAIT → STOPPED_PREPARE → READY → STARTING → RUNNING → STOP → READY`, with latched FAULT branches (transitions are governed by interlocks and commands). The controller publishes state, input and drive diagnostics to the HMI.
@@ -24,6 +24,7 @@ The serial console reports startup readiness and task states every five seconds.
 | `src/InputHandlerTask.c` | Reads/validates buttons, applies VFD-enable relay request |
 | `src/SafetyIO.c` | Reads safety-related DI, interrupt latches, fault/stop signals and simulated inputs |
 | `src/SensorTask.c` | Acquires and publishes sensor samples |
+| `src/ModbusTask.c` | Sole UART owner, latest-value request/command mailbox, 1 ms service and timing instrumentation |
 | `src/ControlTask.c` | State machine coordination, references, selected plant, generic controller, drive requests and diagnostics |
 | `src/PiCommunicationTask.c` | Ethernet TCP text commands, heartbeats and status telemetry |
 | `src/Regelaar.c` | Generic ISA/Tustin NONE/P/PI/PID and integrator management |
@@ -40,6 +41,7 @@ Other drivers and public headers are organized under `src/` and `include/`; host
 | --- | ---: | ---: | ---: |
 | InputHandlerTask | 0 | 5 | 3072 |
 | SensorTask | 0 | 3 | 4096 |
+| ModbusTask | 1 | 6 | 4096 |
 | ControlTask | 1 | 4 | 6144 |
 | PiCommunicationTask | 0 | 2 | 8192 |
 | HeartbeatTask | 0 | 1 | 3072 |
@@ -184,3 +186,101 @@ Physical acceptance still requires measured RS-485 TX/DE timing, dropped ACKs,
 late-response quarantine, STOP/E-stop/relay behavior during verification, actual
 P2014 behavior and RESET/START testing on the commissioned wind tunnel. Host tests
 and compilation are not hardware validation.
+
+
+### Independent Modbus scheduling and timing investigation (2026-12-01)
+
+The active configuration already uses `CONFIG_FREERTOS_HZ=1000`, 240 MHz and
+both CPU cores. The 100 Hz GPTimer control clock is independent of that tick.
+Previously UART service occurred once per ControlTask cycle: an 80 ms deadline
+falling just after a service call could be observed roughly 10 ms late. A
+`max_service_gap_us` of 10653 and `deadline_late_us` of 10239 are consistent with
+that polling quantization plus jitter; they do not prove why the drive omitted
+an acknowledgement.
+
+ModbusTask now runs on core 1 at priority 6, above ControlTask (4) and the
+priority a core-0 InputHandler (5) could lend ControlTask through the I2C mutex.
+Its 1 ms `vTaskDelayUntil` wait releases the CPU and skips missed slots without
+replaying transactions. UART installation and its ISR remain on core 1.
+ControlTask retains its 5 ms sensor/control phases and 100 Hz algorithm; it
+performs no UART work and only reads coherent published snapshots. A mailbox
+ARM is tied to the accepted physical START epoch and waits for that epoch's
+fresh RUN request. STOP cancels queued arming. Confirmation is computed by the
+UART owner using the existing acknowledged-write and subsequent-status rules.
+
+`motor_requests` remains a one-element overwrite queue. There is no setpoint
+FIFO or per-period write queue. The owner checks fresh safety snapshots and
+non-consuming STOP/emergency latches before service. STOP takes the next serial
+slot; it cannot safely overlap an in-flight response. Native injection of a
+70 ms pending status reply measured 72 ms until OFF1 transmission. Hardware
+emergency/relay inhibition continues independently of that protocol latency.
+The existing 5 ms UART execution guard, 10 ms control guard, 50 ms control/demand
+freshness bounds, 80 ms response timeout, quarantine and 500 ms V20 watchdog
+settings remain enforced. A stalled owner's snapshot expires after the same
+50 ms control-clock bound. Startup RESET 0704, physical RESET and separate START
+remain required. An owner execution overrun uses the existing timing-fault latch.
+
+Remaining waits were reviewed: ControlTask's Pitot I2C read has a 2 ms budget
+plus tick granularity and a zero-wait ownership attempt. Core-0 InputHandler's
+output writer uses a priority-inheriting mutex and 10 ms I2C operations;
+network accept/receive/send and console formatting stay on core 0. IDF's TCP/IP
+task has priority 18 with no fixed core, so it and interrupts/critical sections
+can still cause jitter on core 1. No hard 1 ms latency guarantee is claimed.
+No physical TX-completion blocking wait or serial output was added to either
+time-critical task. The buffered UART queues at most one 13-byte request;
+receive/event processing is bounded and non-blocking.
+
+`write_deadline_misses` retains its original strict meaning: each acknowledged
+RUN-history write with an enqueue-to-enqueue interval greater than
+`V20_COMMAND_PERIOD_MS * 1000`, even by one microsecond, increments it once.
+It is not a timeout count or a count of lost writes. Small service quantization,
+enqueue delays, a pending read/write, RTU silence or recovery can all contribute.
+New diagnostics expose last/max write lateness, lateness over one service tick,
+and per-write accumulated blockers: bit 0 read, bit 1 write, bit 2 recovery,
+bit 3 bus silence. `busy_delays`, `recovery_delays` and `silence_delays` count
+writes affected by those blockers. A late write with no recorded bus blocker
+points toward scheduling/enqueue latency; logs are needed to identify the
+reported historical 394 events individually.
+
+`MODBUS_TIMING` on the low-priority console reports owner service duration/max,
+all-cycle service gap/max, jitter/max, overruns, stack high-water bytes (sampled
+once per second), first observed RX latency/max, completed RTT and write timing.
+`FAULT_MODBUS_TASK` retains the corresponding first-fault evidence. UART times
+are measured from enqueue to software observation, not physical stop-bit or
+slave-processing timestamps; physical bus capture is needed to separate these.
+Service execution includes retry initialization, safety checks, UART work and the
+periodic stack scan, ending before the final bounded status/mailbox publication.
+
+Deterministic native results with a 100 Hz request publisher and 1 kHz UART
+service (8E1 at the existing local 38400-baud configuration):
+
+| Write target | Injected reply latency | Writes/s | Status reads/s | Maximum write gap |
+| --- | ---: | ---: | ---: | ---: |
+| 100 ms | 8 ms | 10.0 | 10.0 | 100 ms |
+| 100 ms | 30 ms | 10.0 | 10.0 | 100 ms |
+| 100 ms | 70 ms | 7.0 | 6.9 | 144 ms |
+| 40 ms | 8 ms | 25.0 | 10.0 | 40 ms |
+| 40 ms | 30 ms | 19.2 | 9.6 | 64 ms |
+| 40 ms | 70 ms | 7.0 | 6.9 | 144 ms |
+
+These runs measured a virtual 1000 us maximum service gap, zero injected jitter
+and zero deadline-observation lateness for a timeout landing on a service slot.
+A separate +/-200 us jitter injection is recorded as 200 us, while an injected
+6 ms enqueue delay still trips the 5 ms execution guard. Native results do not
+measure actual ESP32 CPU execution or loaded-system jitter.
+
+The production write interval stays **100 ms**. `V20_COMMAND_PERIOD_MS=40` is an
+opt-in build override, covered by the `modbus_task_40ms` host case. With
+25 writes/s plus 10 status reads/s, ideal 38400-baud wire utilization is about
+19.9%, versus 10.9% at 100 ms, before turnaround and silence. An 80 ms response
+timeout precludes a guaranteed 40 ms interval. One overdue status read is allowed
+after an acknowledged write when it fits the watchdog budget, so a short write
+period cannot starve independent feedback. No transaction overlaps or stale
+queued commands are used to achieve the shorter interval.
+
+On the physical wind tunnel, compare `MODBUS_TIMING` at steady load and during
+network/I2C activity. Measure service gaps, control execution/jitter, first RX,
+RTT, write lateness/blockers and STOP response, then correlate with an RS-485
+capture. Confirm quarantine, dropped ACK recovery, real faults, relay/E-stop,
+RESET/START and P2014 behavior before enabling a faster write target. Firmware
+builds and native tests do not constitute hardware validation.

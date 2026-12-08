@@ -40,7 +40,6 @@ EventGroupHandle_t handle_ButtonEventGroup = &button_bits, handle_ThreadEventGro
 TaskHandle_t control_task_handle, sensor_task_handle;
 static int64_t fake_us;
 static unsigned watchdog_resets, arms, disarms, timer_starts;
-static uint32_t fake_modbus_service_us;
 static bool publish_heartbeat_during_read;
 static bool publish_safety_during_read;
 static bool stop_confirmed;
@@ -206,31 +205,32 @@ int gptimer_start(gptimer_handle_t t)
     timer_starts++;
     return 0;
 }
-bool V20Modbus_Init(void)
+bool ModbusTask_Init(void)
 {
     return true;
 }
-void V20Modbus_Disarm(void)
+void ModbusTask_Disarm(void)
 {
     disarms++;
 }
-bool V20Modbus_Arm(void)
+bool ModbusTask_Arm(uint32_t epoch)
 {
+    (void)epoch;
     arms++;
     return true;
 }
-void V20Modbus_RequestRecheck(void)
+void ModbusTask_RequestRecheck(void)
 {
 }
-bool V20Modbus_RequestFaultAck(void) { return false; }
-bool V20Modbus_StartConfirmed(int64_t t) { (void)t;return drive.operation_enabled; }
-bool V20Modbus_StopConfirmed(int64_t t, float hz)
+bool ModbusTask_RequestFaultAck(void) { return false; }
+bool ModbusTask_StartConfirmed(int64_t t) { (void)t;return drive.operation_enabled; }
+bool ModbusTask_StopConfirmed(int64_t t, float hz)
 {
     (void)t;
     (void)hz;
     return stop_confirmed;
 }
-void V20Modbus_GetStatus(MotorStatus *m)
+void ModbusTask_GetStatus(MotorStatus *m)
 {
     *m = drive;
 }
@@ -246,12 +246,6 @@ bool SensorLib_PitotCommunicationOk(void)
     return true;
 }
 #endif
-void V20Modbus_Service(const MotorRequest *r, bool ok)
-{
-    fake_us += fake_modbus_service_us;
-    (void)r;
-    (void)ok;
-}
 
 static SafetySnapshot healthy(void)
 {
@@ -563,6 +557,12 @@ static void test_bounded_write_verification(void)
     c.motor.communication_ok=false; c.motor.status_valid=true; c.motor.status=0x023f;
     Control_UpdateDiagnostics(&c);
     assert(c.machine.fault==FAULT_VFD);
+    healthy_context(&c); c.machine.state=STATE_RUNNING; c.started_us=fake_us;
+    c.motor.modbus_timing_fault=true; c.motor.communication_ok=false; c.motor.run_locked=true;
+    Control_CheckSafety(&c); Control_UpdateStateMachine(&c);
+    assert(c.machine.fault==FAULT_CONTROL_OVERRUN && c.latched_timing_fault==FAULT_CONTROL_OVERRUN);
+    c.reset=true; Control_CheckSafety(&c);
+    assert(c.latched_timing_fault==FAULT_NONE && c.inputs.timing_fault==FAULT_NONE);
     puts("PASS bounded write uncertainty crosses ControlTask without false inhibit; terminal failure faults");
 }
 

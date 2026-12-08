@@ -247,6 +247,17 @@ bool SafetyIO_Stop(void)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// SafetyIO_StopPending()
+
+bool SafetyIO_StopPending(void)
+{
+    portENTER_CRITICAL(&lock);
+    const bool pending = stop_latch;
+    portEXIT_CRITICAL(&lock);
+    return pending;
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // SafetyIO_Acknowledge()
 
 void SafetyIO_Acknowledge(void)

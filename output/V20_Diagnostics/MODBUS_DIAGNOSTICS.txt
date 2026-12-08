@@ -1,0 +1,202 @@
+MODBUS RTU DIAGNOSTIEK - V20 LOSSE TEST
+=====================================
+Versie: MB_DIAG v1. Geen firmware automatisch geflasht, geen motorstart uitgevoerd.
+
+Gebruik
+-------
+Sluit de monitor. Bouw/flash met het bestaande menu (motor stil, noodstop in).
+Open daarna START_MONITOR.bat. De opstartlog bevat MB_DIAG v1.
+Bij een fout verschijnt MODBUS ERROR SNAPSHOT, met maximaal de laatste 32
+transacties inclusief de mislukte transactie. Bewaar het gehele gui-monitor-log,
+inclusief de snapshot tot END MODBUS ERROR SNAPSHOT.
+De bestaande FAULT, fysieke RESET/START en relaisuitschakeling blijven gelden.
+Een herstelde verbinding veroorzaakt geen automatische motorherstart.
+
+Exacte interne foutketen in de GEINSTALLEERDE ESP-Modbus 2.1.4
+-----------------------------------------------------------
+mb_controller/common/include/esp_modbus_common.h, MB_ERR_TO_ESP_ERR:
+ZOWEL MB_ERECVDATA ALS MB_EILLFUNC worden ESP_ERR_INVALID_RESPONSE (0x108).
+mb_controller/serial/mbc_serial_master.c: mbc_serial_master_send_request
+retourneert deze mapping na de blokkerende requestfunctie.
+
+mb_ports/common/port_event.c: mb_port_event_wait_req_finish
+- EV_ERROR_RECEIVE_DATA -> MB_ERECVDATA -> 0x108.
+- EV_ERROR_EXECUTE_FUNCTION -> MB_EILLFUNC -> 0x108.
+- EV_ERROR_RESPOND_TIMEOUT -> MB_ETIMEDOUT -> ESP_ERR_TIMEOUT (0x107).
+- Als meerdere finish-bits aanwezig zijn, heeft de oorspronkelijke code
+  prioriteit OK, daarna TIMEOUT, daarna RECEIVE_DATA, daarna EXECUTE_FUNCTION.
+  Deze prioriteit is niet veranderd.
+
+mb_transports/rtu/rtu_master.c: mbm_rtu_transp_receive
+- Portontvangst mislukt: MB_EPORTERR -> ontvangstfoutpad van master.
+- RTU-lengte te kort of CRC-rest ongelijk nul: MB_EIO -> ontvangstfoutpad.
+  Labels: RTU_PORT_RECEIVE_FAILED, RTU_TOO_SHORT, RTU_CRC_REJECTED.
+
+mb_objects/mb_master.c: mbm_poll
+- Transportfout of slave-adres anders dan bestemming -> EV_ERROR_RECEIVE_DATA.
+- (ontvangen functie & ~0x80) anders dan verzonden functie -> hetzelfde pad.
+  Labels: TRANSPORT_RECEIVE_FAILED, MASTER_SLAVE_MISMATCH,
+  MASTER_FUNCTION_MISMATCH. De eerste specifiekere transportreden blijft staan.
+- Afgewezen handler/Modbus-exception -> EV_ERROR_EXECUTE_FUNCTION.
+- Verlopen execute-event -> EV_ERROR_EXECUTE_FUNCTION.
+- Een receive-event met verkeerde interne transactie-ID wordt genegeerd;
+  dit is op zichzelf GEEN 0x108. Label RECEIVE_EVENT_OUTSIDE_TRANSACTION.
+
+mb_objects/functions/mbfuncholding_master.c, gebruikte FC03 en FC16:
+- FC03: te korte PDU, bytecount anders dan 2*gevraagde registers,
+  of fout van de registercallback.
+- FC16: onjuiste response-PDU-lengte, inconsistente bytecount in de opgeslagen
+  request of fout van de registercallback.
+- De bestaande FC16-handler controleert NIET zelf de teruggekaatste
+  registeroffset/aantal. De onafhankelijke analyse meldt WRITE_ECHO_MISMATCH,
+  maar verandert de acceptatie/retourcode van de stack NIET.
+- Een exception-PDU levert zijn werkelijke exceptioncode. Ook een onvolledige
+  exception-PDU krijgt een apart label. FUNCTION_HANDLER_EXCEPTION is het
+  bestaande teruggegeven handlerresultaat indien geen specifiekere reden geldt.
+
+De log bevat de eerste specifieke reason, de bijbehorende validation_code en
+het uiteindelijke interne MB-resultaat. Daardoor is 0x108 niet gelijkgesteld
+aan een CRC-fout. De gewone MB-resultaatregel blijft ongewijzigd.
+
+Ruwe data en UART
+----------------
+TX wordt NA toevoeging van adres/CRC, direct VOOR uart_write_bytes vastgelegd.
+RX wordt direct na de bestaande uart_read_bytes, VOOR CRC-validatie gekopieerd.
+De bestaande flush-functie leest daarnaast niet-blokkerend maximaal 256 reeds
+gebufferde bytes uit VOORDAT zij die buffer toch zou wissen. Dit is dezelfde
+flush-consumer; er is geen extra UART-taak, ISR of eventqueue-consumer.
+Discard-segmenten zijn expliciet gemarkeerd: ze zijn geen bewezen response.
+Ook korte frames en bytes bij parity/framing-flush kunnen zo zichtbaar worden.
+
+Een onafhankelijke bitgewijze CRC-16/MODBUS gebruikt init 0xFFFF, reflected
+polynoom 0xA001, CRC low-byte eerst. Tests bevatten bekende referentiewaarden.
+Per RX-segment: werkelijke/captured lengte, slave, functie, CRC received/
+calculated/valid, exceptioncode en onafhankelijke inhoudsanalyse.
+Expected RX: FC16 8 bytes, FC03 STATUS 9 bytes, REFERENCE 7 bytes;
+een exception-response is 5 bytes en wordt apart herkend.
+
+UART parity, framing, FIFO-overflow, ringbuffer-overflow en break worden in
+DE BESTAANDE port_serial_task-eventhandler geteld, per actieve transactie
+plus levensduurtotalen. De IDF 5.5-default interruptmasker bevat geen FRAM_ERR;
+alleen die detectie is toegevoegd met uart_enable_intr_mask. Baudrate,
+pariteit, buffers, FIFO-drempel, richtingsturing en ISR blijven gelijk.
+RX-events buiten een actieve aanvraag worden als orphan_observations geteld.
+Associatie betreft de actieve softwaretransactie: een late response kan fysiek
+bij een eerdere aanvraag horen. Segmenten/tijdstempels helpen dit herkennen.
+
+FIFO-overflow en sommige RS485 ISR-paden kunnen bytes AL wissen voordat de
+porttaak ze kan lezen. Die fysieke bytes zijn UNAVAILABLE, niet gereconstrueerd.
+Het bestaande UART_MODE_RS485_HALF_DUPLEX biedt geen betrouwbare collision-
+eventmeting via de huidige queue. Collision staat daarom UNAVAILABLE_HALF_DUPLEX.
+Unexpected_bytes telt gelezen discard-bytes plus een overschreden verwachte
+response-lengte. Byte-aantallen in UART_DATA-events worden afzonderlijk geteld.
+Queue-resets of een volle driver-eventqueue kunnen events verliezen: dit zijn
+waargenomen eventaantallen, geen gegarandeerd volledige hardwarefouttelling.
+
+Timing en scheduling
+--------------------
+38400 baud, 8E1, slave 1, interval 100 ms (bestaande instelbare 40 ms ongewijzigd).
+FreeRTOS tick 1000 Hz. SafetyTest prio 8/core 0, worker prio 5/core 1,
+console prio 1/core 0, port_serial_task prio 10/core 1. Prioriteiten en
+core-affiniteiten zijn niet gewijzigd. De ESP-IDF UART-driver beheert de ISR.
+Er blijft precies een Modbus-aanvraag tegelijk actief.
+
+Gemeten met esp_timer_get_time (microseconden): begin API-aanvraag, TX-aanroep,
+terugkeer uart_wait_tx_done, eerste/laatste UART_DATA-eventverwerking,
+frame-event, validatie/afwijzing, interne 0x108-detectie en einde registratie.
+TX_API_us is de softwaredoorlooptijd tot wait_tx_done terugkeert, GEEN exacte
+wire-TX-duur. RTT in HISTORY omvat ook enkele capture/publicatiehandelingen;
+de bestaande MB rtt_us blijft de gemeten mbc_master_send_request-doorlooptijd.
+0 bij een tijdstempel betekent niet waargenomen.
+
+Exacte eerste/laatste-byte-tijd, DE-flank, turnaround, wire RX-duration en
+maximale inter-byte-gap zijn UNAVAILABLE. De driver levert hiervoor geen
+byte/ISR-timestamps. Taak-eventtijden worden niet als byteflanken gepresenteerd.
+De IDF half-duplex TX_DONE-ISR wacht op TX-idle, reset RX-FIFO, zet RTS terug
+en geeft de TX-done-sema vrij. wait_tx_done is dus hoogstens een software-
+observatie achter die afhandeling, geen meting van de fysieke DE/RE-release.
+
+8E1 is 11 bits per teken: 286.46 us bij 38400 baud (berekend, niet gemeten).
+De huidige port gebruikt uart_set_rx_timeout(...,3): ongeveer 859 us idle.
+RTU adviseert boven 19200 baud vaste t1.5=750 us en t3.5=1750 us.
+De huidige implementatie gebruikt UART-idle-events en heeft geen per-byte
+750-us gapcontrole. Dit verschil is GEDOCUMENTEERD, NIET aangepast als workaround.
+Of de werkelijke frames/gaps voldoen moet met de scoop worden vastgesteld.
+
+Ringbuffer, belasting en grenzen
+-------------------------------
+Twee statisch toegewezen banken van elk 32 transacties: circa 70 kB totaal.
+Bij een fout wordt een bank bevroren; nieuwe transacties gebruiken de andere.
+Geen malloc of printf in de capture-hooks. Geen nieuwe transacties/retries.
+Een korte spinlock beschermt metadata en begrensde kopieen; de langste
+ring-commit kopieert een record van circa 1.1 kB. CRC en tekstformattering
+gebeuren pas in de console met lage prioriteit. Het transactieresultaat wordt
+VOOR ring-commit en export aan de bestaande veiligheidssupervisor gepubliceerd.
+
+begin_max_us, commit_max_us en hook_max_us maken overhead na flashen meetbaar.
+Er is nog GEEN fysieke overhead/jittermeting gedaan; native tests bewijzen
+geen UART-timing onder motorbelasting. Resultaten moeten in de volgende
+praktijklog gecontroleerd worden, samen met late_writes en log_drops.
+
+Per record: TX maximaal 256 bytes, RX totaal maximaal 512 bytes, 8 segmenten.
+Actual/captured/segment_drops maken afkapping zichtbaar. Een nog uitgegeven
+snapshot wordt nooit overschreven. Nieuwe fouten tijdens die export blijven
+in de actieve ring zolang zij niet na 32 nieuwere transacties overschreven
+worden; lost_snapshots telt dat er geen extra snapshotbank vrij was.
+Deze begrensde buffer kan geen onbeperkte foutstorm volledig exporteren.
+
+PicoScope en trigger (gebruikerskeuze)
+-------------------------------------
+De gebruiker koos triggeren op de twee gemeten RS485-signalen in PicoScope.
+Daarom: MB_DIAG_TRIGGER_ENABLE=0, GPIO=-1, GEEN fysieke triggerpin aangesloten.
+De optionele 1-ms esp_timer-puls is beschikbaar in mbdiag_config.h, maar
+inschakelen vereist expliciet BOARD_VERIFIED en een vrije, geverifieerde pin.
+Er is geen pin als vrij verklaard zonder schema. Pulslengte is taak-timer-
+afhankelijk en wordt, indien gebruikt, achteraf gemeten en gelogd.
+
+PicoScope 2204A heeft twee kanalen en gedeelde massa. Hij kan niet direct
+op ESP_ERR_INVALID_RESPONSE triggeren via alleen de analoge RS485-signalen.
+Een elektrische piek/window-trigger kan een storing vangen, maar is geen
+bewijs dat op datzelfde moment de Modbus-stack een frame afwees.
+90% pre-trigger is bruikbaar; kies drempels buiten de gemeten normale envelope.
+Start met 1 ms/div en controleer minstens circa 400 kS/s bij beide kanalen
+voor circa 10 samples per bit op 38400 baud. De beperkte 8-kS buffer maakt
+lange tijdvensters met hoge samplesnelheid op twee kanalen lastig.
+Een langere capture vraagt een passende streaminginstelling of andere hardware.
+
+In de live UI op 03-12-2026 stond A op DC en B op AC. B is op DC gezet.
+A-B en (A+B)/2 waren al als rekenkanalen aanwezig. Daarna meldde de applicatie
+Apparaat ontkoppeld; trigger/pre-trigger konden daardoor nog niet worden
+afgerond. De gebruiker is gevraagd de USB-verbinding te herstellen.
+
+Galvanische isolatie behouden
+----------------------------
+Software-instellingen maken een niet-geisoleerde scoop NIET geisoleerd.
+BNC-massa's van de 2204A zijn onderling en via USB met de pc verbonden.
+Zet nooit een gewone massaklem op RS485+ of RS485-. Sluit ook niet zomaar de
+geisoleerde RS485-COM aan op pc/ESP32-GND/PE: beide USB-kabels naar dezelfde
+pc kunnen zo de Waveshare-isolatie overbruggen.
+Gebruik daarvoor geschikt geisoleerde differentiele probes: aan de buszijde
+meten hun ingangen + tegenover bus-COM en - tegenover dezelfde bus-COM;
+hun geisoleerde uitgangen gaan naar scope A en B. Controleer probe common-mode,
+spanning- en transientratings voor deze installatie. A-B geeft differentieel,
+(A+B)/2 de common-mode alleen bij gelijke schaal/attenuatie/koppeling.
+Met twee gewone passieve probes kan deze isolatie niet worden gegarandeerd.
+
+Validatie
+---------
+Native tests: alle bestaande safety/state-machine tests plus onafhankelijke
+CRC-vectoren, verminkte frames, slave/functie/echo/exception/lengte/bytecount,
+32-record wrap, immutabiliteit tijdens nieuwe traffic en volle-snapshotbank.
+PlatformIO: waveshare_s3, espressif32@6.12.0, ESP-IDF 5.5.0.
+Een geslaagde build is geen bewijs dat de elektrische storing verholpen is;
+deze wijziging is diagnostiek, geen suppressie of time-outverhoging.
+
+Bronnen
+-------
+Geinstalleerde bron: components/esp-modbus (bovenstaande locaties zijn lokaal).
+ESP-IDF UART 5.5: C:\Users\robbe\.platformio\packages\framework-espidf\components\esp_driver_uart\src\uart.c
+Modbus RTU timing: https://www.modbus.org/file/secure/modbusoverserial.pdf
+PicoScope gedeelde massa: https://www.picotech.com/support/viewtopic.php?t=15711
+PicoScope triggers: https://www.picotech.com/oscilloscope/2000/picoscope-2205a
+Waveshare pinfuncties: https://docs.waveshare.com/ESP32-S3-POE-ETH-8DI-8DO

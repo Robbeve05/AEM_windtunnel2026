@@ -40,6 +40,8 @@ $cases = @(
     @{ Name = 'torque_design'; Sources = @('tests\test_torque_design.c', 'src\TorqueModel.c', 'tests\host\calibration_stub.c'); Flags = '' },
     @{ Name = 'manual_ramp'; Sources = @('tests\test_manual_ramp.c', 'src\SetpointCurve.c'); Flags = '' },
     @{ Name = 'curve'; Sources = @('tests\test_curve.c', 'src\SetpointCurve.c'); Flags = '' },
+    @{ Name = 'modbus_task'; Sources = @('tests\test_modbus_task.c', 'src\V20Modbus.c'); Flags = '/DV20_RUN_COMMISSIONED=1' },
+    @{ Name = 'modbus_task_40ms'; Sources = @('tests\test_modbus_task.c', 'src\V20Modbus.c'); Flags = '/DV20_RUN_COMMISSIONED=1 /DV20_COMMAND_PERIOD_MS=40' },
     @{ Name = 'v20_scheduler'; Sources = @('tests\test_v20_scheduler.c', 'src\V20Modbus.c'); Flags = '/DV20_RUN_COMMISSIONED=1' },
     @{ Name = 'v20'; Sources = @('tests\test_v20.c', 'src\V20Modbus.c'); Flags = '/DV20_RUN_COMMISSIONED=1' },
     @{ Name = 'v20_inhibited'; Sources = @('tests\test_v20.c', 'src\V20Modbus.c'); Flags = '/DV20_RUN_COMMISSIONED=0' },

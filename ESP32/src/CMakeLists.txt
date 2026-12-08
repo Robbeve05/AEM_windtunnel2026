@@ -15,6 +15,7 @@ idf_component_register(
         I2CBus.c
         InputHandlerTask.c
         main.c
+        ModbusTask.c
         OtaUpdate.c
         PiCommunicationTask.c
         PiProtocol.c

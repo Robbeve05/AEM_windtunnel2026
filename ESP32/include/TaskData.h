@@ -74,6 +74,7 @@ typedef struct
     uint32_t id, type, start_ms, deadline_ms, completed_ms;
     uint32_t first_rx_ms, last_rx_ms, rtt_us, max_rtt_us, enqueue_us, max_service_gap_us;
     uint32_t deadline_lateness_us, uart_error_flags, discarded_before_tx;
+    uint32_t first_rx_latency_us;
     uint16_t pdu_address, register_count;
     uint8_t tx_bytes, rx_bytes, expected_rx_bytes, result;
     bool pending, write_unconfirmed;
@@ -87,6 +88,12 @@ typedef struct
     uint32_t write_cycle_us, status_cycle_us, max_status_cycle_us;
     uint32_t max_write_jitter_us, write_deadline_misses, max_transaction_us;
     uint32_t last_idle_us, min_idle_us, max_idle_us, max_service_gap_us;
+    uint32_t task_service_us, task_service_max_us, task_service_gap_us, task_service_gap_max_us;
+    uint32_t task_jitter_max_us, task_overruns, task_stack_free_bytes, task_published_ms;
+    uint32_t task_reset_generation;
+    uint32_t write_lateness_us, max_write_lateness_us, write_late_over_tick;
+    uint32_t last_write_blockers, write_busy_delays, write_recovery_delays, write_silence_delays;
+    uint32_t max_first_rx_latency_us;
     uint32_t uart_error_flags; /* OR of FIFO overflow, buffer full, parity, framing. */
 } ModbusBusDiagnostics;
 
@@ -103,7 +110,7 @@ typedef struct
 
 typedef struct
 {
-    bool write_verification_pending;
+    bool write_verification_pending, modbus_timing_fault;
     ModbusRecoveryDiagnostics recovery;
     bool ready, ok, initialized, response_received, status_healthy, communication_ok;
     bool drive_fault_free, operational_ready, run_authorized;
