@@ -24,12 +24,12 @@
 
 typedef struct
 {
-    float jm, jfan, frequency_hz, disturbance_ms, error_ms;
-    float nominal_rpm, nominal_airspeed_ms, sample_s, minimum_pm_deg;
+    float jm, jfan, frequency_hz, disturbance_mps, error_mps;
+    float nominal_rpm, nominal_airspeed_mps, sample_s, minimum_pm_deg;
 } TorqueDesignInput;
 typedef struct
 {
-    float j, kv, kp, ti, td, tf, wb, wc, pm_deg, error_ms;
+    float j, kv, kp, ti, td, tf, wb, wc, pm_deg, error_mps;
 } TorqueDesignOutput;
 typedef struct
 {

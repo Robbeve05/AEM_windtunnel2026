@@ -294,7 +294,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 // 07. TORQUE PID & FAN/MOTOR MODEL
 
-#define LUCHTSNELHEID_NOM (40.0f)
+#define NOMINAL_AIRSPEED_MPS (40.0f)
 
 // 07A. THEORETICAL ONE-MASS CONTROLLER DESIGN (NOT V20 GAINS)
 // Verified rotating inertias for RUCK EL 710 D4 02, article 146531.
@@ -311,8 +311,8 @@
 #define J_TOTAL_KGM2 (J_MOTOR_KGM2 + J_FAN_KGM2)
 // Additive airspeed output disturbance specification.
 #define DISTURBANCE_FREQUENCY_HZ (0.02f)
-#define DISTURBANCE_AMPLITUDE_MS (5.0f)
-#define ALLOWABLE_ERROR_MS (0.5f)
+#define DISTURBANCE_AMPLITUDE_MPS (5.0f)
+#define ALLOWABLE_ERROR_MPS (0.5f)
 // Nominal speed for local angular-to-airspeed conversion.
 #define DESIGN_NOMINAL_RPM (1450.0f)
 // Local induction-motor torque/slip approximation, SIMULATION ONLY.

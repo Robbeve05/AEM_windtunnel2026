@@ -194,10 +194,10 @@ static void Control_Init(ControlContext *ctx)
     const TorqueDesignInput input = {.jm = J_MOTOR_KGM2,
                                      .jfan = J_FAN_KGM2,
                                      .frequency_hz = DISTURBANCE_FREQUENCY_HZ,
-                                     .disturbance_ms = DISTURBANCE_AMPLITUDE_MS,
-                                     .error_ms = ALLOWABLE_ERROR_MS,
+                                     .disturbance_mps = DISTURBANCE_AMPLITUDE_MPS,
+                                     .error_mps = ALLOWABLE_ERROR_MPS,
                                      .nominal_rpm = DESIGN_NOMINAL_RPM,
-                                     .nominal_airspeed_ms = LUCHTSNELHEID_NOM,
+                                     .nominal_airspeed_mps = NOMINAL_AIRSPEED_MPS,
                                      .sample_s = CONTROL_CLOCK_PERIOD_S,
                                      .minimum_pm_deg = DESIGN_MIN_PHASE_MARGIN_DEG};
     TorqueDesignOutput design = {0};
