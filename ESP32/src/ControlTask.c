@@ -405,10 +405,10 @@ static void Control_ReadInputs(ControlContext *ctx)
 
 static void Control_AcquirePitot(ControlContext *ctx)
 {
-    /* STOP/emergency never wait for I2C. The old timestamp is retained on this
-     * skipped cycle, never republished as a new measurement or used for ISA. */
-    if (ctx->stop || ctx->safety.estop_pressed || ctx->clock_fault != FAULT_NONE || SafetyIO_Fault() != FAULT_NONE)
-        return;
+    /* Pitot is acquired every cycle in every state, including STOP, E-stop and
+     * FAULT, so the HMI always shows live airspeed. The read is non-blocking on
+     * the bus mutex and bounded by I2C_SENSOR_TIMEOUT_MS; the hardware stop
+     * chain does not depend on this task. */
     ctx->sample = (PitotSample){0};
     (void)SensorLib_PitotStep(&ctx->sample);
     /* Pair the final coherent safety copy with a clock read AFTER that copy.

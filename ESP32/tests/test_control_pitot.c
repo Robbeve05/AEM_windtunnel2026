@@ -53,9 +53,12 @@ int main(void) {
     read_failure=false;status_bits=0;unsigned previous_arms=arms;
     Control_AcquirePitot(&c);Control_UpdateController(&c);
     assert(c.sample.valid && c.machine.state==STATE_FAULT && arms==previous_arms);
+    /* Pitot is read in every state: STOP, E-stop and FAULT still acquire. */
     c.stop=true;before=pitot_reads;uint32_t seq=c.sample.sequence;
-    Control_AcquirePitot(&c);assert(pitot_reads==before && c.sample.sequence==seq);
-    c.stop=false;c.safety.estop_pressed=true;Control_AcquirePitot(&c);assert(pitot_reads==before);
+    Control_AcquirePitot(&c);assert(pitot_reads==before+1 && c.sample.sequence==seq+1 && c.sample.valid);
+    assert(c.stop && c.machine.state==STATE_FAULT);
+    c.stop=false;c.safety.estop_pressed=true;Control_AcquirePitot(&c);
+    assert(pitot_reads==before+2 && c.sample.valid);
     /* Same total-cycle guard detects an intentionally over-budget fake. */
     c.safety.estop_pressed=false;c.started_us=fake_us;bus_us=6000;
     Control_AcquirePitot(&c);Control_UpdateMotor(&c);Control_UpdateDiagnostics(&c);

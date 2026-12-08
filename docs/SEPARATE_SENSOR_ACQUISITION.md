@@ -134,7 +134,7 @@ eindigt na Modbus-service. De bestaande afzonderlijke service_us- en totale
 | Nieuwe meting naar ISA in dezelfde cyclus | Echte ControlTask + PressureSensors; queue met 999 vergiftigd, ISA gebruikt lokale PV | Werkelijke wake/read/ISA-latentie |
 | Maximaal één Pitot-read per cyclus | One-shot API, geen retry; calltellers en ownershiptest | Logic-analyzertrace op 0x28 |
 | Geen ISA-integratie op invalid/stale | Foutinjectie, ongeldige publicatie en FAULT_SENSOR/reset van ISA-status | Echte NACK/stale/busconflict onder motor-EMC |
-| STOP/noodstop wachten niet op nieuwe I2C | Acquisitiecall wordt overgeslagen; bestaande safetytests slagen | Fysieke DO1-/drive-reactietijd |
+| Pitot wordt in elke toestand gelezen (ook STOP/noodstop/FAULT); de read is begrensd op `I2C_SENSOR_TIMEOUT_MS` | Hosttest telt een read tijdens STOP en noodstop; bestaande safetytests slagen | Fysieke DO1-/drive-reactietijd met de extra begrensde read in de STOP-cyclus |
 | Pitot inclusief Modbus telt mee in cyclustijd | 2.000 us I2C + 4.999 us service = 6.999 us in geïnjecteerde klok | Echte worst-case blijft onder 10 ms |
 | Overschrijding leidt tot timingfout | Geforceerd minstens 10.000 us activeert bestaande overrunbewaking | Deadlines/jitter over lange hardwaretest |
 | Onafhankelijke tapleeftijd/sequence | Geldigheidsmaskers, kanaalupdatebits, wrap en HMI-regressie | Complete sweepfrequentie onder busbelasting |
