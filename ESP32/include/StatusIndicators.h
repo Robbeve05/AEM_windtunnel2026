@@ -31,5 +31,5 @@ typedef struct
 ///////////////////////////////////////////////////////////////////////////////
 // Function declarations
 
-StatusIndicator StatusIndicators_Get(SystemState_t state, FaultReason_t fault, bool estop_pressed,
+StatusIndicator StatusIndicators_Get(MachineState state, FaultReason fault, bool estop_pressed,
                                      bool commissioned, uint32_t now_ms);

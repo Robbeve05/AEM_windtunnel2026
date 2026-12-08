@@ -34,8 +34,8 @@
 
 static void PrintRecord(const FaultRecord *record);
 static void PrintFaultEvidence(const FaultRecord *record);
-static void PrintLiveStatus(bool *initialized, SystemState_t *last_state, OperatingMode *last_mode,
-                            FaultReason_t *last_fault, TickType_t *last_periodic_tick);
+static void PrintLiveStatus(bool *initialized, MachineState *last_state, OperatingMode *last_mode,
+                            FaultReason *last_fault, TickType_t *last_periodic_tick);
 static const char *CodeDescription(uint16_t code);
 static void Command(const char *command);
 
@@ -75,7 +75,7 @@ static void PrintFaultEvidence(const FaultRecord *record)
 
     const FirstFaultSnapshot *f = &snapshot.first_fault;
     if (!f->valid || f->triggering_inputs.now_ms != record->now_ms ||
-        f->code != (FaultReason_t)record->reason)
+        f->code != (FaultReason)record->reason)
     {
         puts("FAULT_DETAIL automatic_full_snapshot_unavailable (use FAULT DETAIL)");
         return;
@@ -172,8 +172,8 @@ static void PrintFaultEvidence(const FaultRecord *record)
 ///////////////////////////////////////////////////////////////////////////////
 // PrintLiveStatus()
 
-static void PrintLiveStatus(bool *initialized, SystemState_t *last_state, OperatingMode *last_mode,
-                            FaultReason_t *last_fault, TickType_t *last_periodic_tick)
+static void PrintLiveStatus(bool *initialized, MachineState *last_state, OperatingMode *last_mode,
+                            FaultReason *last_fault, TickType_t *last_periodic_tick)
 {
     static Telemetry state;
     static MotorStatus motor;
@@ -295,7 +295,7 @@ static void PrintRecord(const FaultRecord *r)
     printf("F#%lu t=%lu code=%04x name=\"%s\" state=%s mode=%s detail=%04lx now=%lu tick=%lu "
            "age=%s timeout=%u safety_seq=%lu valid=%u\n",
            (unsigned long)r->sequence, (unsigned long)r->now_ms, r->code, CodeDescription(r->code),
-           StateMachine_Name((SystemState_t)r->previous_state), r->manual_mode ? "MANUAL" : "AUTO",
+           StateMachine_Name((MachineState)r->previous_state), r->manual_mode ? "MANUAL" : "AUTO",
            (unsigned long)r->detail, (unsigned long)r->now_ms, (unsigned long)r->safety_tick_ms,
            age, r->timeout_ms, (unsigned long)r->safety_sequence,
            !!(r->flags & FAULT_RECORD_SAFETY_VALID));
@@ -342,7 +342,7 @@ static void Command(const char *command)
         PrintRecord(&record);
         if (xQueuePeek(telemetry, &state, 0) == pdTRUE && state.first_fault.valid &&
             state.first_fault.triggering_inputs.now_ms == record.now_ms &&
-            state.first_fault.code == (FaultReason_t)record.reason)
+            state.first_fault.code == (FaultReason)record.reason)
         {
             if (FaultSnapshot_Format(&state.first_fault, detail, sizeof(detail)))
                 fputs(detail, stdout);
@@ -360,9 +360,9 @@ void FaultDiagnosticsTask(void *argument)
     (void)argument;
     uint32_t cursor = 0;
     bool state_initialized = false;
-    SystemState_t last_state = STATE_INIT;
+    MachineState last_state = STATE_INIT;
     OperatingMode last_mode = MODE_MANUAL;
-    FaultReason_t last_fault = FAULT_NONE;
+    FaultReason last_fault = FAULT_NONE;
     TickType_t last_periodic_tick = 0;
     static char line[32];
     unsigned used = 0;

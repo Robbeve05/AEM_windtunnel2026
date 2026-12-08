@@ -59,7 +59,7 @@ static void cycle(StateMachine *m, bool reset, bool start, bool stop)
         .stopped_prepared = V20Modbus_StopConfirmed((int64_t)m->entered_ms * 1000, .1f),
         .stop_confirmed = V20Modbus_StopConfirmed((int64_t)m->entered_ms * 1000, .1f),
         .start_confirmed = V20Modbus_StartConfirmed((int64_t)m->entered_ms * 1000)};
-    SystemState_t before = m->state;
+    MachineState before = m->state;
     StateMachine_Step(m, &i);
     if (m->recovery_requested)
     {

@@ -187,7 +187,7 @@ typedef struct
 typedef struct
 {
     uint32_t timestamp_ms;
-    SystemState_t state;
+    MachineState state;
     uint16_t statusword;
     bool status_valid, do1_requested, do1_acknowledged, do1_valid;
     bool tcp_connected, heartbeat_valid;
@@ -197,8 +197,8 @@ typedef struct
 {
     bool valid;
     uint32_t sequence, timestamp_ms, heartbeat_age_ms, heartbeat_timeout_ms;
-    SystemState_t previous_state, new_state;
-    FaultReason_t code;
+    MachineState previous_state, new_state;
+    FaultReason code;
     const char *source;
     bool heartbeat_valid, ethernet_link;
     PiHeartbeat heartbeat;
@@ -250,8 +250,8 @@ typedef struct
     OperatingMode mode;
     float manual_hz, applied_hz;
     bool running, sensor_ok, motor_ok, pi_ok, reset_required;
-    SystemState_t state, fault_from;
-    FaultReason_t fault, last_fault;
+    MachineState state, fault_from;
+    FaultReason fault, last_fault;
     SafetySnapshot safety;
     const char *reason;
     float control_hz, modbus_hz;
@@ -260,7 +260,7 @@ typedef struct
     uint8_t pitot_reject_reason; /* PitotRejectReason; NONE when sensor_ok. */
     uint32_t execution_us, max_jitter_us, missed_deadlines, overruns, stack_free;
     uint32_t timing_fault_execution_us, timing_fault_service_us, timing_fault_missed_ticks;
-    FaultReason_t timing_fault_reason;
+    FaultReason timing_fault_reason;
     uint32_t crc_errors, exceptions, late_replies, exception_code;
     uint32_t service_us, service_max_us, rtt_median_us, rtt_p95_us, rtt_max_us, request_id,
         transitions;

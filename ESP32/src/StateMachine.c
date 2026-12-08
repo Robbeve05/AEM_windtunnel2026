@@ -24,7 +24,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Function prototypes
 
-static void transition(StateMachine *m, SystemState_t s, uint32_t now);
+static void transition(StateMachine *m, MachineState s, uint32_t now);
 static bool safety_healthy(const MachineInputs *i);
 static bool pitot_permits(const MachineInputs *i);
 static void interlock_fault(StateMachine *m, const MachineInputs *i, uint32_t reasons);
@@ -67,7 +67,7 @@ void StateMachine_Init(StateMachine *m, uint32_t now)
  * Returns the existing state name used by telemetry.
  */
 
-const char *StateMachine_Name(SystemState_t s)
+const char *StateMachine_Name(MachineState s)
 {
     static const char *names[] = {"INIT", "WAIT",  "READY",           "RUNNING",
                                   "STOP", "FAULT", "STOPPED_PREPARE", "STARTING"};
@@ -81,7 +81,7 @@ const char *StateMachine_Name(SystemState_t s)
 ///////////////////////////////////////////////////////////////////////////////
 // FaultReason_Name()
 
-const char *FaultReason_Name(FaultReason_t f)
+const char *FaultReason_Name(FaultReason f)
 {
     static const char *names[] = {
         "NONE",          "EMERGENCY_STOP", "SAFETY_FEEDBACK", "VFD",
@@ -101,7 +101,7 @@ const char *FaultReason_Name(FaultReason_t f)
 ///////////////////////////////////////////////////////////////////////////////
 // transition()
 
-static void transition(StateMachine *m, SystemState_t s, uint32_t now)
+static void transition(StateMachine *m, MachineState s, uint32_t now)
 {
     if (m->state != s)
     {
@@ -179,7 +179,7 @@ uint32_t StateMachine_GetBlockingReasons(const StateMachine *m, const MachineInp
 ///////////////////////////////////////////////////////////////////////////////
 // StateMachine_Fault()
 
-void StateMachine_Fault(StateMachine *m, FaultReason_t f, uint32_t now)
+void StateMachine_Fault(StateMachine *m, FaultReason f, uint32_t now)
 {
     if (f == FAULT_NONE)
         return;

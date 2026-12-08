@@ -68,7 +68,7 @@ typedef struct
     uint64_t previous_us;
     uint32_t max_jitter_us, missed_deadlines, overruns, consecutive_missed_ticks;
     uint32_t fault_execution_us, fault_service_us, fault_missed_ticks;
-    FaultReason_t fault_reason;
+    FaultReason fault_reason;
 } ControlTiming;
 
 typedef struct
@@ -91,7 +91,7 @@ typedef struct
     SafetySnapshot safety;
     PiHeartbeat heartbeat;
     MotorStatus motor;
-    FaultReason_t latched_timing_fault;
+    FaultReason latched_timing_fault;
     uint32_t previous_start_sequence;
     uint32_t previous_reset_sequence;
     bool curve_running;
@@ -107,7 +107,7 @@ typedef struct
     int64_t started_us;
     uint32_t now_ms;
     TickType_t now_tick;
-    FaultReason_t clock_fault;
+    FaultReason clock_fault;
     MachineInputs inputs;
     DigitalOutputStatus decision_outputs;
     SafetyGPIOEvent decision_gpio_event;
@@ -144,14 +144,14 @@ static void Control_UpdateConfiguration(ControlContext *ctx);
 static void Control_UpdateStateMachine(ControlContext *ctx);
 static void Control_UpdateController(ControlContext *ctx);
 static void Control_UpdateMotor(ControlContext *ctx);
-static FaultReason_t ControlTiming_Tick(ControlTiming *t, uint64_t now, unsigned notifications);
+static FaultReason ControlTiming_Tick(ControlTiming *t, uint64_t now, unsigned notifications);
 static bool ControlTiming_Execution(ControlTiming *t, uint32_t execution_us, uint32_t service_us);
 static void Control_PublishStatus(ControlContext *ctx);
 static void Control_UpdateDiagnostics(ControlContext *ctx);
 static void Control_BeginCycle(ControlContext *ctx, uint32_t notifications);
 static void Control_RecordEvent(ControlContext *ctx);
-static void Control_CaptureFault(ControlContext *ctx, SystemState_t previous, const char *source);
-static void Control_Fault(ControlContext *ctx, FaultReason_t fault, const char *source);
+static void Control_CaptureFault(ControlContext *ctx, MachineState previous, const char *source);
+static void Control_Fault(ControlContext *ctx, FaultReason fault, const char *source);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Initialization
@@ -688,7 +688,7 @@ static void Control_CheckSafety(ControlContext *ctx)
  */
 static void Control_UpdateStateMachine(ControlContext *ctx)
 {
-    const SystemState_t previous_state = ctx->machine.state;
+    const MachineState previous_state = ctx->machine.state;
     ctx->inputs.timestamp_us = (uint64_t)esp_timer_get_time();
     StateMachine_Step(&ctx->machine, &ctx->inputs);
     if (ctx->machine.state == STATE_FAULT)
@@ -918,7 +918,7 @@ static void Control_UpdateMotor(ControlContext *ctx)
 ///////////////////////////////////////////////////////////////////////////////
 // ControlTiming_Tick()
 
-static FaultReason_t ControlTiming_Tick(ControlTiming *t, uint64_t now, unsigned notifications)
+static FaultReason ControlTiming_Tick(ControlTiming *t, uint64_t now, unsigned notifications)
 {
     uint64_t elapsed = t->previous_us ? now - t->previous_us : CONTROL_PERIOD_US;
     uint64_t jitter =
@@ -1031,7 +1031,7 @@ static void Control_RecordEvent(ControlContext *ctx)
 ///////////////////////////////////////////////////////////////////////////////
 // Control_CaptureFault()
 
-static void Control_CaptureFault(ControlContext *ctx, SystemState_t previous, const char *source)
+static void Control_CaptureFault(ControlContext *ctx, MachineState previous, const char *source)
 {
     FirstFaultSnapshot *f = &ctx->status.first_fault;
     if (ctx->machine.state == STATE_FAULT)
@@ -1110,9 +1110,9 @@ static void Control_CaptureFault(ControlContext *ctx, SystemState_t previous, co
 ///////////////////////////////////////////////////////////////////////////////
 // Control_Fault()
 
-static void Control_Fault(ControlContext *ctx, FaultReason_t fault, const char *source)
+static void Control_Fault(ControlContext *ctx, FaultReason fault, const char *source)
 {
-    const SystemState_t previous = ctx->machine.state;
+    const MachineState previous = ctx->machine.state;
     /* Direct timing/configuration/startup faults can precede CheckSafety.
      * Capture their actual selected clock, safety copy and mode, not inputs
      * left over from a previous cycle. This does not evaluate new predicates. */

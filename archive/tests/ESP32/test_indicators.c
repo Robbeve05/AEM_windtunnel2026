@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <string.h>
 #include <stdio.h>
-static void check(SystemState_t state, FaultReason_t fault, bool pressed, unsigned time, bool green,
+static void check(MachineState state, FaultReason fault, bool pressed, unsigned time, bool green,
                   bool yellow, bool red)
 {
     StatusIndicator s = StatusIndicators_Get(state, fault, pressed, false, time);
@@ -36,8 +36,8 @@ int main(void)
     check(STATE_RUNNING, FAULT_NONE, false, 0, true, false, false);
     check(STATE_RUNNING, FAULT_NONE, false, 999, true, false, false);
     check(STATE_STOP, FAULT_NONE, false, 999, false, true, false);
-    const FaultReason_t faults[] = {FAULT_SENSOR, FAULT_INTERLOCK, FAULT_MODBUS,
-                                    FAULT_EMERGENCY_STOP};
+    const FaultReason faults[] = {FAULT_SENSOR, FAULT_INTERLOCK, FAULT_MODBUS,
+                                  FAULT_EMERGENCY_STOP};
     const unsigned times[] = {0, 499, 500, 999, 1000};
     for (unsigned i = 0; i < sizeof(faults) / sizeof(faults[0]); ++i)
     {

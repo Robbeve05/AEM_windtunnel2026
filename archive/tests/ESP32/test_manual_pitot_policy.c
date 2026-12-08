@@ -1,7 +1,7 @@
 #define main existing_control_suite
 #include "test_control.c"
 #undef main
-static void setup(ControlContext *c, SystemState_t state, bool manual)
+static void setup(ControlContext *c, MachineState state, bool manual)
 {
     healthy_context(c);
     c->status.mode = manual ? MODE_MANUAL : MODE_AUTO;
@@ -22,9 +22,9 @@ int main(void)
                               sizeof(PiHeartbeat), sizeof(PressureTapSample)};
     for (unsigned n = 0; n < 8; n++)
         q[n].size = sizes[n];
-    const SystemState_t states[] = {STATE_INIT,  STATE_WAIT,     STATE_STOPPED_PREPARE,
-                                    STATE_READY, STATE_STARTING, STATE_RUNNING,
-                                    STATE_STOP};
+    const MachineState states[] = {STATE_INIT,  STATE_WAIT,     STATE_STOPPED_PREPARE,
+                                   STATE_READY, STATE_STARTING, STATE_RUNNING,
+                                   STATE_STOP};
     for (unsigned manual = 0; manual < 2; manual++)
     {
         const bool optional = manual != 0;

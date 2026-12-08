@@ -143,9 +143,9 @@ int main(void)
                                     .original_write = {.tx_bytes = 13, .expected_rx_bytes = 8}};
     memcpy(mq.data, &motor, sizeof(motor));
     bool initialized = false;
-    SystemState_t last_state = STATE_INIT;
+    MachineState last_state = STATE_INIT;
     OperatingMode last_mode = MODE_AUTO;
-    FaultReason_t last_fault = FAULT_NONE;
+    FaultReason last_fault = FAULT_NONE;
     TickType_t last_tick = 0;
     PrintLiveStatus(&initialized, &last_state, &last_mode, &last_fault, &last_tick);
     assert(

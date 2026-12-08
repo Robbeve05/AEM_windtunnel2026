@@ -8,7 +8,7 @@ static Queue request_queue, status_queue, safety_queue;
 QueueHandle_t motor_requests = &request_queue, motor_status = &status_queue,
               safety_status = &safety_queue;
 static bool stop_pending;
-static FaultReason_t safety_fault;
+static FaultReason safety_fault;
 static MotorRequest latest;
 static SafetySnapshot physical;
 
@@ -44,7 +44,7 @@ unsigned uxTaskGetStackHighWaterMark(TaskHandle_t task)
     (void)task;
     return 2048;
 }
-FaultReason_t SafetyIO_Fault(void)
+FaultReason SafetyIO_Fault(void)
 {
     return safety_fault;
 }

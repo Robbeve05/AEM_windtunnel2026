@@ -21,8 +21,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 // StatusIndicators_Get()
 
-StatusIndicator StatusIndicators_Get(SystemState_t s, FaultReason_t f, bool pressed,
-                                     bool commissioned, uint32_t ms)
+StatusIndicator StatusIndicators_Get(MachineState s, FaultReason f, bool pressed, bool commissioned,
+                                     uint32_t ms)
 {
     bool blink = (ms % STATUS_LED_BLINK_PERIOD_MS) < STATUS_LED_BLINK_PERIOD_MS / 2;
     if (pressed || (s == STATE_FAULT && f == FAULT_EMERGENCY_STOP))

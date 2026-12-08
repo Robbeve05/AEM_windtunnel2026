@@ -767,7 +767,7 @@ int main(void)
     test_connection_and_first_fault();
     ControlContext c;
     healthy_context(&c);
-    const SystemState_t blocked[] = {STATE_INIT, STATE_WAIT, STATE_STOP, STATE_FAULT};
+    const MachineState blocked[] = {STATE_INIT, STATE_WAIT, STATE_STOP, STATE_FAULT};
     for (unsigned i = 0; i < 4; i++)
     {
         c.machine.state = blocked[i];

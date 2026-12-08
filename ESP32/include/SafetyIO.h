@@ -24,7 +24,7 @@
 
 void SafetyIO_Init(void);
 SafetySnapshot SafetyIO_Read(void);
-FaultReason_t SafetyIO_Fault(void);
+FaultReason SafetyIO_Fault(void);
 bool SafetyIO_Stop(void);
 /* Non-consuming observation for the UART owner; ControlTask retains the STOP event. */
 bool SafetyIO_StopPending(void);

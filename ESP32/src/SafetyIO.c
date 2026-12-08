@@ -234,12 +234,12 @@ SafetySnapshot SafetyIO_Read(void)
 ///////////////////////////////////////////////////////////////////////////////
 // SafetyIO_Fault()
 
-FaultReason_t SafetyIO_Fault(void)
+FaultReason SafetyIO_Fault(void)
 {
     portENTER_CRITICAL(&lock);
-    FaultReason_t f = emergency_latch ? FAULT_EMERGENCY_STOP
-                      : relay_latch   ? FAULT_SAFETY_FEEDBACK
-                                      : FAULT_NONE;
+    FaultReason f = emergency_latch ? FAULT_EMERGENCY_STOP
+                    : relay_latch   ? FAULT_SAFETY_FEEDBACK
+                                    : FAULT_NONE;
     portEXIT_CRITICAL(&lock);
     return f;
 }

@@ -40,7 +40,7 @@ static FaultRecord records[FAULT_RECORD_CAPACITY], first;
 static unsigned next, count;
 static uint32_t sequence;
 static bool episode_active, first_valid;
-static FaultReason_t last_reason;
+static FaultReason last_reason;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Module-specific functionality
@@ -62,8 +62,8 @@ void FaultRecorder_Reset(void)
 ///////////////////////////////////////////////////////////////////////////////
 // FaultRecorder_Capture()
 
-void FaultRecorder_Capture(FaultReason_t fault, SystemState_t previous,
-                           const MachineInputs *decision, uint32_t interlock_mask)
+void FaultRecorder_Capture(FaultReason fault, MachineState previous, const MachineInputs *decision,
+                           uint32_t interlock_mask)
 {
     if (fault == FAULT_NONE || !decision)
         return;
