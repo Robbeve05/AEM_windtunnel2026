@@ -246,7 +246,8 @@ class NativeHMITests(unittest.TestCase):
                 window._on_status(status, None)
                 self.assertEqual(window.mode_value_stack.currentIndex(), 2)
                 self.assertTrue(panel.apply_button.isEnabled())
-                window._apply_reynolds()
+                with patch.object(window, '_confirm_pre_run_safety', return_value=True):
+                    window._apply_reynolds()
             self.assertEqual(calls[-1][0], 'tunnel/setpoint')
             self.assertAlmostEqual(calls[-1][1]['airspeed_ms'], 14.8033133237, places=8)
             self.assertEqual(calls[-1][1]['requested_reynolds'], 100000)

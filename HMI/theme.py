@@ -458,6 +458,7 @@ def stylesheet(theme: Theme) -> str:
     #section {{ background:transparent; border:0; border-top:1px solid {c.separator}; }}
     #divider {{ background:transparent; border:0; border-top:1px solid {c.separator}; }}
     #notice {{ border-radius:{r.small}px; }}
+    QDialog#preRunSafetyDialog {{ background:{c.surface}; }}
     #emptyState {{ background:{c.surface}; border:1px dashed {c.border}; border-radius:{r.large}px; }}
     #emptyStateIcon {{ color:{c.text_tertiary}; background:{c.surface_secondary}; border-radius:{r.medium}px;
         font-size:{t.footnote_px}px; font-weight:{t.weight_bold}; padding:0 {s.sm + 2}px; }}

@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
@@ -66,6 +67,7 @@ from native_components import (
 )
 from native_diagnostics import DiagnosticsPanel
 from native_reynolds import ReynoldsSetpointWidget
+from native_safety import PreRunSafetyDialog
 from theme import ThemeMode, Tone
 
 # Page key, navigation icon, navigation title, page title, page subtitle.
@@ -434,6 +436,8 @@ class HMIWindow(QMainWindow):
         self.poll_busy = False
         self.history = []
         self.last_events = None
+        # Pre-run checklist confirmed for the current READY period (cleared when READY is left).
+        self._pre_run_confirmed = False
         self.last_refresh = 0.0
         self.last_sample_timestamp = None
         self.selected_run_id = None
@@ -1413,6 +1417,7 @@ class HMIWindow(QMainWindow):
         """Mark the indicator UNKNOWN when the status feed stops; no hardware outputs."""
         if self._last_status_ok and time.monotonic() - self._last_status_ok > self.theme.timing.status_stale_s:
             self._last_status_ok = 0.0
+            self._pre_run_confirmed = False
             self.reynolds_widget.unavailable("HMI status feed stale; fresh temperature telemetry required.")
             self._set_signal_indicator("UNKNOWN", None, "HMI status feed stale; fan may still rotate")
 
@@ -1544,6 +1549,8 @@ class HMIWindow(QMainWindow):
         except ValueError as exc:
             self._show_error(str(exc))
             return
+        if not self._confirm_pre_run_safety(f"AUTO · airspeed setpoint {target:.1f} m/s"):
+            return
         self.setpoint_apply.setEnabled(False)
         self._post("tunnel/setpoint", {"airspeed_ms": target}, self._command_result("ESP32 setpoint rejected"))
 
@@ -1553,6 +1560,9 @@ class HMIWindow(QMainWindow):
             self._show_error(self.reynolds_widget.error or "Reynolds Apply requires fresh AUTO/READY telemetry.")
             return
         payload = dict(self.reynolds_widget.preview)
+        summary = f"AUTO · Re {payload['requested_reynolds']:,.0f} → airspeed {payload['airspeed_ms']:.1f} m/s"
+        if not self._confirm_pre_run_safety(summary):
+            return
         self.reynolds_widget.apply_button.setEnabled(False)
         self._post("tunnel/setpoint", payload, self._command_result())
 
@@ -1575,7 +1585,23 @@ class HMIWindow(QMainWindow):
         except ValueError as exc:
             self._show_error(str(exc))
             return
+        if not self._confirm_pre_run_safety(f"MANUAL · V20 frequency {frequency:.1f} Hz"):
+            return
         self._post("tunnel/frequency", {"hz": frequency}, self._command_result())
+
+    def _confirm_pre_run_safety(self, request_summary):
+        """Ask the operator to confirm the pre-run checklist once per READY period.
+
+        Operator check only; the ESP32 and the physical safety chain still decide
+        whether the fan may run. Returns True when the request may be sent.
+        """
+        if self._pre_run_confirmed:
+            return True
+        dialog = PreRunSafetyDialog(request_summary, self)
+        confirmed = dialog.exec() == QDialog.DialogCode.Accepted
+        dialog.deleteLater()
+        self._pre_run_confirmed = confirmed
+        return confirmed
 
     def _command_result(self, prefix=None):
         """Callback for tunnel commands: report rejection, otherwise render the returned status."""
@@ -1655,6 +1681,7 @@ class HMIWindow(QMainWindow):
     def _on_status(self, data, error):
         if error:
             self._last_status_ok = 0.0
+            self._pre_run_confirmed = False
             self.reynolds_widget.unavailable("HMI status feed stale; fresh temperature telemetry required.")
             self._set_signal_indicator("UNKNOWN", None, "HMI status request failed; fan may still rotate")
             return
@@ -1668,6 +1695,8 @@ class HMIWindow(QMainWindow):
         machine_state = data.get("tunnel_state", "UNKNOWN") if is_sim else drive.get("state", "UNKNOWN")
         machine_fault = "NONE" if is_sim else drive.get("fault", "UNKNOWN")
         estop_pressed = drive.get("estop_pressed") == 1
+        if is_sim or stale or machine_state != "READY":
+            self._pre_run_confirmed = False
         waiting_for, _ = wait_diagnostics(drive)
         waiting = not stale and not is_sim and machine_state in {"INIT", "WAIT"}
         self.waiting_for_heading.setVisible(waiting)
