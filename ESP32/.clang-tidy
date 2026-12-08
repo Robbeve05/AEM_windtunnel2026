@@ -1,6 +1,6 @@
 # Advisory static analysis for firmware sources, see CODING_STANDARD.md.
 # Not part of the PlatformIO build. Run, for example:
-#   clang-tidy src/StateMachine.c -- -std=gnu11 -Iinclude -Itests/host
+#   clang-tidy src/StateMachine.c -- -std=gnu11 -Iinclude -I../archive/tests/ESP32/host
 Checks: >
   -*,
   bugprone-*,

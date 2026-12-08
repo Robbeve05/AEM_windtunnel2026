@@ -1,5 +1,5 @@
 # Firmware formatting, see CODING_STANDARD.md section 14.
-# Matches the existing style; not applied yet (REFACTORING_PLAN.md P2-11).
+# Applied to ESP32/src, ESP32/include and archive/tests/ESP32 (REFACTORING_PLAN.md P2-11).
 ---
 Language: Cpp
 BasedOnStyle: LLVM
