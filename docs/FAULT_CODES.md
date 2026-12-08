@@ -21,6 +21,7 @@ Codes are stable hexadecimal identifiers, independent of enum ordering. For comb
 | `0702` | `FAULT_CONFIGURATION` | — | Required configuration invalid |
 | `0204` | `FAULT_START_TIMEOUT` | — | Drive start confirmation timeout |
 | `0703` | `FAULT_INITIALIZATION` | — | Required task initialization incomplete |
+| `0704` | `FAULT_STARTUP_RESET_REQUIRED` | — | Startup complete - physical reset required |
 | `0301` | `SAFETY_SNAPSHOT_INVALID` | `0x0001` | Safety snapshot invalid |
 | `0302` | `SAFETY_SNAPSHOT_STALE` | `0x0002` | Safety snapshot stale or timestamp ordering invalid |
 | `0303` | `DIGITAL_OUTPUT_UNHEALTHY` | `0x0004` | Digital output acknowledgement unhealthy |
