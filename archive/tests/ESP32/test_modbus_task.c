@@ -98,7 +98,7 @@ static void owner_boot(void)
     latest = request(false, 0);
     latest.epoch = 1;
     owner_pump(250);
-    assert(ModbusTask_Init() && task_status().ready && fake.run_commands == 0);
+    assert(ModbusTask_IsReady() && task_status().ready && fake.run_commands == 0);
 }
 static void owner_start(void)
 {

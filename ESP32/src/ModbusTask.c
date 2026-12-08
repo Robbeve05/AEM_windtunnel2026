@@ -84,10 +84,10 @@ static bool ModbusTask_FeedbackFresh(int64_t observed_us);
 // Initialization
 
 ///////////////////////////////////////////////////////////////////////////////
-// ModbusTask_Init()
+// ModbusTask_IsReady()
 
 /* Query only: UART installation/retries belong exclusively to ModbusTask. */
-bool ModbusTask_Init(void)
+bool ModbusTask_IsReady(void)
 {
     const int64_t observed_us = esp_timer_get_time();
     portENTER_CRITICAL(&mailbox_lock);

@@ -239,7 +239,7 @@ static void Control_Init(ControlContext *ctx)
     ctx->now_ms = (uint32_t)(esp_timer_get_time() / 1000);
     ctx->now_tick = xTaskGetTickCount();
     StateMachine_Init(&ctx->machine, ctx->now_ms);
-    ctx->v20_initialized = ModbusTask_Init();
+    ctx->v20_initialized = ModbusTask_IsReady();
     if (ctx->v20_initialized)
         ESP_LOGD("Control", "V20 Modbus UART initialization successful; drive "
                             "communication pending");
@@ -899,7 +899,7 @@ static void Control_UpdateMotor(ControlContext *ctx)
     if (!ctx->v20_initialized && ctx->now_ms - ctx->v20_init_retry_ms >= 1000u)
     {
         ctx->v20_init_retry_ms = ctx->now_ms;
-        ctx->v20_initialized = ModbusTask_Init();
+        ctx->v20_initialized = ModbusTask_IsReady();
     }
     ModbusTask_GetStatus(&ctx->motor);
     /* UART execution is measured by its owner. This is snapshot access only. */

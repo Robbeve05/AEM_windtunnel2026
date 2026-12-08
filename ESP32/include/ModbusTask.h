@@ -31,7 +31,7 @@
 /* Only ModbusTask calls the raw V20 driver. ControlTask alone submits these
  * mailbox actions; acceptance of ARM is never START confirmation. */
 void ModbusTask(void *argument);
-bool ModbusTask_Init(void);
+bool ModbusTask_IsReady(void);
 void ModbusTask_GetStatus(MotorStatus *status);
 bool ModbusTask_Arm(uint32_t epoch);
 void ModbusTask_Disarm(void);

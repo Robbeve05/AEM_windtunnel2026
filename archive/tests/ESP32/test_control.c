@@ -236,7 +236,7 @@ int gptimer_start(gptimer_handle_t t)
     timer_starts++;
     return 0;
 }
-bool ModbusTask_Init(void)
+bool ModbusTask_IsReady(void)
 {
     return true;
 }
