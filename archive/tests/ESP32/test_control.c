@@ -273,11 +273,11 @@ void ModbusTask_GetStatus(MotorStatus *m)
     *m = drive;
 }
 #ifndef HOST_PITOT_INTEGRATION
-bool SensorLib_Init(void)
+bool PressureSensors_Init(void)
 {
     return true;
 }
-bool SensorLib_PitotStep(PitotSample *out)
+bool PressureSensors_PitotStep(PitotSample *out)
 {
     pitot_reads++;
     *out = next_pitot;
@@ -291,7 +291,7 @@ static void read_cycle_inputs(ControlContext *ctx)
     Control_AcquirePitot(ctx);
 }
 #ifndef HOST_PITOT_INTEGRATION
-bool SensorLib_PitotCommunicationOk(void)
+bool PressureSensors_PitotCommunicationOk(void)
 {
     return true;
 }

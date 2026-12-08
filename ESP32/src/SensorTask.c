@@ -40,7 +40,7 @@ void SensorTask(void *argument)
     {
         if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(CONTROL_CLOCK_TIMEOUT_MS)))
             continue;
-        if (SensorLib_TapsStep(&taps))
+        if (PressureSensors_TapsStep(&taps))
         {
             xQueueOverwrite(pressure_taps, &taps);
             xEventGroupSetBits(handle_SystemEventGroup, EVT_SENSOR_UPDATED);

@@ -194,7 +194,7 @@ void SafetyIO_PublishButtonEvents(const SafetySnapshot *current, const SafetySna
     assert(xQueuePeek(safety_status, &published, 0));
     assert(published.tick_ms == current->tick_ms);
 }
-bool SensorLib_Init(void)
+bool PressureSensors_Init(void)
 {
     if (sensor_failures_remaining)
     {
@@ -209,12 +209,12 @@ bool FanCalibration_Init(void)
     calibration_initialized = true;
     return false;
 }
-bool SensorLib_PitotStep(PitotSample *s)
+bool PressureSensors_PitotStep(PitotSample *s)
 {
     *s = (PitotSample){.valid = false};
     return true;
 }
-bool SensorLib_TapsStep(PressureTapSample *s)
+bool PressureSensors_TapsStep(PressureTapSample *s)
 {
     *s = (PressureTapSample){.sequence = 1, .taps_valid = 1};
     return true;

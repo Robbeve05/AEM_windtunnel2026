@@ -115,10 +115,11 @@ static void PrintFaultEvidence(const FaultRecord *record)
             " pitot_i2c_timeout=%lu pitot_i2c_driver=%lu pitot_status_stale=%lu"
             " pitot_status_diagnostic=%lu pitot_invalid_pressure=%lu"
             " pitot_status_bits=%u pitot_acquisition_us=%lu\n",
-            (unsigned)PITOT_ADDRESS, SensorLib_PitotRejectName(f->pitot_reject_reason),
-            SensorLib_PitotI2CResultName(p->result), SensorLib_PitotResultName(p->result),
-            (unsigned)p->valid, (unsigned)p->acquisition_ok, (double)p->pressure_pa,
-            (double)p->value, (unsigned long)f->pitot_age_ms, (unsigned)SENSOR_TIMEOUT_MS,
+            (unsigned)PITOT_ADDRESS, PressureSensors_PitotRejectName(f->pitot_reject_reason),
+            PressureSensors_PitotI2CResultName(p->result),
+            PressureSensors_PitotResultName(p->result), (unsigned)p->valid,
+            (unsigned)p->acquisition_ok, (double)p->pressure_pa, (double)p->value,
+            (unsigned long)f->pitot_age_ms, (unsigned)SENSOR_TIMEOUT_MS,
             (unsigned long)p->consecutive_failures,
             (unsigned long)p->result_counts[PITOT_ACQ_I2C_BUSY],
             (unsigned long)p->result_counts[PITOT_ACQ_I2C_NACK],
@@ -238,7 +239,8 @@ static void PrintLiveStatus(bool *initialized, MachineState *last_state, Operati
     {
         const TickType_t pitot_now = xTaskGetTickCount();
         uint32_t age_ms = 0;
-        const PitotRejectReason reason = SensorLib_PitotRejectReason(&pitot, pitot_now, &age_ms);
+        const PitotRejectReason reason =
+            PressureSensors_PitotRejectReason(&pitot, pitot_now, &age_ms);
         printf("PITOT pitot_address=0x%02x pitot_sensor_ok=%u pitot_reject_reason=%s"
                " pitot_valid=%u pitot_acquisition_ok=%u pitot_i2c_result=%s pitot_last_result=%s"
                " pitot_pressure_pa=%.3f pitot_velocity_ms=%.3f pitot_age_ms=%lu"
@@ -247,9 +249,9 @@ static void PrintLiveStatus(bool *initialized, MachineState *last_state, Operati
                " pitot_status_stale=%lu pitot_status_diagnostic=%lu pitot_invalid_pressure=%lu"
                " pitot_status_bits=%u pitot_acquisition_us=%lu\n",
                (unsigned)PITOT_ADDRESS, (unsigned)(reason == PITOT_REJECT_NONE),
-               SensorLib_PitotRejectName(reason), (unsigned)pitot.valid,
-               (unsigned)pitot.acquisition_ok, SensorLib_PitotI2CResultName(pitot.result),
-               SensorLib_PitotResultName(pitot.result), (double)pitot.pressure_pa,
+               PressureSensors_PitotRejectName(reason), (unsigned)pitot.valid,
+               (unsigned)pitot.acquisition_ok, PressureSensors_PitotI2CResultName(pitot.result),
+               PressureSensors_PitotResultName(pitot.result), (double)pitot.pressure_pa,
                (double)pitot.value, (unsigned long)age_ms,
                (unsigned long)pitot.consecutive_failures,
                (unsigned long)pitot.max_consecutive_failures,

@@ -186,7 +186,7 @@ static void StartControlClock(void)
 static void Control_Init(ControlContext *ctx)
 {
     *ctx = (ControlContext){0};
-    (void)SensorLib_Init(); /* Pitot state has one owner, initialized before the timer. */
+    (void)PressureSensors_Init(); /* Pitot state has one owner, initialized before the timer. */
     control_task_handle = xTaskGetCurrentTaskHandle();
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
     RegelaarParameters parameters = {0};
@@ -412,7 +412,7 @@ static void Control_ReadInputs(ControlContext *ctx)
 static void Control_EvaluatePitot(ControlContext *ctx, TickType_t now)
 {
     uint32_t age_ms = 0;
-    const PitotRejectReason reason = SensorLib_PitotRejectReason(&ctx->sample, now, &age_ms);
+    const PitotRejectReason reason = PressureSensors_PitotRejectReason(&ctx->sample, now, &age_ms);
     ctx->status.sensor_ok = reason == PITOT_REJECT_NONE;
     ctx->status.pitot_reject_reason = (uint8_t)reason;
     ctx->status.pitot_age_ms = age_ms;
@@ -428,7 +428,7 @@ static void Control_AcquirePitot(ControlContext *ctx)
      * the bus mutex and bounded by I2C_SENSOR_TIMEOUT_MS; the hardware stop
      * chain does not depend on this task. */
     ctx->sample = (PitotSample){0};
-    (void)SensorLib_PitotStep(&ctx->sample);
+    (void)PressureSensors_PitotStep(&ctx->sample);
     /* Pair the final coherent safety copy with a clock read AFTER that copy.
      * InputHandler can publish on core 0 while Pitot acquisition runs here. */
     (void)xQueuePeek(safety_status, &ctx->safety, 0);
@@ -1205,7 +1205,7 @@ static void Control_PublishStatus(ControlContext *ctx)
     diag->modbus_last_success_age_ms = ctx->motor.last_success_age_ms;
     diag->modbus_errors = ctx->motor.errors;
     diag->modbus_timeouts = ctx->motor.timeouts;
-    diag->pitot_communication_ok = SensorLib_PitotCommunicationOk();
+    diag->pitot_communication_ok = PressureSensors_PitotCommunicationOk();
     diag->sensor_data_valid = ctx->sample.valid;
     diag->sensor_data_fresh = ctx->status.sensor_ok;
     diag->sensor_ok = ctx->status.sensor_ok;

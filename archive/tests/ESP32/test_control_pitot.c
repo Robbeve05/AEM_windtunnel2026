@@ -35,7 +35,7 @@ int main(void)
                               sizeof(PiHeartbeat), sizeof(PressureTapSample)};
     for (unsigned i = 0; i < 8; i++)
         q[i].size = sizes[i];
-    assert(SensorLib_Init());
+    assert(PressureSensors_Init());
     ControlContext c;
     healthy_context(&c);
     fake_us = 1000000;
@@ -175,7 +175,7 @@ int main(void)
     Control_UpdateStateMachine(&c);
     Control_UpdateController(&c);
     assert(!c.status.sensor_ok && c.status.pitot_reject_reason == PITOT_REJECT_EXPIRED);
-    assert(SensorLib_PitotRejectReason((PitotSample *)q[1].data, c.now_tick, NULL) ==
+    assert(PressureSensors_PitotRejectReason((PitotSample *)q[1].data, c.now_tick, NULL) ==
            PITOT_REJECT_EXPIRED);
     assert(!c.controller.previous_valid);
     assert(c.machine.fault == FAULT_NONE);

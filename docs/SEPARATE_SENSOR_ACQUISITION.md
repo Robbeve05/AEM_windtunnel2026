@@ -25,7 +25,7 @@ kopie van de zestien kanaalwaarden. De scanmetadata blijft uitsluitend van Senso
 1. Timerwake, watchdog en bestaande gemiste-deadlinecontrole.
 2. Veiligheids-/heartbeat-/motorstatus en fysieke knoppen lezen.
 3. Bestaande commandoverwerking, inclusief STOP.
-4. Eén SensorLib_PitotStep: één I2CBus_TryReadOnce naar 0x28.
+4. Eén PressureSensors_PitotStep: één I2CBus_TryReadOnce naar 0x28.
 5. Lokale meting onmiddellijk gebruiken en een kopie publiceren naar pitot_samples.
 6. Heartbeat-expiratie, actuele safety-snapshot en eventueel tijdens I2C ontvangen
    STOP opnieuw controleren; bestaande veiligheids- en toestandslogica uitvoeren.

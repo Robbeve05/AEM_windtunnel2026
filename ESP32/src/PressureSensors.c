@@ -67,9 +67,9 @@ static void ResetAveraging(void);
 // Initialization
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_Init()
+// PressureSensors_Init()
 
-bool SensorLib_Init(void)
+bool PressureSensors_Init(void)
 {
     portENTER_CRITICAL(&config_lock);
     memset(&diagnostics, 0, sizeof(diagnostics));
@@ -100,9 +100,9 @@ bool SensorLib_Init(void)
 // Module-specific functionality
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_SetFilter()
+// PressureSensors_SetFilter()
 
-void SensorLib_SetFilter(float hz)
+void PressureSensors_SetFilter(float hz)
 {
     if (!isfinite(hz) || hz < 0.1f || hz > 10.0f)
         return;
@@ -112,9 +112,9 @@ void SensorLib_SetFilter(float hz)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_FilterHz()
+// PressureSensors_FilterHz()
 
-float SensorLib_FilterHz(void)
+float PressureSensors_FilterHz(void)
 {
     portENTER_CRITICAL(&config_lock);
     const float value = filter_hz;
@@ -139,7 +139,7 @@ void Simulation_SetOutput(float value)
 /* ControlTask only: every attempt publishes a distinct sample, including failed
  * attempts. No queue is read here; filter/calibration state has one owner.
  * A failed attempt never zeroes, filters or re-timestamps the held measurement;
- * consumers decide usability from its age (SensorLib_PitotRejectReason). */
+ * consumers decide usability from its age (PressureSensors_PitotRejectReason). */
 
 ///////////////////////////////////////////////////////////////////////////////
 // ResetAveraging()
@@ -158,9 +158,9 @@ static void ResetAveraging(void)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_PitotStep()
+// PressureSensors_PitotStep()
 
-bool SensorLib_PitotStep(PitotSample *out)
+bool PressureSensors_PitotStep(PitotSample *out)
 {
     if (!out)
         return false;
@@ -261,7 +261,7 @@ bool SensorLib_PitotStep(PitotSample *out)
             else
             {
                 const float dt = (float)(now - previous_us) / 1000000.0f;
-                const float alpha = 1.0f - expf(-6.283185307f * SensorLib_FilterHz() * dt);
+                const float alpha = 1.0f - expf(-6.283185307f * PressureSensors_FilterHz() * dt);
                 filtered_pressure += alpha * (corrected - filtered_pressure);
             }
             previous_us = now;
@@ -354,9 +354,9 @@ bool SensorLib_PitotStep(PitotSample *out)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_PitotCommunicationOk()
+// PressureSensors_PitotCommunicationOk()
 
-bool SensorLib_PitotCommunicationOk(void)
+bool PressureSensors_PitotCommunicationOk(void)
 {
     portENTER_CRITICAL(&config_lock);
     const bool ok = pitot_communication_ok;
@@ -375,9 +375,9 @@ bool SensorLib_PitotCommunicationOk(void)
  */
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_TapsStep()
+// PressureSensors_TapsStep()
 
-bool SensorLib_TapsStep(PressureTapSample *out)
+bool PressureSensors_TapsStep(PressureTapSample *out)
 {
     if (out == NULL)
         return false;
@@ -486,9 +486,9 @@ bool SensorLib_TapsStep(PressureTapSample *out)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_GetPitotDiagnostics()
+// PressureSensors_GetPitotDiagnostics()
 
-void SensorLib_GetPitotDiagnostics(PitotDiagnostics *out)
+void PressureSensors_GetPitotDiagnostics(PitotDiagnostics *out)
 {
     if (!out)
         return;
@@ -498,9 +498,9 @@ void SensorLib_GetPitotDiagnostics(PitotDiagnostics *out)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_TapsValidMask()
+// PressureSensors_TapsValidMask()
 
-uint16_t SensorLib_TapsValidMask(const PressureTapSample *sample, TickType_t now)
+uint16_t PressureSensors_TapsValidMask(const PressureTapSample *sample, TickType_t now)
 {
     if (!sample)
         return 0;

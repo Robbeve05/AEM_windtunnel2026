@@ -60,49 +60,49 @@ bool I2CBus_TryReadOnceObserved(uint8_t a, uint8_t *p, size_t n, I2CTransactionE
 }
 static PitotRejectReason health(const PitotSample *s)
 {
-    return SensorLib_PitotRejectReason(s, xTaskGetTickCount(), NULL);
+    return PressureSensors_PitotRejectReason(s, xTaskGetTickCount(), NULL);
 }
 static void step(PitotSample *s)
 {
     now += 10000;
-    assert(SensorLib_PitotStep(s));
+    assert(PressureSensors_PitotStep(s));
 }
 int main(void)
 {
-    assert(SensorLib_Init());
+    assert(PressureSensors_Init());
     PitotSample s = {0};
     PitotDiagnostics d;
     for (unsigned n = 0; n < 200; n++)
     {
         now += 10000;
         unsigned before = operations;
-        assert(SensorLib_PitotStep(&s) && operations == before + 1 && !s.valid);
-        SensorLib_GetPitotDiagnostics(&d);
+        assert(PressureSensors_PitotStep(&s) && operations == before + 1 && !s.valid);
+        PressureSensors_GetPitotDiagnostics(&d);
         assert(d.pitot_zero_samples == n + 1);
     }
     assert(d.pitot_calibrated && s.sequence == 200);
     now += 10000;
-    assert(SensorLib_PitotStep(&s) && s.valid && s.value == 0 && s.acquisition_us == 120);
+    assert(PressureSensors_PitotStep(&s) && s.valid && s.value == 0 && s.acquisition_us == 120);
     pitot_count = 8292;
     for (unsigned n = 0; n < 5; n++)
     {
         now += 10000;
-        assert(SensorLib_PitotStep(&s) && s.valid);
+        assert(PressureSensors_PitotStep(&s) && s.valid);
     }
-    SensorLib_GetPitotDiagnostics(&d);
+    PressureSensors_GetPitotDiagnostics(&d);
     assert(d.pitot_corrected_pressure_pa > 100 && d.pitot_filtered_pressure_pa > 0 &&
            d.pitot_filtered_pressure_pa < d.pitot_corrected_pressure_pa);
     for (unsigned n = 0; n < 100; n++)
     {
         now += 10000;
-        SensorLib_PitotStep(&s);
+        PressureSensors_PitotStep(&s);
     }
-    SensorLib_GetPitotDiagnostics(&d);
+    PressureSensors_GetPitotDiagnostics(&d);
     assert(fabsf(d.pitot_filtered_pressure_pa - d.pitot_corrected_pressure_pa) < 1);
     float previous = d.pitot_filtered_pressure_pa;
     now += 10000;
-    SensorLib_PitotStep(&s);
-    SensorLib_GetPitotDiagnostics(&d);
+    PressureSensors_PitotStep(&s);
+    PressureSensors_GetPitotDiagnostics(&d);
     const float expected = previous + (1 - expf(-6.283185307f * 0.01012f)) *
                                           (d.pitot_corrected_pressure_pa - previous);
     assert(fabsf(expected - d.pitot_filtered_pressure_pa) < 0.01f);
@@ -110,9 +110,9 @@ int main(void)
     for (unsigned n = 0; n < 150; n++)
     {
         now += 10000;
-        SensorLib_PitotStep(&s);
+        PressureSensors_PitotStep(&s);
     }
-    SensorLib_GetPitotDiagnostics(&d);
+    PressureSensors_GetPitotDiagnostics(&d);
     assert(d.pitot_pressure_pa < 0 && s.value > 0);
     /* Normal continuous acquisition: every attempt is a new valid measurement. */
     for (unsigned n = 0; n < 20; n++)
@@ -127,11 +127,11 @@ int main(void)
     PitotSample wrapped = good;
     wrapped.tick = (TickType_t)(UINT32_MAX - pdMS_TO_TICKS(5u));
     const TickType_t wrapped_now = (TickType_t)(wrapped.tick + wrap_age);
-    assert(SensorLib_PitotAgeMilliseconds(&wrapped, wrapped_now) ==
-           SensorLib_TicksToMilliseconds(wrap_age));
-    assert(SensorLib_PitotRejectReason(&wrapped, wrapped_now, NULL) == PITOT_REJECT_NONE);
-    assert(SensorLib_TicksToMilliseconds(UINT32_MAX) == UINT32_MAX);
-    SensorLib_GetPitotDiagnostics(&d);
+    assert(PressureSensors_PitotAgeMilliseconds(&wrapped, wrapped_now) ==
+           PressureSensors_TicksToMilliseconds(wrap_age));
+    assert(PressureSensors_PitotRejectReason(&wrapped, wrapped_now, NULL) == PITOT_REJECT_NONE);
+    assert(PressureSensors_TicksToMilliseconds(UINT32_MAX) == UINT32_MAX);
+    PressureSensors_GetPitotDiagnostics(&d);
     const float held_filter = d.pitot_filtered_pressure_pa;
     /* Single missed acquisition (bus mutex busy): measurement and tick are held. */
     fail = true;
@@ -143,7 +143,7 @@ int main(void)
            s.pressure_pa == good.pressure_pa);
     assert(s.result_counts[PITOT_ACQ_I2C_BUSY] == 1 && s.status_bits == 255 &&
            health(&s) == PITOT_REJECT_NONE);
-    SensorLib_GetPitotDiagnostics(&d);
+    PressureSensors_GetPitotDiagnostics(&d);
     assert(d.pitot_filtered_pressure_pa == held_filter && d.pitot_valid && !d.pitot_read_ok);
     /* Multiple failures (busy, NACK, timeout) while younger than SENSOR_TIMEOUT_MS:
      * still fresh and never refiltered. Then (disconnection) the held value
@@ -156,7 +156,8 @@ int main(void)
         step(&s);
         failures++;
         assert(s.tick == good.tick && s.value == good.value && s.consecutive_failures == failures);
-        const PitotRejectReason r = SensorLib_PitotRejectReason(&s, xTaskGetTickCount(), &age);
+        const PitotRejectReason r =
+            PressureSensors_PitotRejectReason(&s, xTaskGetTickCount(), &age);
         assert(age == (uint32_t)(xTaskGetTickCount() - good.tick));
         if (age >= SENSOR_TIMEOUT_MS)
         {
@@ -164,7 +165,7 @@ int main(void)
             break;
         }
         assert(s.valid && r == PITOT_REJECT_NONE);
-        SensorLib_GetPitotDiagnostics(&d);
+        PressureSensors_GetPitotDiagnostics(&d);
         assert(d.pitot_filtered_pressure_pa == held_filter);
     }
     assert(failures >= 14 && failures <= 16);
@@ -183,7 +184,7 @@ int main(void)
     assert(s.valid && s.acquisition_ok && s.consecutive_failures == 0 &&
            s.max_consecutive_failures == failures + 100);
     assert(s.tick == s.attempt_tick && health(&s) == PITOT_REJECT_NONE);
-    SensorLib_GetPitotDiagnostics(&d);
+    PressureSensors_GetPitotDiagnostics(&d);
     assert(fabsf(d.pitot_filtered_pressure_pa - d.pitot_corrected_pressure_pa) < 0.001f);
     const float single =
         (8392.0f - 0.1f * 16383.0f) * (PITOT_MAX_PA - PITOT_MIN_PA) / (0.8f * 16383.0f) +
@@ -208,7 +209,7 @@ int main(void)
         assert(!s.valid && s.sequence == seq + 1 && s.result == PITOT_ACQ_STATUS_DIAGNOSTIC);
         assert(s.invalidated_by == PITOT_ACQ_STATUS_DIAGNOSTIC &&
                health(&s) == PITOT_REJECT_SENSOR_DIAGNOSTIC);
-        SensorLib_GetPitotDiagnostics(&d);
+        PressureSensors_GetPitotDiagnostics(&d);
         assert(d.pitot_status_bits == status && !d.pitot_valid);
     }
     /* Invalid pressure count (below the 10 % band) also rejects immediately. */
@@ -223,7 +224,7 @@ int main(void)
     fail = true;
     step(&s);
     assert(!s.valid && health(&s) == PITOT_REJECT_INVALID_PRESSURE);
-    SensorLib_GetPitotDiagnostics(&d);
+    PressureSensors_GetPitotDiagnostics(&d);
     assert(d.pitot_status_bits == 255 && d.pitot_zero_samples == 200);
     /* Recovery after a diagnostic needs a genuinely valid read. */
     fail = false;
@@ -235,17 +236,17 @@ int main(void)
     {
         now += 10000;
         unsigned before = operations;
-        (void)SensorLib_TapsStep(&taps);
+        (void)PressureSensors_TapsStep(&taps);
         assert(operations <= before + 1);
     }
     assert(taps.taps_valid == 0xffff && taps.sequence == 16 && isfinite(taps.taps[15]));
     assert(taps.updated_mask == (1u << 15));
-    assert(SensorLib_TapsValidMask(&taps, xTaskGetTickCount()) == 0xffff);
-    assert(SensorLib_TapsValidMask(&taps, xTaskGetTickCount() + TAP_TIMEOUT_MS) == 0);
+    assert(PressureSensors_TapsValidMask(&taps, xTaskGetTickCount()) == 0xffff);
+    assert(PressureSensors_TapsValidMask(&taps, xTaskGetTickCount() + TAP_TIMEOUT_MS) == 0);
     taps.taps_valid = 1;
     taps.tap_ticks[0] = UINT32_MAX - 5;
-    assert(SensorLib_TapsValidMask(&taps, 10) == 1);
-    assert(SensorLib_TapsValidMask(NULL, 10) == 0);
+    assert(PressureSensors_TapsValidMask(&taps, 10) == 1);
+    assert(PressureSensors_TapsValidMask(NULL, 10) == 0);
     puts("PASS 100Hz immediate Pitot, 200 valid zero reads, rolling five, 1Hz, both signs, held "
          "sample on busy/NACK/timeout/stale, expiry at SENSOR_TIMEOUT_MS, immediate "
          "diagnostic/invalid rejection, reconnection, independent taps");

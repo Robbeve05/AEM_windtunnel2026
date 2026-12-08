@@ -213,29 +213,29 @@ size_t FaultSnapshot_Format(const FirstFaultSnapshot *f, char *buffer, size_t si
         return 0;
     used += (size_t)n;
     const PitotSample *p = &f->pitot;
-    n = snprintf(buffer + used, size - used,
-                 " pitot_address=0x%02x pitot_sensor_ok=%d pitot_reject_reason=%s pitot_valid=%d"
-                 " pitot_acquisition_ok=%d pitot_i2c_result=%s pitot_acquisition_result=%s "
-                 "pitot_pressure_pa=%.3f"
-                 " pitot_velocity_ms=%.3f pitot_age_ms=%lu pitot_consecutive_failures=%lu"
-                 " pitot_consecutive_failures_max=%lu pitot_i2c_busy=%lu pitot_i2c_nack=%lu"
-                 " pitot_i2c_timeout=%lu pitot_i2c_driver=%lu pitot_status_stale=%lu"
-                 " pitot_status_diagnostic=%lu pitot_invalid_pressure=%lu pitot_status_bits=%u"
-                 " pitot_acquisition_us=%lu pitot_sample_seq=%lu",
-                 (unsigned)PITOT_ADDRESS, f->pitot_reject_reason == PITOT_REJECT_NONE,
-                 SensorLib_PitotRejectName(f->pitot_reject_reason), p->valid, p->acquisition_ok,
-                 SensorLib_PitotI2CResultName(p->result), SensorLib_PitotResultName(p->result),
-                 (double)p->pressure_pa, (double)p->value, (unsigned long)f->pitot_age_ms,
-                 (unsigned long)p->consecutive_failures, (unsigned long)p->max_consecutive_failures,
-                 (unsigned long)p->result_counts[PITOT_ACQ_I2C_BUSY],
-                 (unsigned long)p->result_counts[PITOT_ACQ_I2C_NACK],
-                 (unsigned long)p->result_counts[PITOT_ACQ_I2C_TIMEOUT],
-                 (unsigned long)p->result_counts[PITOT_ACQ_I2C_DRIVER],
-                 (unsigned long)p->result_counts[PITOT_ACQ_STATUS_STALE],
-                 (unsigned long)p->result_counts[PITOT_ACQ_STATUS_DIAGNOSTIC],
-                 (unsigned long)p->result_counts[PITOT_ACQ_INVALID_PRESSURE],
-                 (unsigned)p->status_bits, (unsigned long)p->acquisition_us,
-                 (unsigned long)p->sequence);
+    n = snprintf(
+        buffer + used, size - used,
+        " pitot_address=0x%02x pitot_sensor_ok=%d pitot_reject_reason=%s pitot_valid=%d"
+        " pitot_acquisition_ok=%d pitot_i2c_result=%s pitot_acquisition_result=%s "
+        "pitot_pressure_pa=%.3f"
+        " pitot_velocity_ms=%.3f pitot_age_ms=%lu pitot_consecutive_failures=%lu"
+        " pitot_consecutive_failures_max=%lu pitot_i2c_busy=%lu pitot_i2c_nack=%lu"
+        " pitot_i2c_timeout=%lu pitot_i2c_driver=%lu pitot_status_stale=%lu"
+        " pitot_status_diagnostic=%lu pitot_invalid_pressure=%lu pitot_status_bits=%u"
+        " pitot_acquisition_us=%lu pitot_sample_seq=%lu",
+        (unsigned)PITOT_ADDRESS, f->pitot_reject_reason == PITOT_REJECT_NONE,
+        PressureSensors_PitotRejectName(f->pitot_reject_reason), p->valid, p->acquisition_ok,
+        PressureSensors_PitotI2CResultName(p->result), PressureSensors_PitotResultName(p->result),
+        (double)p->pressure_pa, (double)p->value, (unsigned long)f->pitot_age_ms,
+        (unsigned long)p->consecutive_failures, (unsigned long)p->max_consecutive_failures,
+        (unsigned long)p->result_counts[PITOT_ACQ_I2C_BUSY],
+        (unsigned long)p->result_counts[PITOT_ACQ_I2C_NACK],
+        (unsigned long)p->result_counts[PITOT_ACQ_I2C_TIMEOUT],
+        (unsigned long)p->result_counts[PITOT_ACQ_I2C_DRIVER],
+        (unsigned long)p->result_counts[PITOT_ACQ_STATUS_STALE],
+        (unsigned long)p->result_counts[PITOT_ACQ_STATUS_DIAGNOSTIC],
+        (unsigned long)p->result_counts[PITOT_ACQ_INVALID_PRESSURE], (unsigned)p->status_bits,
+        (unsigned long)p->acquisition_us, (unsigned long)p->sequence);
     if (n < 0 || (size_t)n >= size - used)
         return 0;
     used += (size_t)n;
