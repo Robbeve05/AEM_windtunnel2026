@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import theme
 from backend.esp32 import DIAGNOSTIC_SIGNALS, I2C_FIELDS, V20_COMM_ERRORS, V20_OPERATIONS
 
 
@@ -23,8 +24,9 @@ class DiagnosticsPanel(QWidget):
         self.setObjectName('diagnosticsPanel')
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 6)
-        layout.setSpacing(6)
+        spacing = theme.current().spacing
+        layout.setContentsMargins(spacing.sm, spacing.sm, spacing.sm, spacing.sm)
+        layout.setSpacing(spacing.sm)
         self.summary = QLabel('Waiting for ESP32 telemetry')
         self.summary.setWordWrap(True)
         self.summary.setObjectName('diagnosticsSummary')
@@ -58,8 +60,6 @@ class DiagnosticsPanel(QWidget):
             font = item.font(0)
             font.setBold(True)
             item.setFont(0, font)
-            item.setBackground(0, QColor('#f0f1f2'))
-            item.setBackground(1, QColor('#f0f1f2'))
             item.setExpanded(title in ('Controller', 'Connection'))
             self.groups[title] = item
         for key, label in (
@@ -165,7 +165,15 @@ class DiagnosticsPanel(QWidget):
             'taps_valid',
         ):
             self._row('Sensors', key, key.replace('_', ' '))
+        self.apply_theme()
         self.update_status({}, stale=True)
+
+    def apply_theme(self):
+        """Group header rows take the inset surface colour of the active theme."""
+        group_background = QColor(theme.current().colors.surface_tertiary)
+        for item in self.groups.values():
+            item.setBackground(0, group_background)
+            item.setBackground(1, group_background)
 
     def _i2c_device(self, key, name):
         parent = QTreeWidgetItem(self.groups['I2C bus'], [f'{name} 0x{key[4:].upper()}', 'Not accessed'])
@@ -175,7 +183,8 @@ class DiagnosticsPanel(QWidget):
             row = QTreeWidgetItem(parent, [label, '—'])
             row.setToolTip(
                 0,
-                'Times in microseconds; last error is the raw ESP-IDF code. Zero counters do not prove device presence.',
+                'Times in microseconds; last error is the raw ESP-IDF code. '
+                'Zero counters do not prove device presence.',
             )
             self.rows[key + '_' + field] = row
 

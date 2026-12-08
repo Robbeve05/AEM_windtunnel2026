@@ -13,8 +13,8 @@ class ReynoldsSetpointWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-        self.reynolds = self._input(layout, 'DESIRED REYNOLDS NUMBER · Re', 'e.g. 100000')
-        self.chord = self._input(layout, 'AIRFOIL CHORD LENGTH · mm', 'e.g. 100')
+        self.reynolds = self._input(layout, 'Reynolds number Re [−]', 'e.g. 100000')
+        self.chord = self._input(layout, 'Airfoil chord [mm]', 'e.g. 100')
         grid = QGridLayout()
         grid.setColumnStretch(1, 1)
         self.values = {}
@@ -28,9 +28,9 @@ class ReynoldsSetpointWidget(QWidget):
             )
         ):
             caption = QLabel(title)
-            caption.setObjectName('controlHelp')
+            caption.setObjectName('secondaryText')
             value = QLabel('—')
-            value.setObjectName('reynoldsValue')
+            value.setObjectName('valueSmall')
             value.setWordWrap(True)
             grid.addWidget(caption, row, 0)
             grid.addWidget(value, row, 1)
@@ -38,9 +38,10 @@ class ReynoldsSetpointWidget(QWidget):
         layout.addLayout(grid)
         self.message = QLabel('Enter Reynolds number and chord length.')
         self.message.setWordWrap(True)
-        self.message.setObjectName('controlHelp')
+        self.message.setObjectName('footnote')
         layout.addWidget(self.message)
         self.apply_button = QPushButton('Apply Reynolds Setpoint')
+        self.apply_button.setObjectName('primaryButton')
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(apply)
         layout.addWidget(self.apply_button)
@@ -51,7 +52,7 @@ class ReynoldsSetpointWidget(QWidget):
 
     def _input(self, layout, title, placeholder):
         label = QLabel(title)
-        label.setObjectName('smallLabel')
+        label.setObjectName('fieldLabel')
         layout.addWidget(label)
         field = QLineEdit()
         field.setObjectName('operatorNumericInput')

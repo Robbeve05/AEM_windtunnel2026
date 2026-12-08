@@ -27,7 +27,18 @@ except ImportError:
 class NativeHMITests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        import tempfile
+
+        from PySide6.QtCore import QSettings
+
         cls.app = QApplication.instance() or QApplication([])
+        # Never read or write the operator's stored appearance setting.
+        cls.settings_directory = tempfile.TemporaryDirectory()
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, cls.settings_directory.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.settings_directory.cleanup()
 
     def test_aerodynamic_navigation_actions_and_explicit_source(self):
         from desktop import PAGES
@@ -101,6 +112,9 @@ class NativeHMITests(unittest.TestCase):
             def errorString(self):
                 return 'No error'
 
+            def attribute(self, _attribute):
+                return 200  # HTTP status of a successful download.
+
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(HMIWindow, '_get', lambda *args, **kwargs: None):
                 window = HMIWindow()
@@ -137,9 +151,12 @@ class NativeHMITests(unittest.TestCase):
                 window._on_status({'simulation': False, 'esp32': {'stale': True}}, None)
                 window.diagnostics_toggle.setChecked(True)
                 self.app.processEvents()
-                self.assertEqual(window.overview_content.grab().toImage().pixelColor(0, 0).name(), '#f6f6f4')
-                self.assertEqual(window.chart_card.grab().toImage().pixelColor(3, 25).name(), '#ffffff')
-                self.assertEqual(window.diagnostics_text.palette().color(QPalette.ColorRole.Text).name(), '#181818')
+                colors = window.theme.colors
+                self.assertEqual(window.overview_content.grab().toImage().pixelColor(0, 0).name(), colors.background)
+                self.assertEqual(window.chart_card.grab().toImage().pixelColor(3, 25).name(), colors.surface)
+                self.assertEqual(
+                    window.diagnostics_text.palette().color(QPalette.ColorRole.Text).name(), colors.text_primary
+                )
                 self.assertIn('ESP32 offline', window.diagnostics_text.toPlainText())
                 self.assertEqual(len(window.health_labels), 6)
                 self.assertGreaterEqual(window.diagnostics_text.height(), 140)
@@ -152,12 +169,14 @@ class NativeHMITests(unittest.TestCase):
                     content = panel.tabs.widget(index).widget()
                     self.assertTrue(content.testAttribute(Qt.WidgetAttribute.WA_StyledBackground))
                     self.assertEqual(
-                        content.grab().toImage().pixelColor(3, 25).name(), '#f6f6f4', panel.tabs.tabText(index)
+                        content.grab().toImage().pixelColor(3, 25).name(), colors.background, panel.tabs.tabText(index)
                     )
                     viewport = panel.tabs.widget(index).viewport()
-                    self.assertEqual(viewport.palette().color(QPalette.ColorRole.Window).name(), '#f6f6f4')
+                    self.assertEqual(viewport.palette().color(QPalette.ColorRole.Window).name(), colors.background)
                 for checkbox in window.aerodynamic_panel.findChildren(QCheckBox):
-                    self.assertEqual(checkbox.palette().color(QPalette.ColorRole.WindowText).name(), '#181818')
+                    self.assertEqual(
+                        checkbox.palette().color(QPalette.ColorRole.WindowText).name(), colors.text_primary
+                    )
                 window._show_page('settings')
                 for index in range(window.settings_tabs.count()):
                     window.settings_tabs.setCurrentIndex(index)
@@ -635,8 +654,9 @@ class NativeHMITests(unittest.TestCase):
                 self.assertIsInstance(widget, OperatorNumericInput)
                 self.assertTrue(widget.isEnabled())
                 self.assertTrue(widget.isVisibleTo(window))
-                self.assertIn("color: #17212b", widget.styleSheet())
-                self.assertEqual(widget.palette().color(QPalette.ColorRole.Text).name(), QColor("#17212b").name())
+                input_text = window.theme.colors.input_text
+                self.assertIn(f"color: {input_text}", widget.styleSheet())
+                self.assertEqual(widget.palette().color(QPalette.ColorRole.Text).name(), QColor(input_text).name())
                 widget.setFocus()
                 widget.selectAll()
                 QTest.keyClicks(widget, new_text)

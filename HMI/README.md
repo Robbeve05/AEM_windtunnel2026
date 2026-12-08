@@ -4,11 +4,11 @@ The only operator interface is the native Qt application (`desktop.py`). The loc
 
 ## Native interface
 
-Six pages: Overview, Raw Data, Aerodynamic Analysis, Measurements, Storage, Settings. Aerodynamic Analysis has Overview, Cp Distribution, Aerodynamic Coefficients and Compare tabs. Prepare pressure experiments from the new Overview card, explicitly choose simulation for hardware-free testing, then acquire, analyze and export. See [aerodynamic analysis](AERODYNAMIC-ANALYSIS.md) for mathematics, API, hardware adapter requirements, validation and Windows/Pi instructions.
+Six pages: Overview, Raw Data, Aerodynamic Analysis, Measurements, Storage, Settings. Aerodynamic Analysis has Overview, Cp Distribution, Aerodynamic Coefficients and Compare tabs. Prepare pressure experiments from the New experiment card on its Overview tab, explicitly choose simulation for hardware-free testing, then follow the numbered steps to acquire, analyze and export. Layout, colours and component rules are in [HMI_DESIGN_STANDARD.md](../HMI_DESIGN_STANDARD.md); the appearance (light or dark) is chosen in Settings > General. See [aerodynamic analysis](AERODYNAMIC-ANALYSIS.md) for mathematics, API, hardware adapter requirements, validation and Windows/Pi instructions.
 
 Settings has two tabs: General and Calibration. Calibration uses the existing ESP32 MANUAL mode, physical START/STOP and the FastAPI calibration endpoints. It supports configuration of 10–50 Hz, 5 Hz steps and 5-second averaging, live stability/status, plot, history, CSV/JSON export, Save & Activate and Reset Fan Calibration. Calibration lookup/CRC/NVS and torque-PID execution remain in ESP32 firmware.
 
-On the Overview page, ESP32 `WAIT` telemetry lists only the reported conditions blocking `WAIT` → `READY`. Expand **System Diagnostics** to see all reported safety, reset, V20/Modbus, sensor and Pi signals, the V20 status word, and Modbus error/timeout counters. This display is read-only and requires firmware that sends the optional `diag_*` STATUS fields; older firmware remains compatible and reports diagnostics as unavailable.
+On the Overview page, ESP32 `WAIT` telemetry lists only the reported conditions blocking `WAIT` → `READY`. In the control panel on the right, expand **System diagnostics** to see all reported safety, reset, V20/Modbus, sensor and Pi signals, the V20 status word, and Modbus error/timeout counters. This display is read-only and requires firmware that sends the optional `diag_*` STATUS fields; older firmware remains compatible and reports diagnostics as unavailable.
 
 ## Local development
 

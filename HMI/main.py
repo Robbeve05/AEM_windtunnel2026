@@ -2,7 +2,6 @@ import asyncio
 import logging
 import math
 import statistics
-import subprocess
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -785,15 +784,6 @@ async def eject():
 @app.post('/api/storage/reconnect')
 async def reconnect():
     return control().storage.reconnect()
-
-
-@app.post('/api/system/exit-hmi')
-async def exit_hmi():
-    control().event('HMI exit requested from operator interface', 'warning')
-    subprocess.Popen(
-        ['/bin/sh', '-c', 'sleep 0.4; pkill -TERM chromium >/dev/null 2>&1 || true'], start_new_session=True
-    )
-    return {'ok': True, 'message': 'Closing HMI'}
 
 
 @app.websocket('/ws/live')
