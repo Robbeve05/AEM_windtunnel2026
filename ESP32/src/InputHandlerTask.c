@@ -156,7 +156,7 @@ void InputHandlerTask(void *argument)
             last_init_retry_ms = s.tick_ms;
             (void)I2CBus_Init();
         }
-        /* Verify the complete output image with an I2C write ACK each pass. */
+        /* Changed images write immediately; unchanged images use an ACK heartbeat. */
         s.outputs_ok = DigitalOutputs_Set(enable, indicators);
         s.snapshot_sequence = previous.snapshot_sequence + 1u;
         xQueueOverwrite(safety_status, &s);

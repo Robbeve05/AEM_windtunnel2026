@@ -468,6 +468,13 @@
 // unresponsive device.
 #define I2C_TIMEOUT_MS 10
 
+// [ms, safety-critical] An output ACK older than this is unhealthy.
+#define OUTPUT_ACK_TIMEOUT_MS 100u
+
+// [ms, safety-critical] Re-acknowledge unchanged output images before the
+// 100 ms unhealthy threshold to leave room for task and I2C response latency.
+#define OUTPUT_ACK_HEARTBEAT_MS 60u
+
 // [7-bit I2C address, fixed] Output expander address; changing selects a
 // different bus device.
 #define BOARD_DO_I2C_ADDRESS 0x20

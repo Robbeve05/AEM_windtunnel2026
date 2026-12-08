@@ -16,6 +16,7 @@ static uint8_t output_latch;
 static uint8_t registers[256],images[256];
 static HANDLE write_started, release_write;
 static LONG pause_write;
+static int64_t fake_time_us=1000;
 void Host_EnterCritical(portMUX_TYPE *lock) {
     (void)lock; EnterCriticalSection(&critical); critical_depth++; InterlockedIncrement(&entered);
 }
@@ -38,7 +39,7 @@ bool I2CBus_Write(uint8_t address,const uint8_t *data,size_t size) {
     if(n!=fail_write && data[0]==1) output_latch=data[1];
     return n!=fail_write;
 }
-int64_t esp_timer_get_time(void) { return (int64_t)GetTickCount64()*1000; }
+int64_t esp_timer_get_time(void) { return fake_time_us; }
 bool I2CBus_WriteObserved(uint8_t a, const uint8_t *d, size_t n, I2CTransactionEvent *e) {
     bool ok=I2CBus_Write(a,d,n);
     *e=(I2CTransactionEvent){.timestamp_us=(uint64_t)esp_timer_get_time(), .duration_us=123,
@@ -100,8 +101,19 @@ int main(void) {
     fail_write=0;assert(DigitalOutputs_Set(false,(StatusIndicator){0}));DigitalOutputs_GetStatus(&s);assert(s.confirmed_valid && !vfd_on(s.confirmed_image));
     assert(s.last_unhealthy_event.sequence==original_failure.sequence);
     LONG before=writes;
+    const uint64_t last_ack_us=s.last_ack_us;
     for(int i=0;i<100;i++) assert(DigitalOutputs_Set(false,(StatusIndicator){0}));
-    assert(writes==before+100); /* Every 10 ms image heartbeat is an acknowledged write. */
+    DigitalOutputs_GetStatus(&s);
+    assert(writes==before && s.last_ack_us==last_ack_us);
+    fake_time_us+=(int64_t)OUTPUT_ACK_HEARTBEAT_MS*1000-1;
+    assert(DigitalOutputs_Set(false,(StatusIndicator){0}) && writes==before);
+    fake_time_us++;
+    assert(DigitalOutputs_Set(false,(StatusIndicator){0}) && writes==before+1);
+    DigitalOutputs_GetStatus(&s);assert(s.last_ack_us==(uint64_t)fake_time_us);
+    fake_time_us+=(int64_t)OUTPUT_ACK_TIMEOUT_MS*1000;
+    DigitalOutputs_GetStatus(&s);assert(!s.confirmed_valid && !s.write_ack_valid && !s.vfd_acknowledged);
+    before=writes;
+    assert(DigitalOutputs_Set(false,(StatusIndicator){0}) && writes==before+1);
     for (unsigned transition=0;transition<20;transition++) {
         assert(DigitalOutputs_Set(true,(StatusIndicator){0}));
         DigitalOutputs_GetStatus(&s);
@@ -114,6 +126,7 @@ int main(void) {
             !s.vfd_requested && !s.vfd_acknowledged);
     }
     assert(DigitalOutputs_Set(true,(StatusIndicator){0}));
+    fake_time_us+=(int64_t)OUTPUT_ACK_HEARTBEAT_MS*1000;
     fail_write=writes+1;
     assert(!DigitalOutputs_Set(true,(StatusIndicator){0}));
     DigitalOutputs_GetStatus(&s);

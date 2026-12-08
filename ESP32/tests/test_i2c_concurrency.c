@@ -15,9 +15,10 @@ static bool pause_sensor, fail_output, pause_output;
 static HANDLE output_entered, release_output;
 static uint8_t latch;
 static LONG sensor_calls, output_calls;
+static int64_t fake_time_us=1000;
 void Host_EnterCritical(portMUX_TYPE *lock) {(void)lock;EnterCriticalSection(&critical);}
 void Host_ExitCritical(portMUX_TYPE *lock) {(void)lock;LeaveCriticalSection(&critical);}
-int64_t esp_timer_get_time(void) {return (int64_t)GetTickCount64()*1000;}
+int64_t esp_timer_get_time(void) {return fake_time_us;}
 SemaphoreHandle_t xSemaphoreCreateMutex(void) {
     HANDLE m=CreateMutex(NULL,FALSE,NULL);if(!bus_mutex)bus_mutex=m;return m;
 }
@@ -72,6 +73,7 @@ int main(void) {
     pause_sensor=true;
     HANDLE sensor=CreateThread(NULL,0,sensor_thread,NULL,0,NULL);
     assert(WaitForSingleObject(sensor_entered,5000)==WAIT_OBJECT_0);
+    fake_time_us+=(int64_t)OUTPUT_ACK_HEARTBEAT_MS*1000;
     HANDLE output=CreateThread(NULL,0,output_thread,NULL,0,NULL);
     assert(WaitForSingleObject(output_waiting,5000)==WAIT_OBJECT_0);
     uint8_t data[4];assert(!I2CBus_TryRead(0x28,data,4));assert(sensor_calls==1);
@@ -79,6 +81,7 @@ int main(void) {
     assert(WaitForSingleObject(sensor,5000)==WAIT_OBJECT_0);
     assert(WaitForSingleObject(output,5000)==WAIT_OBJECT_0);
     pause_sensor=false;assert(I2CBus_TryRead(0x28,data,4));
+    fake_time_us+=(int64_t)OUTPUT_ACK_HEARTBEAT_MS*1000;
     fail_output=true;assert(!DigitalOutputs_Set(true,(StatusIndicator){0}));
     DigitalOutputStatus state;DigitalOutputs_GetStatus(&state);
     assert(!state.confirmed_valid && !state.vfd_acknowledged);
@@ -98,6 +101,7 @@ int main(void) {
     release_output=CreateEvent(NULL,TRUE,FALSE,NULL);
     pause_output=true;
     const LONG wire_before=sensor_calls;
+    fake_time_us+=(int64_t)OUTPUT_ACK_HEARTBEAT_MS*1000;
     output=CreateThread(NULL,0,output_off_thread,NULL,0,NULL);
     assert(WaitForSingleObject(output_entered,5000)==WAIT_OBJECT_0);
     I2CTransactionEvent event={.result=I2C_RESULT_OK};

@@ -52,6 +52,8 @@ _Static_assert(BOARD_DO_ACTIVE_LEVEL == 0 || BOARD_DO_ACTIVE_LEVEL == 1,
                "Invalid board output polarity");
 _Static_assert(VFD_ENABLE_ACTIVE_LEVEL == 0 || VFD_ENABLE_ACTIVE_LEVEL == 1,
                "Invalid VFD relay polarity");
+_Static_assert(OUTPUT_ACK_HEARTBEAT_MS < OUTPUT_ACK_TIMEOUT_MS,
+               "Output ACK heartbeat must precede its expiry threshold");
 
 ///////////////////////////////////////////////////////////////////////////////
 // File-local variables
@@ -214,10 +216,23 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
     const bool was_healthy = state.confirmed_valid;
     const uint8_t image = compose(authorized, indicators);
     portEXIT_CRITICAL(&state_lock);
-    const uint64_t shutdown_requested_us = shutdown ? (uint64_t)esp_timer_get_time() : 0;
+    const uint64_t now_us = (uint64_t)esp_timer_get_time();
+    const uint64_t shutdown_requested_us = shutdown ? now_us : 0;
 
-    /* Each 10 ms pass verifies the current image with one idempotent write.
-     * The expander ACK confirms I2C communication, not relay-contact position. */
+    portENTER_CRITICAL(&state_lock);
+    const bool write_required = !state.confirmed_valid || !state.write_ack_valid ||
+        !state.last_written_valid || state.last_written_image != image ||
+        now_us < state.last_ack_us ||
+        now_us - state.last_ack_us >= (uint64_t)OUTPUT_ACK_HEARTBEAT_MS * 1000u;
+    portEXIT_CRITICAL(&state_lock);
+    if (!write_required)
+    {
+        xSemaphoreGive(writer_lock);
+        return true;
+    }
+
+    /* Changes write immediately; unchanged images get a periodic ACK heartbeat.
+     * The ACK confirms communication, not relay-contact position. */
     I2CTransactionEvent transaction = {0};
     const bool ok = write_image(image, &transaction);
 
@@ -272,5 +287,14 @@ void DigitalOutputs_GetStatus(DigitalOutputStatus *out)
         return;
     portENTER_CRITICAL(&state_lock);
     *out = state;
+    const uint64_t now_us = (uint64_t)esp_timer_get_time();
     portEXIT_CRITICAL(&state_lock);
+    if (out->write_ack_valid &&
+        (now_us < out->last_ack_us ||
+         now_us - out->last_ack_us >= (uint64_t)OUTPUT_ACK_TIMEOUT_MS * 1000u))
+    {
+        out->confirmed_valid = false;
+        out->write_ack_valid = false;
+        out->vfd_acknowledged = false;
+    }
 }
