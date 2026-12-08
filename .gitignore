@@ -11,3 +11,20 @@ __pycache__/
 /output/*.log
 /output/interlock-only.patch
 /output/V20Modbus_baseline.c
+
+# Generated build and test artefacts (REFACTORING_PLAN.md P2-03). Sources stay tracked.
+.pio/
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+/output/**/*.log
+/output/v20-audit-io/
+/output/v20-final-io/
+/output/presentation-2026-11-08/build/mplconfig/
+/output/presentation-2026-11-08/**/*.nav
+/output/presentation-2026-11-08/**/*.aux
+/output/presentation-2026-11-08/*.out
+/output/presentation-2026-11-08/*.toc
+/output/presentation-2026-11-08/*.synctex.gz
