@@ -7,7 +7,6 @@ Secret must be stored outside Git in ~/.config/windtunnel/ota_secret (chmod 600)
 import argparse
 import hashlib
 import hmac
-import os
 import pathlib
 import socket
 import sys

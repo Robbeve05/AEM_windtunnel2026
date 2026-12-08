@@ -25,6 +25,7 @@ from backend.reynolds import (
 )
 
 BASE = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
 
 
 class Controller:
@@ -101,7 +102,6 @@ class Controller:
         velocity = max(0.0, float(raw['airspeed_ms']))
         differential = float(raw['pressure_pa'])
         metrics = self._flow_metrics(velocity, now)
-        measurement = self.measurements.status()
         return dict(
             timestamp_ms=int((now - self.started_monotonic) * 1000),
             state='MEASURING',
@@ -271,7 +271,7 @@ class Controller:
             try:
                 await asyncio.to_thread(self.measurements.append, self.sample.copy(), now)
             except Exception as exc:
-                logging.exception('Measurement logger failed')
+                logger.exception('Measurement logger failed')
                 await asyncio.to_thread(self.measurements.fail, str(exc))
                 self.event('Logger error: ' + str(exc), 'error')
 
@@ -335,7 +335,7 @@ async def invalid_request(request, exc):
 
 @app.exception_handler(OSError)
 async def storage_error(request, exc):
-    logging.exception('Storage operation failed')
+    logger.error('Storage operation failed', exc_info=exc)
     return JSONResponse(status_code=503, content={'detail': 'Storage operation failed: ' + str(exc)})
 
 

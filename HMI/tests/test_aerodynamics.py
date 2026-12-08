@@ -1,5 +1,4 @@
 import asyncio
-import copy
 import csv
 import hashlib
 import json
@@ -22,7 +21,7 @@ from backend.aerodynamics.experiments import RAW_FIELDS, AerodynamicExperiments
 from backend.aerodynamics.integration import integrate_coefficients, interpolate
 from backend.aerodynamics.models import ExperimentConfig, AnalysisSettings
 from backend.aerodynamics.pressure import dynamic_pressure, pressure_coefficient
-from backend.measurements import Measurements, save_json
+from backend.measurements import Measurements
 from backend.models import Config
 from backend.storage import Storage
 

@@ -8,6 +8,7 @@ import time
 from urllib.parse import unquote
 from .fault_codes import parse_fault_record
 
+logger = logging.getLogger(__name__)
 MAX_FRAME_BYTES = 12288  # Matches the existing ESP32 STATUS transmit buffer.
 
 STATES = {"INIT", "WAIT", "READY", "RUNNING", "STOP", "FAULT", "STOPPED_PREPARE", "STARTING"}
@@ -426,7 +427,7 @@ class ESP32Client:
                 data = parse_status(text)
                 if data:
                     if self._last == 0:
-                        logging.info(
+                        logger.info(
                             "ESP32 STATUS state=%s ethernet=%s ipv4=%s pi_tcp=%s heartbeat=%s",
                             data.get("state"), data.get("ethernet_link"),
                             data.get("ipv4_configured"), data.get("pi_tcp_connected"),
@@ -456,7 +457,7 @@ class ESP32Client:
                 if fault is not None:
                     self._first_fault = fault
                     self._latest['first_fault'] = fault
-                    logging.error("ESP32 first fault: %s", fault)
+                    logger.error("ESP32 first fault: %s", fault)
             elif text == "OK PING":
                 if self._pending_ping and not self._pending_ping.done():
                     self._pending_ping.set_result(text)
@@ -491,7 +492,7 @@ class ESP32Client:
         delay = 0.5
         while not self._stopped:
             try:
-                logging.info("Connecting to ESP32 TCP listener %s:%d", self.host, self.port)
+                logger.info("Connecting to ESP32 TCP listener %s:%d", self.host, self.port)
                 self._reader, self._writer = await asyncio.wait_for(
                     asyncio.open_connection(self.host, self.port, limit=16384), 3.0)
                 self._connected, self._last = True, 0
@@ -515,7 +516,7 @@ class ESP32Client:
             except asyncio.CancelledError:
                 raise
             except (OSError, ConnectionError, ValueError, asyncio.TimeoutError) as ex:
-                logging.warning("ESP32 TCP: %s", ex)
+                logger.warning("ESP32 TCP: %s", ex)
             finally:
                 if self._connected:
                     on_event("ESP32 status UNKNOWN; fan may still rotate.", "warning")

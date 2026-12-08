@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
-    QAbstractSpinBox,
     QDoubleSpinBox,
     QFileDialog,
     QFrame,

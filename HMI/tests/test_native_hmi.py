@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
     from PySide6.QtWidgets import QApplication
-    from PySide6.QtCore import QTimer, QPoint, Qt
+    from PySide6.QtCore import QPoint, Qt
     from PySide6.QtGui import QColor, QPalette
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QLineEdit, QCheckBox
@@ -29,7 +29,6 @@ class NativeHMITests(unittest.TestCase):
 
     def test_aerodynamic_navigation_actions_and_explicit_source(self):
         from desktop import PAGES
-        from native_aerodynamics import AerodynamicPlot
         with patch.object(HMIWindow, '_get', lambda *args, **kwargs: None):
             window = HMIWindow(); window.resize(1280, 800); window.show()
             self.assertEqual(PAGES[2][2], 'Aerodynamic Analysis')

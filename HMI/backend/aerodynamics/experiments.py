@@ -6,7 +6,6 @@ import math
 import shutil
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 from uuid import uuid4
 
 from ..measurements import save_json
@@ -14,7 +13,7 @@ from ..reynolds import REYNOLDS_FIELDS, actual_reynolds, viscosity
 from .acquisition import SimulationAdapter, UnconfiguredPhysicalAdapter
 from .analysis import analyze
 from .export import write_exports
-from .models import AnalysisSettings, ExperimentConfig
+from .models import ExperimentConfig
 from .comparison import compare
 
 RAW_FIELDS = ['host_timestamp', 'sample_index', 'time_s', 'reference_timestamp_s', 'tap_id',

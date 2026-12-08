@@ -1,6 +1,5 @@
 """Native aerodynamic acquisition and analysis views; all work uses asynchronous HTTP."""
 import json
-import math
 from urllib.parse import urlencode, quote
 
 from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, QUrl, QSaveFile, QIODevice
