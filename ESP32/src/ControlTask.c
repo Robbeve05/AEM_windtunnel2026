@@ -38,7 +38,7 @@
 #include "Ethernet.h"
 #include "FanCalibration.h"
 #include "FaultRecorder.h"
-#include "Regelaar.h"
+#include "PidController.h"
 #include "TorqueModel.h"
 #include "FrequencyModel.h"
 #include "PiProtocol.h"
@@ -73,7 +73,7 @@ typedef struct
 
 typedef struct
 {
-    Regelaar controller;
+    PidController controller;
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
     TorqueModel torque_model;
     bool torque_model_ready;
@@ -189,7 +189,7 @@ static void Control_Init(ControlContext *ctx)
     (void)PressureSensors_Init(); /* Pitot state has one owner, initialized before the timer. */
     control_task_handle = xTaskGetCurrentTaskHandle();
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
-    RegelaarParameters parameters = {0};
+    PidControllerParameters parameters = {0};
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
     const TorqueDesignInput input = {.jm = J_MOTOR_KGM2,
                                      .jfan = J_FAN_KGM2,
@@ -210,16 +210,16 @@ static void Control_Init(ControlContext *ctx)
                           .pole_pairs = MOTOR_MODEL_POLE_PAIRS,
                           .nominal_air_omega_gain = design.kv,
                           .max_command_hz = MANUAL_MAX_HZ};
-        parameters = (RegelaarParameters){.kp = design.kp,
-                                          .ti_s = design.ti,
-                                          .td_s = design.td,
-                                          .tf_s = design.tf,
-                                          .sample_s = CONTROL_CLOCK_PERIOD_S,
-                                          .mode = (RegelaarMode)CONTROLLER_SETTING};
+        parameters = (PidControllerParameters){.kp = design.kp,
+                                               .ti_s = design.ti,
+                                               .td_s = design.td,
+                                               .tf_s = design.tf,
+                                               .sample_s = CONTROL_CLOCK_PERIOD_S,
+                                               .mode = (PidControllerMode)CONTROLLER_SETTING};
         TorqueModelResult check;
         const TorqueModelRequest zero = {0};
         ctx->torque_model_ready = TorqueModel_Inverse(&ctx->torque_model, &zero, &check) &&
-                                  Regelaar_Init(&ctx->controller, &parameters);
+                                  PidController_Init(&ctx->controller, &parameters);
         ESP_LOGD("TORQUE_PID", "J=%g Kp=%g Ti=%g Td=%g Tf=%g; inverse map unverified",
                  (double)design.j, (double)parameters.kp, (double)parameters.ti_s,
                  (double)parameters.td_s, (double)parameters.tf_s);
@@ -234,7 +234,7 @@ static void Control_Init(ControlContext *ctx)
                                             .commissioned = FREQUENCY_MODEL_COMMISSIONED};
     ctx->frequency_controller_ready =
         FrequencyModel_Design(&ctx->frequency_model, CONTROL_CLOCK_PERIOD_S, &parameters) &&
-        Regelaar_Init(&ctx->controller, &parameters);
+        PidController_Init(&ctx->controller, &parameters);
 #endif
     ctx->now_ms = (uint32_t)(esp_timer_get_time() / 1000);
     ctx->now_tick = xTaskGetTickCount();
@@ -494,7 +494,7 @@ static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits)
                 ctx->status.mode = (OperatingMode)(int)command.values[0];
                 ctx->status.manual_hz = ctx->status.applied_hz = ctx->status.output = 0;
                 ctx->frequency_running = ctx->curve_running = false;
-                Regelaar_Reset(&ctx->controller);
+                PidController_Reset(&ctx->controller);
                 ctx->start = false;
             }
             break;
@@ -511,12 +511,13 @@ static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits)
             if (ctx->machine.state != STATE_STARTING && ctx->machine.state != STATE_RUNNING &&
                 ctx->machine.state != STATE_STOP)
             {
-                RegelaarParameters parameters;
+                PidControllerParameters parameters;
                 /* Wire protocol remains legacy Kp/Ki/Kd, converted at this boundary. */
-                if (Regelaar_FromLegacy(command.values[0], command.values[1], command.values[2],
-                                        ctx->controller.parameters.tf_s, CONTROL_CLOCK_PERIOD_S,
-                                        (RegelaarMode)CONTROLLER_SETTING, &parameters))
-                    (void)Regelaar_SetParameters(&ctx->controller, &parameters);
+                if (PidController_FromLegacy(command.values[0], command.values[1],
+                                             command.values[2], ctx->controller.parameters.tf_s,
+                                             CONTROL_CLOCK_PERIOD_S,
+                                             (PidControllerMode)CONTROLLER_SETTING, &parameters))
+                    (void)PidController_SetParameters(&ctx->controller, &parameters);
             }
 #endif
             break;
@@ -793,7 +794,7 @@ static void Control_UpdateController(ControlContext *ctx)
             bool valid = ctx->curve_running &&
                          SetpointCurve_Step(&ctx->curve, ctx->status.setpoint,
                                             CONTROL_CLOCK_PERIOD_S, &ctx->status.control_setpoint);
-            RegelaarOutput correction = {0};
+            PidControllerOutput correction = {0};
             const bool fresh_feedback =
                 ctx->motor.ok && ctx->motor.status_valid && isfinite(ctx->motor.actual_hz) &&
                 ctx->motor.actual_hz >= 0 && ctx->motor.actual_hz <= MANUAL_MAX_HZ &&
@@ -807,8 +808,8 @@ static void Control_UpdateController(ControlContext *ctx)
                     (SIMULATION_MODE || ctx->frequency_model.commissioned);
 #endif
             valid = valid && isfinite(ctx->sample.value) && ctx->sample.value >= 0.0f &&
-                    Regelaar_Step(&ctx->controller, ctx->status.control_setpoint, ctx->sample.value,
-                                  &correction);
+                    PidController_Step(&ctx->controller, ctx->status.control_setpoint,
+                                       ctx->sample.value, &correction);
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
             if (valid)
             {
@@ -824,7 +825,7 @@ static void Control_UpdateController(ControlContext *ctx)
                                                   correction.integral_increment, fresh_feedback,
                                                   ctx->motor.actual_hz))
                 {
-                    valid = Regelaar_RejectLatestIntegration(&ctx->controller, &correction) &&
+                    valid = PidController_RejectLatestIntegration(&ctx->controller, &correction) &&
                             TorqueModel_Apply(&ctx->torque_model, ctx->status.control_setpoint,
                                               ctx->sample.value, acceleration, correction.value,
                                               &result);
@@ -846,7 +847,7 @@ static void Control_UpdateController(ControlContext *ctx)
                                                               fresh_feedback, ctx->motor.actual_hz))
                 {
                     valid =
-                        Regelaar_RejectLatestIntegration(&ctx->controller, &correction) &&
+                        PidController_RejectLatestIntegration(&ctx->controller, &correction) &&
                         FrequencyModel_Apply(&ctx->frequency_model, ctx->status.control_setpoint,
                                              correction.value, &result);
                 }
@@ -874,7 +875,7 @@ static void Control_UpdateController(ControlContext *ctx)
         ctx->previous_ff_setpoint = ctx->sample.value;
         ctx->status.control_setpoint = ctx->sample.value;
         ctx->status.output = 0.0f;
-        Regelaar_Reset(&ctx->controller);
+        PidController_Reset(&ctx->controller);
     }
 
     if (ctx->machine.state == STATE_RUNNING && (ctx->motor.status & V20_STATUS_INHIBIT_BIT) != 0 &&

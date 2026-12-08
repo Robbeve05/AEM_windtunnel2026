@@ -15,7 +15,7 @@ $output = Join-Path $project '.pio\host-tests'
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 
 $cases = @(
-    @{ Name = 'safety_handoff'; Sources = @('tests\test_safety_handoff.c', 'src\StateMachine.c', 'src\SafetyIO.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\Regelaar.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DCONTROL_TYPE=0 /DHOST_QUEUE_LOCKS' },
+    @{ Name = 'safety_handoff'; Sources = @('tests\test_safety_handoff.c', 'src\StateMachine.c', 'src\SafetyIO.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DCONTROL_TYPE=0 /DHOST_QUEUE_LOCKS' },
     @{ Name = 'fault_console'; Sources = @('tests\test_fault_console.c', 'src\StateMachine.c'); Flags = '' },
     @{ Name = 'fault_recorder'; Sources = @('tests\test_fault_recorder.c', 'src\StateMachine.c'); Flags = '/DHOST_OUTPUT_LOCKS' },
     @{ Name = 'heartbeat'; Sources = @('tests\test_heartbeat.c', 'src\StatusIndicators.c', 'src\StateMachine.c'); Flags = '' },
@@ -37,8 +37,8 @@ $cases = @(
     @{ Name = 'ota_safety'; Sources = @('tests\test_ota_safety.c'); Flags = '' },
     @{ Name = 'sensors'; Sources = @('tests\test_sensors.c', 'src\PressureSensors.c'); Flags = '/DPRESSURE_TAPS_ENABLED=1 /DABP2_ADDRESS=0x29 /DABP2_MIN_PA=0 /DABP2_MAX_PA=1000 /DABP2_OUTPUT_MIN=1677722 /DABP2_OUTPUT_MAX=15099494' },
     @{ Name = 'core'; Sources = @('tests\test_core.c', 'src\PiProtocol.c'); Flags = '' },
-    @{ Name = 'regulator'; Sources = @('tests\test_regelaar.c', 'src\Regelaar.c'); Flags = '' },
-    @{ Name = 'models'; Sources = @('tests\test_models.c', 'tests\host\calibration_stub.c', 'src\Regelaar.c', 'src\TorqueModel.c', 'src\FrequencyModel.c'); Flags = '' },
+    @{ Name = 'regulator'; Sources = @('tests\test_pid_controller.c', 'src\PidController.c'); Flags = '' },
+    @{ Name = 'models'; Sources = @('tests\test_models.c', 'tests\host\calibration_stub.c', 'src\PidController.c', 'src\TorqueModel.c', 'src\FrequencyModel.c'); Flags = '' },
     @{ Name = 'motor_model'; Sources = @('tests\test_torque_inverse.c', 'src\TorqueModel.c', 'tests\host\calibration_stub.c'); Flags = '' },
     @{ Name = 'torque_design'; Sources = @('tests\test_torque_design.c', 'src\TorqueModel.c', 'tests\host\calibration_stub.c'); Flags = '' },
     @{ Name = 'manual_ramp'; Sources = @('tests\test_manual_ramp.c', 'src\SetpointCurve.c'); Flags = '' },
@@ -52,10 +52,10 @@ $cases = @(
     @{ Name = 'v20_fault_ack'; Sources = @('tests\test_v20_recovery.c', 'src\V20Modbus.c', 'src\V20Simulation.c', 'src\StateMachine.c'); Flags = '/DV20_RUN_COMMISSIONED=1 /DV20_FAULT_ACK_VERIFIED=1' },
     @{ Name = 'v20_simulation'; Sources = @('tests\test_v20_simulation.c', 'src\V20Modbus.c', 'src\V20Simulation.c', 'src\StateMachine.c'); Flags = '/DSIMULATION_MODE=1 /DV20_FAULT_ACK_VERIFIED=1' },
     @{ Name = 'startup'; Sources = @('tests\test_startup.c', 'src\StatusIndicators.c', 'src\StateMachine.c'); Flags = '/DSIMULATION_MODE=1' },
-    @{ Name = 'manual_pitot_policy'; Sources = @('tests\test_manual_pitot_policy.c', 'src\StateMachine.c', 'tests\host\safety_sim.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\Regelaar.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DMOTOR_MODEL_TORQUE_TO_V20_ENABLED=1 /DCONTROL_TYPE=0' },
-    @{ Name = 'control_pitot'; Sources = @('tests\test_control_pitot.c', 'src\PressureSensors.c', 'src\StateMachine.c', 'tests\host\safety_sim.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\Regelaar.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DHOST_PITOT_INTEGRATION /DMOTOR_MODEL_TORQUE_TO_V20_ENABLED=1 /DCONTROL_TYPE=0' },
-    @{ Name = 'control'; Sources = @('tests\test_control.c', 'src\StateMachine.c', 'src\SafetyIO.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\Regelaar.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DCONTROL_TYPE=0' },
-    @{ Name = 'control_frequency'; Sources = @('tests\test_control.c', 'src\StateMachine.c', 'src\SafetyIO.c', 'src\StatusIndicators.c', 'src\FrequencyModel.c', 'src\Regelaar.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DCONTROL_TYPE=1' }
+    @{ Name = 'manual_pitot_policy'; Sources = @('tests\test_manual_pitot_policy.c', 'src\StateMachine.c', 'tests\host\safety_sim.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DMOTOR_MODEL_TORQUE_TO_V20_ENABLED=1 /DCONTROL_TYPE=0' },
+    @{ Name = 'control_pitot'; Sources = @('tests\test_control_pitot.c', 'src\PressureSensors.c', 'src\StateMachine.c', 'tests\host\safety_sim.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DHOST_PITOT_INTEGRATION /DMOTOR_MODEL_TORQUE_TO_V20_ENABLED=1 /DCONTROL_TYPE=0' },
+    @{ Name = 'control'; Sources = @('tests\test_control.c', 'src\StateMachine.c', 'src\SafetyIO.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DCONTROL_TYPE=0' },
+    @{ Name = 'control_frequency'; Sources = @('tests\test_control.c', 'src\StateMachine.c', 'src\SafetyIO.c', 'src\StatusIndicators.c', 'src\FrequencyModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DCONTROL_TYPE=1' }
 )
 if ($Case.Count) {
     $unknown = @($Case | Where-Object { $_ -notin $cases.Name })

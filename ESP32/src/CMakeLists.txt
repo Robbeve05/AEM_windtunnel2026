@@ -20,7 +20,7 @@ idf_component_register(
         PiCommunicationTask.c
         PiProtocol.c
         PressureSensors.c
-        Regelaar.c
+        PidController.c
         SafetyIO.c
         SensorTask.c
         SetpointCurve.c

@@ -319,9 +319,12 @@ static void healthy_context(ControlContext *c)
     StateMachine_Init(&c->machine, 0);
     c->machine.state = STATE_READY;
     c->machine.entered_ms = 900;
-    const RegelaarParameters parameters = {
-        .kp = 2, .ti_s = 2, .tf_s = 0.05f, .sample_s = CONTROL_CLOCK_PERIOD_S, .mode = REGELAAR_PI};
-    assert(Regelaar_Init(&c->controller, &parameters));
+    const PidControllerParameters parameters = {.kp = 2,
+                                                .ti_s = 2,
+                                                .tf_s = 0.05f,
+                                                .sample_s = CONTROL_CLOCK_PERIOD_S,
+                                                .mode = PID_CONTROLLER_PI};
+    assert(PidController_Init(&c->controller, &parameters));
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
     c->torque_model_ready = true;
     c->torque_model = (TorqueModel){.inertia_kgm2 = 0.3f,
@@ -1069,7 +1072,7 @@ int main(void)
     c.motor.tick = c.now_tick;
     c.status.manual_hz = 50;
     c.sample.value = 999; /* Would produce a PI error; MANUAL must ignore it. */
-    const Regelaar before = c.controller;
+    const PidController before = c.controller;
     Control_UpdateController(&c);
     assert(c.frequency_running && c.status.applied_hz >= 10 && c.status.applied_hz < 10.001f);
     assert(memcmp(&before, &c.controller, sizeof(before)) == 0);

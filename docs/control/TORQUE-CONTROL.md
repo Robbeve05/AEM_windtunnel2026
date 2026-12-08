@@ -1,16 +1,16 @@
 # ISA airspeed controller and selectable plants
 
-AUTO has one generic `Regelaar` instance and one selected plant. MANUAL retains its independent quintic frequency trajectory. `ControlTask.c` coordinates state, safety, the shaped reference, one regulator step, the selected model, optional integral rejection and a recomputed motor request. The modules contain no allocation or blocking work in the control loop.
+AUTO has one generic `PidController` instance and one selected plant. MANUAL retains its independent quintic frequency trajectory. `ControlTask.c` coordinates state, safety, the shaped reference, one regulator step, the selected model, optional integral rejection and a recomputed motor request. The modules contain no allocation or blocking work in the control loop.
 
 ## Generic ISA/Tustin controller
 
-`ESP32/src/Regelaar.c` implements the ideal form
+`ESP32/src/PidController.c` implements the ideal form
 
 \[
 C(s)=K_p\left(1+\frac{1}{T_i s}+\frac{T_d s}{T_f s+1}\right).
 \]
 
-`RegelaarParameters` exposes `kp`, `ti_s`, `td_s`, `tf_s`, `sample_s`, and `mode`. Kp has plant-specific output/input units; all time constants are seconds. The runtime state contains only controller parameters and histories, never mechanical or hardware information. At Ts = 0.01 s:
+`PidControllerParameters` exposes `kp`, `ti_s`, `td_s`, `tf_s`, `sample_s`, and `mode`. Kp has plant-specific output/input units; all time constants are seconds. The runtime state contains only controller parameters and histories, never mechanical or hardware information. At Ts = 0.01 s:
 
 \[
 I_k=I_{k-1}+\frac{K_pT_s}{2T_i}(e_k+e_{k-1}),
@@ -23,7 +23,7 @@ The first valid sample supplies P only and seeds history: no implicit first-samp
 
 The legacy TCP command remains **`PID Kp Ki Kd`**, with the same torque units and meanings. At that boundary `Ti=Kp/Ki`, `Td=Kd/Kp`; the configured feedback mode still caps active terms. Zero integral gain selects P when appropriate. Independent nonzero Ki/Kd with Kp=0, and a PD-only legacy request without a finite integral time, are rejected because they have no supported finite ISA representation. No protocol field is silently reinterpreted. Frequency tuning is not uploaded through this legacy command.
 
-Conventions and file organization were reviewed against [Delta Robot Regelaar.c](https://github.com/Raph-vk/EMPD2026-DeltaRobot/blob/main/src/Regelaar.c) at repository revision `6a0beb2f4182b92e40610a26d322cba82310706c`. Its ISA time-constant and Tustin conventions inform this implementation. Its motor constants, two-mass plant, error derivative and hardware assumptions are not wind-tunnel parameters.
+Conventions and file organization were reviewed against [Delta Robot PidController.c](https://github.com/Raph-vk/EMPD2026-DeltaRobot/blob/main/src/PidController.c) at repository revision `6a0beb2f4182b92e40610a26d322cba82310706c`. Its ISA time-constant and Tustin conventions inform this implementation. Its motor constants, two-mass plant, error derivative and hardware assumptions are not wind-tunnel parameters.
 
 ## Torque plant and design
 

@@ -32,33 +32,33 @@ int main(void)
                         .lambda_s = 0.8f,
                         .max_hz = 50,
                         .identified_valid = true};
-    RegelaarParameters p;
+    PidControllerParameters p;
     assert(FrequencyModel_Design(&f, 0.01f, &p));
-    assert(fabsf(p.kp - 2.5f) < 0.0001f && p.ti_s == 2 && p.mode == REGELAAR_PI);
+    assert(fabsf(p.kp - 2.5f) < 0.0001f && p.ti_s == 2 && p.mode == PID_CONTROLLER_PI);
     f.identified_valid = false;
     assert(!FrequencyModel_Design(&f, 0.01f, &p));
     FrequencyModelOutput o;
     assert(!FrequencyModel_Command(&f, false, 20, 0, &o));
     assert(!FrequencyModel_Command(&f, true, NAN, 0, &o));
     assert(!FrequencyModel_Command(&f, true, 51, 0, &o));
-    p = (RegelaarParameters){.kp = 2, .ti_s = 1, .sample_s = 0.01f, .mode = REGELAAR_PI};
-    Regelaar c;
-    RegelaarOutput r;
-    assert(Regelaar_Init(&c, &p));
+    p = (PidControllerParameters){.kp = 2, .ti_s = 1, .sample_s = 0.01f, .mode = PID_CONTROLLER_PI};
+    PidController c;
+    PidControllerOutput r;
+    assert(PidController_Init(&c, &p));
     for (int n = 0; n < 10000; n++)
     {
-        assert(Regelaar_Step(&c, 10, 0, &r));
+        assert(PidController_Step(&c, 10, 0, &r));
         assert(FrequencyModel_Command(&f, true, 40, r.value, &o));
         if (FrequencyModel_RejectIntegration(&o, 50, r.integral_increment, false, 0))
         {
-            assert(Regelaar_RejectLatestIntegration(&c, &r));
+            assert(PidController_RejectLatestIntegration(&c, &r));
             assert(FrequencyModel_Command(&f, true, 40, r.value, &o));
         }
         /* Regression: subtracting from the clamped 50 would give 49.8. */
         assert(o.frequency_hz == 50);
         assert(c.integral == 0);
     }
-    assert(Regelaar_Step(&c, 0, 1, &r));
+    assert(PidController_Step(&c, 0, 1, &r));
     assert(FrequencyModel_Command(&f, true, 40, r.value, &o));
     assert(o.frequency_hz < 40); /* immediate recovery after prolonged saturation */
     assert(FrequencyModel_Command(&f, true, 20, 1, &o));

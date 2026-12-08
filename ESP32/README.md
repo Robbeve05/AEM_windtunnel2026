@@ -27,7 +27,7 @@ The serial console reports startup readiness and task states every five seconds.
 | `src/ModbusTask.c` | Sole UART owner, latest-value request/command mailbox, 1 ms service and timing instrumentation |
 | `src/ControlTask.c` | State machine coordination, references, selected plant, generic controller, drive requests and diagnostics |
 | `src/PiCommunicationTask.c` | Ethernet TCP text commands, heartbeats and status telemetry |
-| `src/Regelaar.c` | Generic ISA/Tustin NONE/P/PI/PID and integrator management |
+| `src/PidController.c` | Generic ISA/Tustin NONE/P/PI/PID and integrator management |
 | `src/TorqueModel.c` | One-mass design, torque feedforward and inverse slip model |
 | `src/FrequencyModel.c` | FOPDT/SIMC design, frequency feedforward and actuator decisions |
 | `src/FanCalibration.c` | Stores and retrieves the calibrated fan characteristic in NVS |
@@ -95,13 +95,13 @@ Set `CONTROLLER_SETTING` in `include/AppConfig.h`:
 | `CONTROLLER_PI` | Proportional and integral (default) | Active |
 | `CONTROLLER_PID` | Proportional, integral and filtered derivative | Active |
 
-Selection is enforced in `Regelaar_Step()` through the ISA mode selected at initialization, so commands that update stored PID gains cannot activate disabled terms. It does **not** affect MANUAL frequency control and **does not** bypass physical AUTO commissioning gates. `NONE` means no feedback correction, not a stopped fan or disabled feedforward. Rebuild/flash firmware after changing the setting. These modes have not been physically tuned or commissioned.
+Selection is enforced in `PidController_Step()` through the ISA mode selected at initialization, so commands that update stored PID gains cannot activate disabled terms. It does **not** affect MANUAL frequency control and **does not** bypass physical AUTO commissioning gates. `NONE` means no feedback correction, not a stopped fan or disabled feedforward. Rebuild/flash firmware after changing the setting. These modes have not been physically tuned or commissioned.
 
 ## Control and calibration
 
 **MANUAL:** enter a requested frequency from 0 to 50 Hz. The output follows a separate fifth-order frequency profile with slew, acceleration and jerk limits. MANUAL does not close the airspeed feedback loop.
 
-**AUTO:** select `CONTROL_TYPE=CONTROL_FREQUENCY_PI` (current default) or `CONTROL_TORQUE_PI`. Both use `Regelaar.c` and the same filtered measurement. Torque adds inertia/load feedforward and an inverse slip model; frequency adds the stored calibration feedforward to an ISA PI frequency correction. Frequency permission flags are enabled by operator request; numeric identification defaults (gain and time constant) remain zero and valid stored fan calibration is still required. No model values are invented; AUTO start reports CONFIGURATION if these prerequisites are missing. See [controller equations and units](../docs/control/TORQUE-CONTROL.md). The frequency command is bounded; motor and drive dynamics still require physical verification.
+**AUTO:** select `CONTROL_TYPE=CONTROL_FREQUENCY_PI` (current default) or `CONTROL_TORQUE_PI`. Both use `PidController.c` and the same filtered measurement. Torque adds inertia/load feedforward and an inverse slip model; frequency adds the stored calibration feedforward to an ISA PI frequency correction. Frequency permission flags are enabled by operator request; numeric identification defaults (gain and time constant) remain zero and valid stored fan calibration is still required. No model values are invented; AUTO start reports CONFIGURATION if these prerequisites are missing. See [controller equations and units](../docs/control/TORQUE-CONTROL.md). The frequency command is bounded; motor and drive dynamics still require physical verification.
 
 For RUCK EL 710 D4 02, article 146531, the confirmed rotating inertias used in the theoretical one-mass model are:
 

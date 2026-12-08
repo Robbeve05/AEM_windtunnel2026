@@ -17,7 +17,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Application includes
 
-#include "Regelaar.h"
+#include "PidController.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Public data structures
@@ -36,7 +36,7 @@ typedef struct
 ///////////////////////////////////////////////////////////////////////////////
 // Function declarations
 
-bool FrequencyModel_Design(const FrequencyModel *, float sample_s, RegelaarParameters *);
+bool FrequencyModel_Design(const FrequencyModel *, float sample_s, PidControllerParameters *);
 bool FrequencyModel_Command(const FrequencyModel *, bool calibration_valid, float base_hz,
                             float correction_hz, FrequencyModelOutput *);
 bool FrequencyModel_RejectIntegration(const FrequencyModelOutput *, float max_hz, float increment,
