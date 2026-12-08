@@ -1,12 +1,15 @@
 """Compact firmware records, dictionary decoding and socket history integration."""
+
 import asyncio
 import unittest
 
 from backend.esp32 import ESP32Client
 from backend.fault_codes import DICTIONARY, parse_fault_record
 
-FRAME = ('FAULT seq=42 t=269567 code=0302 detail=0002 prev=2 mode=1 tick=269568 '
-         'age=4294967295 timeout=100 safety_seq=17 flags=1 reason=9')
+FRAME = (
+    'FAULT seq=42 t=269567 code=0302 detail=0002 prev=2 mode=1 tick=269568 '
+    'age=4294967295 timeout=100 safety_seq=17 flags=1 reason=9'
+)
 
 
 class FaultCodesTests(unittest.TestCase):
@@ -30,9 +33,14 @@ class FaultCodesTests(unittest.TestCase):
         self.assertIn('Unknown interlock bits 0x00000080', r['triggering_condition'])
 
     def test_malformed_records_are_not_displayed_as_evidence(self):
-        for line in (FRAME+' seq=43', FRAME.replace('prev=2', 'prev=99'),
-                     FRAME.replace('mode=1', 'mode=9'), FRAME.replace('t=269567', 't=-1'),
-                     FRAME.replace('flags=1', 'flags=8'), FRAME.replace('age=4294967295', 'age=nan')):
+        for line in (
+            FRAME + ' seq=43',
+            FRAME.replace('prev=2', 'prev=99'),
+            FRAME.replace('mode=1', 'mode=9'),
+            FRAME.replace('t=269567', 't=-1'),
+            FRAME.replace('flags=1', 'flags=8'),
+            FRAME.replace('age=4294967295', 'age=nan'),
+        ):
             self.assertIsNone(parse_fault_record(line))
 
 
@@ -41,8 +49,8 @@ class SocketFaultTests(unittest.IsolatedAsyncioTestCase):
         client = ESP32Client('127.0.0.1', 5020)
         client._reader = asyncio.StreamReader()
         for seq in range(1, 41):
-            client._reader.feed_data((FRAME.replace('seq=42 ', f'seq={seq} ')+'\n').encode())
-        client._reader.feed_data((FRAME.replace('seq=42 ', 'seq=40 ')+'\n').encode())
+            client._reader.feed_data((FRAME.replace('seq=42 ', f'seq={seq} ') + '\n').encode())
+        client._reader.feed_data((FRAME.replace('seq=42 ', 'seq=40 ') + '\n').encode())
         client._reader.feed_data(b'STATUS state=FAULT fault=INTERLOCK mode=MANUAL\n')
         client._reader.feed_eof()
         with self.assertRaises(ConnectionError):

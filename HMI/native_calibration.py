@@ -4,6 +4,7 @@ The local FastAPI backend owns calibration sequencing and ESP32 communication.
 This widget never starts/resets the drive or performs real-time motor control.
 Author: R.E. van Eekelen.
 """
+
 import math
 import re
 from pathlib import Path
@@ -32,8 +33,14 @@ from PySide6.QtWidgets import (
 RED = "#c8291e"
 INK = "#181818"
 MUTED = "#747474"
-FILES = ("calibration.json", "raw_samples.csv", "characteristic.csv", "inverse_lookup.csv",
-         "dynamics.json", "dynamic_transitions.csv")
+FILES = (
+    "calibration.json",
+    "raw_samples.csv",
+    "characteristic.csv",
+    "inverse_lookup.csv",
+    "dynamics.json",
+    "dynamic_transitions.csv",
+)
 RUN_ID = re.compile(r"^[0-9]{8}T[0-9]{6}-[0-9a-f]{8}$")
 
 
@@ -82,25 +89,28 @@ class FanCharacteristicPlot(QWidget):
             painter.setPen(QPen(QColor("#e5e5e0"), 1))
             painter.drawLine(int(rect.left()), int(y), int(rect.right()), int(y))
             painter.setPen(QColor(MUTED))
-            painter.drawText(3, int(y - 9), 54, 18,
-                             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                             f"{maximum * (1 - i / 4):.0f}")
+            painter.drawText(
+                3,
+                int(y - 9),
+                54,
+                18,
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                f"{maximum * (1 - i / 4):.0f}",
+            )
         for i in range(6):
             x = rect.left() + rect.width() * i / 5
             painter.setPen(QPen(QColor("#e5e5e0"), 1))
             painter.drawLine(int(x), int(rect.top()), int(x), int(rect.bottom()))
             painter.setPen(QColor(MUTED))
-            painter.drawText(int(x - 15), int(rect.bottom() + 10), 30, 20,
-                             Qt.AlignmentFlag.AlignCenter, str(i * 10))
-        painter.drawText(int(rect.right() - 105), self.height() - 4, 105, 18,
-                         Qt.AlignmentFlag.AlignRight, "Frequency (Hz)")
+            painter.drawText(int(x - 15), int(rect.bottom() + 10), 30, 20, Qt.AlignmentFlag.AlignCenter, str(i * 10))
+        painter.drawText(
+            int(rect.right() - 105), self.height() - 4, 105, 18, Qt.AlignmentFlag.AlignRight, "Frequency (Hz)"
+        )
         if not self.points:
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter,
-                             "No completed calibration points")
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "No completed calibration points")
             return
         coords = [
-            (rect.left() + hz / 50 * rect.width(),
-             rect.bottom() - velocity / maximum * rect.height())
+            (rect.left() + hz / 50 * rect.width(), rect.bottom() - velocity / maximum * rect.height())
             for hz, velocity in self.points
         ]
         painter.setPen(QPen(QColor(RED), 2.5))
@@ -134,29 +144,35 @@ class DynamicResponsePlot(QWidget):
         if not trace:
             painter.drawText(20, 65, "No identifiable dynamic transition available")
             return
-        panels = ((35, 140, ((trace, "measured_ms", RED), (trace, "model_ms", "#285ea8"),
-                             (simulation, "airspeed_ms", "#288548")), "m/s"),
-                  (215, 110, ((trace, "actual_hz", RED), (simulation, "actual_hz", "#288548")), "Hz"))
+        panels = (
+            (
+                35,
+                140,
+                ((trace, "measured_ms", RED), (trace, "model_ms", "#285ea8"), (simulation, "airspeed_ms", "#288548")),
+                "m/s",
+            ),
+            (215, 110, ((trace, "actual_hz", RED), (simulation, "actual_hz", "#288548")), "Hz"),
+        )
         for top, height, series, unit in panels:
             maximum = max(1.0, *(float(row.get(key, 0)) for data, key, _ in series for row in data))
             end = max(1.0, *(float(row["time_s"]) for data, _, _ in series for row in data))
-            left, width = 58, max(10, self.width()-80)
+            left, width = 58, max(10, self.width() - 80)
             painter.setPen(QColor(MUTED))
-            painter.drawText(5, top+12, f"{maximum:.1f}")
-            painter.drawText(5, top+height, f"0 {unit}")
-            painter.drawText(left, top+height+20, "0")
-            painter.drawText(left, top+height+4, width, 20,
-                             Qt.AlignmentFlag.AlignHCenter, "Time (s)")
-            painter.drawText(left, top+height+4, width, 20,
-                             Qt.AlignmentFlag.AlignRight, f"{end:.1f}")
+            painter.drawText(5, top + 12, f"{maximum:.1f}")
+            painter.drawText(5, top + height, f"0 {unit}")
+            painter.drawText(left, top + height + 20, "0")
+            painter.drawText(left, top + height + 4, width, 20, Qt.AlignmentFlag.AlignHCenter, "Time (s)")
+            painter.drawText(left, top + height + 4, width, 20, Qt.AlignmentFlag.AlignRight, f"{end:.1f}")
             painter.drawRect(left, top, width, height)
             for data, key, color in series:
                 painter.setPen(QPen(QColor(color), 2))
                 for a, b in zip(data, data[1:]):
-                    painter.drawLine(int(left+float(a['time_s'])/end*width),
-                                     int(top+height-float(a[key])/maximum*height),
-                                     int(left+float(b['time_s'])/end*width),
-                                     int(top+height-float(b[key])/maximum*height))
+                    painter.drawLine(
+                        int(left + float(a['time_s']) / end * width),
+                        int(top + height - float(a[key]) / maximum * height),
+                        int(left + float(b['time_s']) / end * width),
+                        int(top + height - float(b[key]) / maximum * height),
+                    )
 
 
 class CalibrationPanel(QWidget):
@@ -231,9 +247,11 @@ class CalibrationPanel(QWidget):
         self.average_s = self._spin(row, "Average duration", 5, 60, 5)
         self.window_s = self._spin(row, "Stability window", 3, 30, 3)
         configuration.addLayout(row)
-        filter_note = QLabel("Pitot uses the current 1 Hz default pressure filter, or the "
-                             "confirmed value from Settings > General. Filter and air density "
-                             "remain fixed while calibrating.")
+        filter_note = QLabel(
+            "Pitot uses the current 1 Hz default pressure filter, or the "
+            "confirmed value from Settings > General. Filter and air density "
+            "remain fixed while calibrating."
+        )
         filter_note.setWordWrap(True)
         configuration.addWidget(filter_note)
         buttons = QHBoxLayout()
@@ -310,8 +328,7 @@ class CalibrationPanel(QWidget):
         self.dynamic_plot = DynamicResponsePlot(self)
         dynamics.addWidget(self.dynamic_plot)
         row = QHBoxLayout()
-        for filename, title in (("dynamics.json", "Dynamics JSON"),
-                                ("dynamic_transitions.csv", "Transitions CSV")):
+        for filename, title in (("dynamics.json", "Dynamics JSON"), ("dynamic_transitions.csv", "Transitions CSV")):
             button = QPushButton(title)
             button.clicked.connect(lambda checked=False, name=filename: self.download(name))
             row.addWidget(button)
@@ -351,6 +368,7 @@ class CalibrationPanel(QWidget):
             return
         self._request_pending = True
         self._update_controls()
+
         def done(data, error):
             self._request_pending = False
             if error:
@@ -362,6 +380,7 @@ class CalibrationPanel(QWidget):
             self._update_controls()
             self.refresh_status()
             self.refresh_runs()
+
         self.hmi._post("calibration/fan/" + path, body or {}, done)
 
     def set_defaults(self, defaults, config):
@@ -369,8 +388,10 @@ class CalibrationPanel(QWidget):
         self.end_hz.setRange(float(config["min_manual_frequency_hz"]), float(config["max_manual_frequency_hz"]))
         self.step_hz.setMaximum(float(config["max_manual_frequency_hz"]))
         for key, spin in (
-            ("start_hz", self.start_hz), ("end_hz", self.end_hz),
-            ("step_hz", self.step_hz), ("average_s", self.average_s),
+            ("start_hz", self.start_hz),
+            ("end_hz", self.end_hz),
+            ("step_hz", self.step_hz),
+            ("average_s", self.average_s),
             ("window_s", self.window_s),
         ):
             spin.setValue(float(defaults[key]))
@@ -408,7 +429,8 @@ class CalibrationPanel(QWidget):
 
     def reset(self):
         result = QMessageBox.question(
-            self, "Reset fan calibration",
+            self,
+            "Reset fan calibration",
             "Remove the active fan characteristic and restore the DEFAULT calculated motor model?\n"
             "Historical measurement files will be preserved.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -420,13 +442,16 @@ class CalibrationPanel(QWidget):
     def refresh_status(self):
         if not self.isVisible():
             return
-        self.hmi._get("calibration/fan/status",
-                      lambda data, error: self.render(data) if not error else self.message.setText(str(error)))
+        self.hmi._get(
+            "calibration/fan/status",
+            lambda data, error: self.render(data) if not error else self.message.setText(str(error)),
+        )
 
     def refresh_runs(self):
         if self._runs_pending:
             return
         self._runs_pending = True
+
         def done(data, error):
             self._runs_pending = False
             if error:
@@ -456,6 +481,7 @@ class CalibrationPanel(QWidget):
             self._selection_changed()
             self._update_controls()
             self.render(self.snapshot)
+
         self.hmi._get("calibration/fan/runs", done)
 
     def _selection_changed(self, *args):
@@ -468,7 +494,8 @@ class CalibrationPanel(QWidget):
             f"CRC32: {run.get('crc32', '—')}\n"
             f"Filter: {number(run.get('filter_hz'), 1)} Hz · "
             f"Density: {number(run.get('air_density'), 3)} kg/m³"
-            if run else "No calibration runs available"
+            if run
+            else "No calibration runs available"
         )
         self._update_controls()
         self.refresh_dynamics()
@@ -481,6 +508,7 @@ class CalibrationPanel(QWidget):
             self.show_dynamic_transition()
             return
         requested_lambda = self.lambda_s.value()
+
         def done(data, error):
             if self.run_select.currentData() != identifier or self.lambda_s.value() != requested_lambda:
                 return
@@ -493,6 +521,7 @@ class CalibrationPanel(QWidget):
             self.show_dynamic_transition()
             if error:
                 self.dynamics_detail.setText("Dynamics unavailable for this historical run: " + str(error))
+
         self.hmi._get(f"calibration/fan/runs/{identifier}/dynamics?lambda_s={requested_lambda}", done)
 
     def show_dynamic_transition(self, *args):
@@ -504,7 +533,7 @@ class CalibrationPanel(QWidget):
             f"K={number(item.get('K_ms_per_hz'), 4)} (m/s)/Hz · tau={number(item.get('tau_s'), 4)} s · "
             f"L={number(item.get('L_s'), 4)} s\n"
             f"RMSE={number(item.get('rmse_ms'), 4)} m/s · R²={number(item.get('r2'), 4)} · "
-            f"Completeness={number(100*item.get('data_completeness', 0), 1)}%\n"
+            f"Completeness={number(100 * item.get('data_completeness', 0), 1)}%\n"
             f"Candidate Kp={number(pi.get('kp'), 4)} Hz/(m/s) · Ti={number(pi.get('ti_s'), 4)} s\n"
             f"Simulation final error={number(item.get('simulation', {}).get('final_error_ms'), 4)} m/s\n"
             + "\n".join(item.get("warnings", []))
@@ -519,8 +548,10 @@ class CalibrationPanel(QWidget):
             return
         extension = "JSON (*.json)" if filename.endswith(".json") else "CSV (*.csv)"
         destination, _ = QFileDialog.getSaveFileName(
-            self, "Export fan calibration",
-            str(Path.home() / f"{identifier}_{filename}"), extension,
+            self,
+            "Export fan calibration",
+            str(Path.home() / f"{identifier}_{filename}"),
+            extension,
         )
         if not destination:
             return
@@ -572,9 +603,10 @@ class CalibrationPanel(QWidget):
         selected_id = self.run_select.currentData()
         selected = next((r for r in self.runs if r.get("id") == selected_id), {})
         self.deploy_button.setEnabled(
-            not disabled and (
-                selected.get("completion_status") == "COMPLETED" or
-                (not selected_id and state == "COMPLETED" and bool(self.snapshot.get("run_id")))
+            not disabled
+            and (
+                selected.get("completion_status") == "COMPLETED"
+                or (not selected_id and state == "COMPLETED" and bool(self.snapshot.get("run_id")))
             )
         )
 
@@ -587,15 +619,18 @@ class CalibrationPanel(QWidget):
         stale = esp.get("stale", True) or not esp.get("connected", False)
         valid = bool(esp.get("cal_valid") == 1)
         crc = esp.get("cal_crc")
-        verified = next(
-            (r for r in self.runs if r.get("deployment_status") == "VERIFIED"
-             and r.get("crc32") == crc),
-            None,
-        ) if valid and not stale else None
+        verified = (
+            next(
+                (r for r in self.runs if r.get("deployment_status") == "VERIFIED" and r.get("crc32") == crc),
+                None,
+            )
+            if valid and not stale
+            else None
+        )
         self.source_label.setText(
             "ESP32 disconnected or telemetry stale; calibration source unknown."
-            if stale else
-            f"Source: {source} · Valid: {'YES' if valid else 'NO'} · "
+            if stale
+            else f"Source: {source} · Valid: {'YES' if valid else 'NO'} · "
             f"Version: {esp.get('cal_version', '—')} · "
             f"Points: {esp.get('cal_points', '—')} · "
             f"CRC32: {crc if crc is not None else '—'} · "
@@ -604,10 +639,7 @@ class CalibrationPanel(QWidget):
         state = status.get("state", "IDLE")
         index = status.get("index", 0)
         total = status.get("total", 0)
-        self.state_label.setText(
-            f"{state} · point {index}/{total} · "
-            f"{status.get('message', '')}"
-        )
+        self.state_label.setText(f"{state} · point {index}/{total} · {status.get('message', '')}")
         self.progress.setValue(max(0, min(100, int(status.get("progress") or 0))))
         self.live_label.setText(
             f"Requested: {number(status.get('target_hz'), 2)} Hz · "
@@ -617,8 +649,7 @@ class CalibrationPanel(QWidget):
         )
         stability = status.get("stability") or {}
         self.stability_label.setText(
-            f"Stability: σ = {number(stability.get('std'), 3)} m/s · "
-            f"trend = {number(stability.get('trend'), 3)} m/s²"
+            f"Stability: σ = {number(stability.get('std'), 3)} m/s · trend = {number(stability.get('trend'), 3)} m/s²"
         )
         points = status.get("points") or []
         self.plot.set_points(points)

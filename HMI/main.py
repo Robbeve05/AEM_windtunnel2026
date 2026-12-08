@@ -49,11 +49,16 @@ class Controller:
         self.config = Config.model_validate_json((base / 'config/config.json').read_text(encoding='utf-8'))
         self.simulation = self.config.simulation
         self.esp32_mode = not self.simulation
-        self.esp32 = (ESP32Client(
-            self.config.esp32_host, self.config.esp32_port,
-            max_airspeed_ms=self.config.max_airspeed_ms,
-            max_frequency_hz=self.config.max_manual_frequency_hz,
-        ) if self.esp32_mode else None)
+        self.esp32 = (
+            ESP32Client(
+                self.config.esp32_host,
+                self.config.esp32_port,
+                max_airspeed_ms=self.config.max_airspeed_ms,
+                max_frequency_hz=self.config.max_manual_frequency_hz,
+            )
+            if self.esp32_mode
+            else None
+        )
         self.calibration = FanCharacteristicCalibrator(self.esp32, self.base / "data/calibrations", self.config)
         self.esp32_frame = {}
         self._last_pitot_sequence = None
@@ -67,9 +72,9 @@ class Controller:
         self.running = True
         self.lock = asyncio.Lock()
         self.export_lock = asyncio.Lock()
-        self.aerodynamics = AerodynamicExperiments(self.measurements, self._aero_density,
-                                                   self._aero_guard, self.export_lock,
-                                                   lambda: self.reynolds_setpoint)
+        self.aerodynamics = AerodynamicExperiments(
+            self.measurements, self._aero_density, self._aero_guard, self.export_lock, lambda: self.reynolds_setpoint
+        )
         self.speed_window = deque()  # (monotonic_time, velocity)
         self.last_valid_sample_monotonic = None
         self.started_monotonic = time.monotonic()
@@ -89,9 +94,13 @@ class Controller:
             if not self.aerodynamics.physical_adapter.available:
                 raise ValueError('Physical pressure adapter is not configured')
             frame = self.esp32.snapshot() if self.esp32 else {}
-            if (not self.sensor_fresh() or self.last_valid_sample_monotonic is None
-                    or time.monotonic()-self.last_valid_sample_monotonic > self.esp32.status_timeout
-                    or frame.get('state') != 'RUNNING' or frame.get('fault') != 'NONE'):
+            if (
+                not self.sensor_fresh()
+                or self.last_valid_sample_monotonic is None
+                or time.monotonic() - self.last_valid_sample_monotonic > self.esp32.status_timeout
+                or frame.get('state') != 'RUNNING'
+                or frame.get('fault') != 'NONE'
+            ):
                 raise ValueError('Physical acquisition requires fresh, fault-free RUNNING telemetry')
 
     def event(self, message, level='info'):
@@ -100,18 +109,27 @@ class Controller:
     def _flow_metrics(self, velocity: float, now: float) -> dict:
         if not self.config.flow_metrics_enabled:
             self.speed_window.clear()
-            return dict(flow_stability_pct=None, flow_mean_ms=None, flow_std_ms=None, flow_min_ms=None, flow_max_ms=None)
+            return dict(
+                flow_stability_pct=None, flow_mean_ms=None, flow_std_ms=None, flow_min_ms=None, flow_max_ms=None
+            )
         self.speed_window.append((now, velocity))
         while self.speed_window and self.speed_window[0][0] < now - self.config.flow_statistics_window_s:
             self.speed_window.popleft()
         values = [v for _, v in self.speed_window]
         if not values:
-            return dict(flow_stability_pct=None, flow_mean_ms=None, flow_std_ms=None, flow_min_ms=None, flow_max_ms=None)
+            return dict(
+                flow_stability_pct=None, flow_mean_ms=None, flow_std_ms=None, flow_min_ms=None, flow_max_ms=None
+            )
         mean = statistics.fmean(values)
         std = statistics.pstdev(values) if len(values) > 1 else 0.0
         stability = None if mean < 1.0 else max(0.0, min(100.0, 100.0 - (std / mean * 100.0)))
-        return dict(flow_stability_pct=stability, flow_mean_ms=mean, flow_std_ms=std,
-                    flow_min_ms=min(values), flow_max_ms=max(values))
+        return dict(
+            flow_stability_pct=stability,
+            flow_mean_ms=mean,
+            flow_std_ms=std,
+            flow_min_ms=min(values),
+            flow_max_ms=max(values),
+        )
 
     def _hardware_sample(self, raw: dict, now: float) -> dict:
         velocity = max(0.0, float(raw['airspeed_ms']))
@@ -125,9 +143,13 @@ class Controller:
             differential_pressure_pa=differential,
             dynamic_pressure_pa=abs(differential),
             static_pressure_pa=None,
-            temperature_c=(float(raw['temperature_c']) if isinstance(raw.get('temperature_c'), (float, int))
-                           and not isinstance(raw['temperature_c'], bool)
-                           and math.isfinite(raw['temperature_c']) else None),
+            temperature_c=(
+                float(raw['temperature_c'])
+                if isinstance(raw.get('temperature_c'), (float, int))
+                and not isinstance(raw['temperature_c'], bool)
+                and math.isfinite(raw['temperature_c'])
+                else None
+            ),
             fan_output_pct=None,
             angle_of_attack_deg=None,
             pressure_pa=[],
@@ -136,24 +158,37 @@ class Controller:
         )
 
     def sensor_fresh(self) -> bool:
-        return bool(self.simulation or (self.esp32_mode and self.esp32 is not None and
-                    self.esp32.fresh and self.esp32_frame.get('sensor_ok') == 1))
+        return bool(
+            self.simulation
+            or (
+                self.esp32_mode
+                and self.esp32 is not None
+                and self.esp32.fresh
+                and self.esp32_frame.get('sensor_ok') == 1
+            )
+        )
 
     def reynolds_environment(self):
         """Read existing telemetry/config; no substituted temperature or new density model."""
-        environment = dict(valid=False, reason='', temperature_c=None,
-                           air_density_kg_m3=None, dynamic_viscosity_pa_s=None)
+        environment = dict(
+            valid=False, reason='', temperature_c=None, air_density_kg_m3=None, dynamic_viscosity_pa_s=None
+        )
         try:
-            reported_density = (self.esp32_frame.get('air_density', self.config.air_density)
-                                if self.esp32_mode else self.config.air_density)
+            reported_density = (
+                self.esp32_frame.get('air_density', self.config.air_density)
+                if self.esp32_mode
+                else self.config.air_density
+            )
             environment['air_density_kg_m3'] = density_value(reported_density)
             timeout = self.esp32.status_timeout if self.esp32_mode and self.esp32 else 1.0
-            if (not self.sensor_fresh() or self.last_valid_sample_monotonic is None or
-                    time.monotonic()-self.last_valid_sample_monotonic > timeout):
+            if (
+                not self.sensor_fresh()
+                or self.last_valid_sample_monotonic is None
+                or time.monotonic() - self.last_valid_sample_monotonic > timeout
+            ):
                 raise ValueError('Fresh temperature telemetry unavailable; wait for a new valid sensor sample')
             # Checking the frame as well prevents an old sample masking a newly missing temperature.
-            temperature = (self.esp32_frame.get('temperature_c') if self.esp32_mode else
-                           self.sample.get('temperature_c'))
+            temperature = self.esp32_frame.get('temperature_c') if self.esp32_mode else self.sample.get('temperature_c')
             environment['temperature_c'] = finite_number(temperature, 'Measured air temperature')
             environment['dynamic_viscosity_pa_s'] = viscosity(temperature)
             environment['valid'] = True
@@ -170,10 +205,21 @@ class Controller:
         return self.tunnel.state if self.simulation else self.esp32.snapshot()['state']
 
     def status(self):
-        age = None if self.last_valid_sample_monotonic is None else max(0.0, time.monotonic() - self.last_valid_sample_monotonic)
+        age = (
+            None
+            if self.last_valid_sample_monotonic is None
+            else max(0.0, time.monotonic() - self.last_valid_sample_monotonic)
+        )
         if self.simulation:
-            system = {'host': 'OK', 'connection': 'SIMULATION', 'pitot': 'OK',
-                      'pressure_sensors': 'SIMULATED', 'vfd': 'SIMULATED', 'logger': self.measurements.state, 'storage': 'LOCAL'}
+            system = {
+                'host': 'OK',
+                'connection': 'SIMULATION',
+                'pitot': 'OK',
+                'pressure_sensors': 'SIMULATED',
+                'vfd': 'SIMULATED',
+                'logger': self.measurements.state,
+                'storage': 'LOCAL',
+            }
             warnings = ['Simulation mode active']
         elif self.esp32_mode:
             frame = self.esp32.snapshot()
@@ -181,19 +227,22 @@ class Controller:
             ipv4 = frame.get('ipv4_configured')
             heartbeat_received = frame.get('pi_heartbeat_received')
             heartbeat_fresh = frame.get('pi_heartbeat_fresh')
-            system = {'host':'OK',
-                      'connection':frame.get('connection_status', 'OFFLINE'),
-                      'ethernet_link':('UP' if link == 1 else 'DOWN' if link == 0 else 'UNKNOWN'),
-                      'ipv4':('CONFIGURED' if ipv4 == 1 else 'NO IP' if ipv4 == 0 else 'UNKNOWN'),
-                      'tcp':('CONNECTED' if frame.get('tcp_connected') else 'DISCONNECTED'),
-                      'heartbeat':('FRESH' if heartbeat_fresh == 1 else
-                                   'TIMEOUT' if heartbeat_fresh == 0 else 'UNKNOWN'),
-                      'heartbeat_received':('YES' if heartbeat_received == 1 else
-                                            'NO' if heartbeat_received == 0 else 'UNKNOWN'),
-                      'pitot':'OK' if self.sensor_fresh() else 'NO DATA',
-                      'pressure_sensors':'ONLINE' if frame.get('taps_valid') else 'NOT COMMISSIONED',
-                      'vfd':'OK' if frame.get('motor_ok') else 'UNAVAILABLE',
-                      'logger':self.measurements.state, 'storage':'LOCAL'}
+            system = {
+                'host': 'OK',
+                'connection': frame.get('connection_status', 'OFFLINE'),
+                'ethernet_link': ('UP' if link == 1 else 'DOWN' if link == 0 else 'UNKNOWN'),
+                'ipv4': ('CONFIGURED' if ipv4 == 1 else 'NO IP' if ipv4 == 0 else 'UNKNOWN'),
+                'tcp': ('CONNECTED' if frame.get('tcp_connected') else 'DISCONNECTED'),
+                'heartbeat': ('FRESH' if heartbeat_fresh == 1 else 'TIMEOUT' if heartbeat_fresh == 0 else 'UNKNOWN'),
+                'heartbeat_received': (
+                    'YES' if heartbeat_received == 1 else 'NO' if heartbeat_received == 0 else 'UNKNOWN'
+                ),
+                'pitot': 'OK' if self.sensor_fresh() else 'NO DATA',
+                'pressure_sensors': 'ONLINE' if frame.get('taps_valid') else 'NOT COMMISSIONED',
+                'vfd': 'OK' if frame.get('motor_ok') else 'UNAVAILABLE',
+                'logger': self.measurements.state,
+                'storage': 'LOCAL',
+            }
             connection_status = frame.get('connection_status', 'OFFLINE')
             if not self.esp32.fresh:
                 warnings = ['ESP32 STATUS stale or unavailable - machine state UNKNOWN; fan may still be rotating.']
@@ -208,7 +257,12 @@ class Controller:
             if not frame.get('commissioned'):
                 warnings.append('Physical safety and VFD commissioning is incomplete.')
         reported_filter = self.esp32_frame.get('filter_hz') if self.esp32_mode and self.esp32.fresh else None
-        pressure_filter = {'configured_cutoff_hz': self.config.filter_cutoff_hz, 'reported_cutoff_hz': reported_filter, 'confirmed': reported_filter is not None and math.isclose(reported_filter, self.config.filter_cutoff_hz, abs_tol=0.06)}
+        pressure_filter = {
+            'configured_cutoff_hz': self.config.filter_cutoff_hz,
+            'reported_cutoff_hz': reported_filter,
+            'confirmed': reported_filter is not None
+            and math.isclose(reported_filter, self.config.filter_cutoff_hz, abs_tol=0.06),
+        }
         measurement = self.measurements.status()
         return dict(
             calibration=self.calibration.status(),
@@ -220,18 +274,29 @@ class Controller:
             simulation=self.simulation,
             hardware_mode=not self.simulation,
             pressure_filter=pressure_filter,
-            pitot_diagnostics=({k: v for k, v in self.esp32_frame.items() if k.startswith('pitot_') or k == 'sample_seq'}
-                               if self.esp32_mode and not self.simulation and self.esp32_frame.get("sim") == 0 else {}),
-            pressure_taps=({
-                'sequence': self.esp32_frame.get('taps_seq'),
-                'age_ms': self.esp32_frame.get('taps_age_ms'),
-                'valid_mask': self.esp32_frame.get('taps_valid', 0) if self.esp32.fresh else 0,
-                'updated_mask': self.esp32_frame.get('taps_updated', 0),
-                'errors': self.esp32_frame.get('taps_errors'),
-                'channel_age_ms': [self.esp32_frame.get(f'tap_age{i}_ms') for i in range(16)],
-                'values_pa': [self.esp32_frame.get(f'p{i}') if self.esp32.fresh and
-                              self.esp32_frame.get('taps_valid', 0) & (1 << i) else None for i in range(16)],
-            } if self.esp32_mode else {}),
+            pitot_diagnostics=(
+                {k: v for k, v in self.esp32_frame.items() if k.startswith('pitot_') or k == 'sample_seq'}
+                if self.esp32_mode and not self.simulation and self.esp32_frame.get("sim") == 0
+                else {}
+            ),
+            pressure_taps=(
+                {
+                    'sequence': self.esp32_frame.get('taps_seq'),
+                    'age_ms': self.esp32_frame.get('taps_age_ms'),
+                    'valid_mask': self.esp32_frame.get('taps_valid', 0) if self.esp32.fresh else 0,
+                    'updated_mask': self.esp32_frame.get('taps_updated', 0),
+                    'errors': self.esp32_frame.get('taps_errors'),
+                    'channel_age_ms': [self.esp32_frame.get(f'tap_age{i}_ms') for i in range(16)],
+                    'values_pa': [
+                        self.esp32_frame.get(f'p{i}')
+                        if self.esp32.fresh and self.esp32_frame.get('taps_valid', 0) & (1 << i)
+                        else None
+                        for i in range(16)
+                    ],
+                }
+                if self.esp32_mode
+                else {}
+            ),
             pitot_transport_fresh=bool(self.esp32_mode and self.esp32.fresh),
             sensor_fresh=self.sensor_fresh() if not self.simulation else True,
             sample_age_s=age,
@@ -256,8 +321,11 @@ class Controller:
         if sequence is not None and sequence == self._last_pitot_sequence:
             return
         self._last_pitot_sequence = sequence
-        raw = {'airspeed_ms':frame['pv'], 'pressure_pa':frame.get('pressure_pa', 0.0),
-               'temperature_c':frame.get('temperature_c')}
+        raw = {
+            'airspeed_ms': frame['pv'],
+            'pressure_pa': frame.get('pressure_pa', 0.0),
+            'temperature_c': frame.get('temperature_c'),
+        }
         async with self.lock:
             self.last_valid_sample_monotonic = now
             self.sample = self._hardware_sample(raw, now)
@@ -266,8 +334,7 @@ class Controller:
             self.sample['host_timestamp'] = datetime.now(timezone.utc).isoformat()
             if frame.get('mode') == 'MANUAL':
                 self.reynolds_setpoint = None
-            self.sample.update(annotate_sample(self.sample, self.reynolds_setpoint,
-                                               self.reynolds_environment()))
+            self.sample.update(annotate_sample(self.sample, self.reynolds_setpoint, self.reynolds_environment()))
             self.sample['taps_seq'] = frame.get('taps_seq')
             self.sample['taps_age_ms'] = frame.get('taps_age_ms')
             self.sample['taps_valid'] = frame.get('taps_valid', 0)
@@ -278,8 +345,11 @@ class Controller:
             if tap_seq is not None:
                 self.sample['pressure_pa'] = [None] * 16
             for index in range(16):
-                if (new_taps and frame.get('taps_updated', 0) & (1 << index)
-                        and frame.get('taps_valid', 0) & (1 << index)):
+                if (
+                    new_taps
+                    and frame.get('taps_updated', 0) & (1 << index)
+                    and frame.get('taps_valid', 0) & (1 << index)
+                ):
                     self.sample['tap_channel_indices'].append(index)
                     self.sample['pressure_pa'][index] = frame.get(f'p{index}')
             self._last_taps_sequence = tap_seq
@@ -305,13 +375,13 @@ class Controller:
                     self.sample['differential_pressure_pa'] = self.sample['dynamic_pressure_pa']
                     self.sample['host_timestamp'] = datetime.now(timezone.utc).isoformat()
                     self.last_valid_sample_monotonic = now
-                    self.sample.update(annotate_sample(self.sample, self.reynolds_setpoint,
-                                                       self.reynolds_environment()))
+                    self.sample.update(
+                        annotate_sample(self.sample, self.reynolds_setpoint, self.reynolds_environment())
+                    )
                     await asyncio.to_thread(self.measurements.append, self.sample.copy(), now)
                 last = now
                 await asyncio.sleep(max(0.001, 1 / self.config.sample_rate_hz - (time.monotonic() - now)))
             return
-
 
 
 @asynccontextmanager
@@ -336,7 +406,6 @@ async def lifespan(app):
 
 
 app = FastAPI(title='Avans Windtunnel HMI', lifespan=lifespan)
-
 
 
 def control():
@@ -369,8 +438,6 @@ async def config():
     return control().config.model_dump()
 
 
-
-
 @app.post('/api/settings/flow-metrics')
 async def set_flow_metrics(body: FlowMetricsSetting):
     c = control()
@@ -390,9 +457,7 @@ async def set_graph_airspeed(body: GraphAirspeedSetting):
         old = c.config.graph_max_airspeed_ms
         c.config.graph_max_airspeed_ms = body.graph_max_airspeed_ms
         try:
-            (c.base / 'config/config.json').write_text(
-                c.config.model_dump_json(indent=2), encoding='utf-8'
-            )
+            (c.base / 'config/config.json').write_text(c.config.model_dump_json(indent=2), encoding='utf-8')
         except OSError:
             c.config.graph_max_airspeed_ms = old
             raise
@@ -410,7 +475,7 @@ async def set_pressure_filter(body: PressureFilterSetting):
         c.config.filter_cutoff_hz = body.cutoff_hz
         (c.base / 'config/config.json').write_text(c.config.model_dump_json(indent=2), encoding='utf-8')
         c.event(f'Pitot pressure filter setpoint: {body.cutoff_hz:.1f} Hz')
-        return {'cutoff_hz':body.cutoff_hz, 'command_sent':c.esp32_mode, 'device_confirmed':False}
+        return {'cutoff_hz': body.cutoff_hz, 'command_sent': c.esp32_mode, 'device_confirmed': False}
 
 
 @app.post('/api/tunnel/start')
@@ -446,20 +511,25 @@ def require_ready_esp32(c, required_mode=None):
 
 @app.post('/api/tunnel/mode')
 async def select_mode(body: ControlMode):
-    c=control()
+    c = control()
     c.calibration.require_idle()
     async with c.calibration.lock:
-        if (not c.esp32_mode or c.esp32 is None or not c.esp32.fresh
-                or not can_select_mode(c.esp32.snapshot(), body.mode)):
+        if (
+            not c.esp32_mode
+            or c.esp32 is None
+            or not c.esp32.fresh
+            or not can_select_mode(c.esp32.snapshot(), body.mode)
+        ):
             raise ValueError('Mode selection requires fresh telemetry and an eligible stopped state')
-        await c.esp32.command('MODE '+body.mode)
+        await c.esp32.command('MODE ' + body.mode)
         if body.mode == 'MANUAL':
             c.reynolds_setpoint = None
         return c.status()
 
+
 @app.post('/api/tunnel/frequency')
 async def select_frequency(body: ManualFrequency):
-    c=control()
+    c = control()
     c.calibration.require_idle()
     async with c.calibration.lock:
         if not c.config.min_manual_frequency_hz <= body.hz <= c.config.max_manual_frequency_hz:
@@ -470,6 +540,7 @@ async def select_frequency(body: ManualFrequency):
         require_ready_esp32(c, 'MANUAL')
         await c.esp32.command(f'FREQ {body.hz:.3f}')
         return c.status()
+
 
 @app.post('/api/tunnel/setpoint')
 async def setpoint(body: Setpoint):
@@ -484,24 +555,38 @@ async def setpoint(body: Setpoint):
             environment = c.reynolds_environment()
             if not environment['valid']:
                 raise ValueError(environment['reason'])
-            target = required_airspeed(body.requested_reynolds, body.chord_mm,
-                environment['temperature_c'], environment['air_density_kg_m3'], c.config.max_airspeed_ms)
+            target = required_airspeed(
+                body.requested_reynolds,
+                body.chord_mm,
+                environment['temperature_c'],
+                environment['air_density_kg_m3'],
+                c.config.max_airspeed_ms,
+            )
             if not math.isclose(body.airspeed_ms, target, rel_tol=0.001, abs_tol=0.0005):
-                raise ValueError('Temperature or density changed; review the recalculated Reynolds airspeed and apply again')
+                raise ValueError(
+                    'Temperature or density changed; review the recalculated Reynolds airspeed and apply again'
+                )
             wire_target = float(f'{target:.3f}') if c.esp32_mode else target
             if wire_target <= 0:
                 raise ValueError('Calculated Reynolds airspeed is below the existing 0.001 m/s command resolution')
-            context = dict(requested_reynolds=body.requested_reynolds, chord_mm=body.chord_mm,
-                chord_m=chord_metres(body.chord_mm), temperature_c=environment['temperature_c'],
+            context = dict(
+                requested_reynolds=body.requested_reynolds,
+                chord_mm=body.chord_mm,
+                chord_m=chord_metres(body.chord_mm),
+                temperature_c=environment['temperature_c'],
                 air_density_kg_m3=environment['air_density_kg_m3'],
                 dynamic_viscosity_pa_s=environment['dynamic_viscosity_pa_s'],
-                applied_airspeed_setpoint_ms=wire_target, calculated_airspeed_setpoint_ms=target)
+                applied_airspeed_setpoint_ms=wire_target,
+                calculated_airspeed_setpoint_ms=target,
+            )
         if c.esp32_mode:
             require_ready_esp32(c, 'AUTO')
             await c.esp32.command(f'SETPOINT {target:.3f}')
             c.reynolds_setpoint = context
-            c.event(f'ESP32 airspeed setpoint requested: {target:g} m/s' +
-                    (f' (Re {body.requested_reynolds:g}, chord {body.chord_mm:g} mm)' if context else ''))
+            c.event(
+                f'ESP32 airspeed setpoint requested: {target:g} m/s'
+                + (f' (Re {body.requested_reynolds:g}, chord {body.chord_mm:g} mm)' if context else '')
+            )
             return c.status()
         if not c.simulation:
             raise ValueError('Airspeed setpoint control is unavailable in this mode')
@@ -540,12 +625,18 @@ async def measurements():
 
 
 @app.get('/api/aerodynamics/experiments')
-async def aerodynamic_experiments(airfoil: str = '', name: str = '', date: str = '',
-                                 alpha_min: float = -90, alpha_max: float = 90):
+async def aerodynamic_experiments(
+    airfoil: str = '', name: str = '', date: str = '', alpha_min: float = -90, alpha_max: float = 90
+):
     runs = await asyncio.to_thread(control().aerodynamics.list)
-    return [run for run in runs if airfoil.lower() in run['configuration']['airfoil'].lower()
-            and name.lower() in run['name'].lower() and run['timestamp'].startswith(date)
-            and alpha_min <= run['configuration']['alpha_deg'] <= alpha_max]
+    return [
+        run
+        for run in runs
+        if airfoil.lower() in run['configuration']['airfoil'].lower()
+        and name.lower() in run['name'].lower()
+        and run['timestamp'].startswith(date)
+        and alpha_min <= run['configuration']['alpha_deg'] <= alpha_max
+    ]
 
 
 @app.post('/api/aerodynamics/experiments')
@@ -556,8 +647,10 @@ async def create_aerodynamic_experiment(body: ExperimentConfig):
 @app.get('/api/aerodynamics/status')
 async def aerodynamic_status():
     manager = control().aerodynamics
-    return dict(physical_available=bool(manager.physical_adapter.available),
-                active=[key for key, task in manager.tasks.items() if not task.done()])
+    return dict(
+        physical_available=bool(manager.physical_adapter.available),
+        active=[key for key, task in manager.tasks.items() if not task.done()],
+    )
 
 
 @app.post('/api/aerodynamics/compare')
@@ -594,15 +687,18 @@ async def analyze_aerodynamic_experiment(identifier: str, body: AnalysisSettings
 @app.get('/api/aerodynamics/experiments/{identifier}/cp')
 async def aerodynamic_cp(identifier: str):
     detail = await asyncio.to_thread(control().aerodynamics.detail, identifier)
-    return dict(status=detail['metadata']['analysis_status'],
-                points=detail['analysis']['cp'] if detail['analysis'] else [])
+    return dict(
+        status=detail['metadata']['analysis_status'], points=detail['analysis']['cp'] if detail['analysis'] else []
+    )
 
 
 @app.get('/api/aerodynamics/experiments/{identifier}/coefficients')
 async def aerodynamic_coefficients(identifier: str):
     detail = await asyncio.to_thread(control().aerodynamics.detail, identifier)
-    return dict(status=detail['metadata']['analysis_status'],
-                coefficients=detail['analysis']['coefficients'] if detail['analysis'] else {})
+    return dict(
+        status=detail['metadata']['analysis_status'],
+        coefficients=detail['analysis']['coefficients'] if detail['analysis'] else {},
+    )
 
 
 @app.get('/api/aerodynamics/experiments/{identifier}/files/{filename}')
@@ -673,7 +769,9 @@ async def reconnect():
 @app.post('/api/system/exit-hmi')
 async def exit_hmi():
     control().event('HMI exit requested from operator interface', 'warning')
-    subprocess.Popen(['/bin/sh', '-c', 'sleep 0.4; pkill -TERM chromium >/dev/null 2>&1 || true'], start_new_session=True)
+    subprocess.Popen(
+        ['/bin/sh', '-c', 'sleep 0.4; pkill -TERM chromium >/dev/null 2>&1 || true'], start_new_session=True
+    )
     return {'ok': True, 'message': 'Closing HMI'}
 
 
@@ -694,30 +792,35 @@ async def prepare_fan(body: dict | None = None):
     c.aerodynamics.require_idle()
     payload = {**c.config.calibration_defaults.model_dump(), **(body or {})}
     config = CalibrationConfig.model_validate(payload)
-    if (config.start_hz < c.config.min_manual_frequency_hz or
-            config.end_hz > c.config.max_manual_frequency_hz):
+    if config.start_hz < c.config.min_manual_frequency_hz or config.end_hz > c.config.max_manual_frequency_hz:
         raise ValueError(
             f'Calibration frequencies must lie within '
             f'{c.config.min_manual_frequency_hz:g}–{c.config.max_manual_frequency_hz:g} Hz'
         )
     return await c.calibration.prepare(config)
 
+
 @app.get('/api/calibration/fan/status')
 async def fan_status():
     return control().calibration.status()
+
 
 @app.post('/api/calibration/fan/cancel')
 async def cancel_fan():
     return await control().calibration.cancel()
 
+
 @app.get('/api/calibration/fan/runs')
 async def fan_runs():
     return await asyncio.to_thread(control().calibration.runs)
 
+
 @app.get('/api/calibration/fan/runs/{identifier}')
 async def fan_run(identifier: str):
     import json
+
     return json.loads(control().calibration.file(identifier).read_text(encoding='utf-8'))
+
 
 @app.get('/api/calibration/fan/runs/{identifier}/files/{filename}')
 async def fan_file(identifier: str, filename: str):
@@ -730,9 +833,11 @@ async def fan_dynamics(identifier: str, lambda_s: float = 1.0):
     import json
 
     from backend.fan_dynamics import simc_parameters, simulate_candidate
+
     if not math.isfinite(lambda_s) or not 0.05 <= lambda_s <= 60:
         raise ValueError('Lambda must lie within 0.05–60 s')
     result = json.loads(control().calibration.file(identifier, 'dynamics.json').read_text(encoding='utf-8'))
+
     def tune():
         for item in result['transitions']:
             if item.get('tau_s') and item.get('K_ms_per_hz', 0) > 0 and item.get('L_s') is not None:
@@ -740,13 +845,18 @@ async def fan_dynamics(identifier: str, lambda_s: float = 1.0):
                 item['candidate_pi'] = simc_parameters(*args, lambda_s)
                 item['simulation'] = simulate_candidate(*args, item['candidate_pi'])
             elif item.get('tau_s'):
-                item.setdefault('warnings', []).append('Legacy fit has no delay estimate; refit raw data before tuning.')
+                item.setdefault('warnings', []).append(
+                    'Legacy fit has no delay estimate; refit raw data before tuning.'
+                )
         return result
+
     return await asyncio.to_thread(tune)
+
 
 @app.post('/api/calibration/fan/runs/{identifier}/deploy')
 async def deploy_fan(identifier: str):
     return await control().calibration.deploy(identifier)
+
 
 @app.post('/api/calibration/fan/reset')
 async def reset_fan():

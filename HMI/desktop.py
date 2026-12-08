@@ -66,7 +66,13 @@ PANEL = "#1e2023"
 PAGES = (
     ("overview", "◫", "Overview", "Tunnel overview", "A clear view of your flow. Every parameter, in real time."),
     ("raw", "≡", "Raw Data", "Raw sensor data", "Inspect the ESP32-S3 / ASPD-4525 telemetry frame."),
-    ("cp", "⌁", "Aerodynamic Analysis", "Aerodynamic analysis", "Acquire pressure data, inspect Cp and compare sectional pressure coefficients."),
+    (
+        "cp",
+        "⌁",
+        "Aerodynamic Analysis",
+        "Aerodynamic analysis",
+        "Acquire pressure data, inspect Cp and compare sectional pressure coefficients.",
+    ),
     ("measurements", "▤", "Measurements", "Measurements", "Record and review real pitot-tube measurements."),
     ("storage", "▱", "Storage", "Storage & export", "Keep data local and export complete runs when needed."),
     ("settings", "⚙", "Settings", "System settings", "Current acquisition configuration and hardware status."),
@@ -80,6 +86,7 @@ class Card(QFrame):
     between large scrollable pages on Windows. Simple framed widgets render
     directly and remain visible when returning from Settings > Calibration.
     """
+
     def __init__(self, parent=None, accent=False):
         super().__init__(parent)
         self.setObjectName("card")
@@ -95,15 +102,14 @@ class OperatorNumericInput(QLineEdit):
     Accepts both decimal comma and decimal point. Actual numeric range is
     validated before a command may be sent to the backend.
     """
+
     def __init__(self, maximum, unit, parent=None):
         super().__init__(parent)
         self._maximum = float(maximum)
         self.setObjectName("operatorNumericInput")
         self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.setMaxLength(8)
-        self.setValidator(QRegularExpressionValidator(
-            QRegularExpression(r"\d{0,3}(?:[.,]\d{0,2})?"), self
-        ))
+        self.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,3}(?:[.,]\d{0,2})?"), self))
         self.setMinimumHeight(38)
         self.setPlaceholderText(f"0.00 {unit}")
         self.setClearButtonEnabled(True)
@@ -159,6 +165,7 @@ class ContentPageStack(QStackedWidget):
     The calibration tab contains a scrollable form, so letting that form
     determine the parent minimum can push all other content offscreen.
     """
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -171,8 +178,7 @@ class ContentPageStack(QStackedWidget):
             return QSize(760, 500)
         hint = current.sizeHint()
         # This stack fills the available central area; individual pages scroll.
-        return QSize(min(1000, max(640, hint.width())),
-                     min(660, max(420, hint.height())))
+        return QSize(min(1000, max(640, hint.width())), min(660, max(420, hint.height())))
 
     def minimumSizeHint(self):
         # Never inherit the unbounded height of a hidden calibration form.
@@ -207,12 +213,16 @@ class FlowChart(QWidget):
             painter.drawLine(int(rect.left()), int(y), int(rect.right()), int(y))
             value = self.y_min + (self.y_max - self.y_min) * (1 - step / 4)
             painter.setPen(QColor("#666662"))
-            painter.drawText(0, int(y - 9), 49, 18, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{value:.0f}")
+            painter.drawText(
+                0, int(y - 9), 49, 18, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{value:.0f}"
+            )
             painter.setPen(QPen(QColor(LINE), 1))
         for step in range(5):
             x = rect.left() + rect.width() * step / 4
             painter.setPen(QColor("#777772"))
-            painter.drawText(int(x - 20), self.height() - 24, 40, 16, Qt.AlignmentFlag.AlignCenter, f"-{60 - step * 15}s")
+            painter.drawText(
+                int(x - 20), self.height() - 24, 40, 16, Qt.AlignmentFlag.AlignCenter, f"-{60 - step * 15}s"
+            )
         if not self.points:
             painter.setPen(QColor("#7f7f7a"))
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "Waiting for valid flow data")
@@ -227,7 +237,9 @@ class FlowChart(QWidget):
                     points.append(None)
                     continue
                 x = rect.left() + rect.width() * max(0.0, min(1.0, 1 - (newest - item["t"]) / 60))
-                y = rect.bottom() - rect.height() * max(0.0, min(1.0, (float(value) - self.y_min) / (self.y_max - self.y_min)))
+                y = rect.bottom() - rect.height() * max(
+                    0.0, min(1.0, (float(value) - self.y_min) / (self.y_max - self.y_min))
+                )
                 points.append((x, y))
             return points
 
@@ -265,28 +277,33 @@ class AirfoilDiagram(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         width, height = self.width(), self.height()
         for start, first, second, end in (
-            ((0, .18), (.28, .22), (.48, .10), (1, .18)),
-            ((0, .36), (.30, .37), (.48, .27), (1, .36)),
-            ((0, .70), (.32, .72), (.50, .84), (1, .70)),
-            ((0, .89), (.36, .92), (.66, .88), (1, .89)),
+            ((0, 0.18), (0.28, 0.22), (0.48, 0.10), (1, 0.18)),
+            ((0, 0.36), (0.30, 0.37), (0.48, 0.27), (1, 0.36)),
+            ((0, 0.70), (0.32, 0.72), (0.50, 0.84), (1, 0.70)),
+            ((0, 0.89), (0.36, 0.92), (0.66, 0.88), (1, 0.89)),
         ):
             path = QPainterPath()
             path.moveTo(start[0] * width, start[1] * height)
-            path.cubicTo(first[0] * width, first[1] * height,
-                         second[0] * width, second[1] * height,
-                         end[0] * width, end[1] * height)
+            path.cubicTo(
+                first[0] * width,
+                first[1] * height,
+                second[0] * width,
+                second[1] * height,
+                end[0] * width,
+                end[1] * height,
+            )
             painter.setPen(QPen(QColor("#d5d5d1"), 1))
             painter.drawPath(path)
 
         foil = QPainterPath()
-        foil.moveTo(.12 * width, .59 * height)
-        foil.cubicTo(.26 * width, .20 * height, .73 * width, .40 * height, .91 * width, .56 * height)
-        foil.cubicTo(.68 * width, .67 * height, .35 * width, .77 * height, .12 * width, .59 * height)
+        foil.moveTo(0.12 * width, 0.59 * height)
+        foil.cubicTo(0.26 * width, 0.20 * height, 0.73 * width, 0.40 * height, 0.91 * width, 0.56 * height)
+        foil.cubicTo(0.68 * width, 0.67 * height, 0.35 * width, 0.77 * height, 0.12 * width, 0.59 * height)
         painter.setPen(QPen(QColor(RED), 1.5))
         painter.setBrush(QColor(200, 41, 30, 24))
         painter.drawPath(foil)
         painter.setPen(QPen(QColor("#92928d"), 1, Qt.PenStyle.DashLine))
-        painter.drawLine(int(.06 * width), int(.60 * height), int(.95 * width), int(.60 * height))
+        painter.drawLine(int(0.06 * width), int(0.60 * height), int(0.95 * width), int(0.60 * height))
 
 
 class ControlInputStack(QStackedWidget):
@@ -359,9 +376,7 @@ class HMIWindow(QMainWindow):
         # Load the same validated config/config.json used by FastAPI before
         # building the native interface, even if no backend is connected.
         configuration_file = Path(__file__).resolve().parent / "config" / "config.json"
-        self.config = Config.model_validate_json(
-            configuration_file.read_text(encoding="utf-8")
-        ).model_dump()
+        self.config = Config.model_validate_json(configuration_file.read_text(encoding="utf-8")).model_dump()
         self.state = {}
         self.page_key = "overview"
         self.poll_busy = False
@@ -508,7 +523,9 @@ class HMIWindow(QMainWindow):
         self._build_storage()
         self._build_settings()
         main_layout.addWidget(self.pages, 1)
-        footer = QLabel("AVANS HOGESCHOOL   /   WINDTUNNEL 2026                         AEROSPACE ENGINEERING · LOCAL DATA ACQUISITION")
+        footer = QLabel(
+            "AVANS HOGESCHOOL   /   WINDTUNNEL 2026                         AEROSPACE ENGINEERING · LOCAL DATA ACQUISITION"
+        )
         self.footer = footer
         footer.setObjectName("footer")
         main_layout.addWidget(footer)
@@ -563,7 +580,9 @@ class HMIWindow(QMainWindow):
         # A simple text editor is more reliable than QDoubleSpinBox in the
         # styled dark Windows sidebar; units are in the label above.
         self.setpoint_spin = OperatorNumericInput(40.0, "m/s")
-        self.setpoint_spin.setToolTip("Enter a desired airflow velocity in m/s. Applying requires a connected ESP32 in AUTO mode.")
+        self.setpoint_spin.setToolTip(
+            "Enter a desired airflow velocity in m/s. Applying requires a connected ESP32 in AUTO mode."
+        )
         self.setpoint_initialized = False
         # A locally selected mode is only a draft until the ESP32 confirms it.
         self._mode_draft = False
@@ -571,16 +590,18 @@ class HMIWindow(QMainWindow):
         self.setpoint_apply.setEnabled(False)
         self.setpoint_apply.clicked.connect(self._apply_setpoint)
         self.setpoint_spin.textChanged.connect(lambda _: self._refresh_mode_controls())
-        self.mode_select=QComboBox()
+        self.mode_select = QComboBox()
         self.mode_select.addItems(["AUTO", "MANUAL", "AUTO — Reynolds number"])
         self.mode_select.setToolTip("AUTO: Pitot airspeed feedback control. MANUAL: V20 frequency command.")
-        self.mode_apply=QPushButton("Apply mode")
+        self.mode_apply = QPushButton("Apply mode")
         self.mode_apply.setEnabled(False)
-        self.mode_apply.setToolTip("AUTO regulates Pitot airspeed; MANUAL commands V20 frequency with a smooth ramp. Changes require READY.")
+        self.mode_apply.setToolTip(
+            "AUTO regulates Pitot airspeed; MANUAL commands V20 frequency with a smooth ramp. Changes require READY."
+        )
         self.mode_apply.clicked.connect(self._apply_mode)
         self.manual_hz = OperatorNumericInput(50.0, "Hz")
         self.manual_hz.setToolTip("Enter a V20 frequency from 0 to 50 Hz. Applying requires MANUAL mode.")
-        self.manual_apply=QPushButton("Apply frequency")
+        self.manual_apply = QPushButton("Apply frequency")
         self.manual_apply.setEnabled(False)
         self.manual_apply.clicked.connect(self._apply_hz)
         self.manual_hz.textChanged.connect(lambda _: self._refresh_mode_controls())
@@ -638,7 +659,9 @@ class HMIWindow(QMainWindow):
         self.input_validation.setWordWrap(True)
         self.input_validation.setStyleSheet("color:#ffb3a7; font-size:11px; font-weight:600;")
         control_layout.addWidget(self.input_validation)
-        self.control_lock_reason = QLabel("Waiting for ESP32 connection. Values can be entered, but commands are locked.")
+        self.control_lock_reason = QLabel(
+            "Waiting for ESP32 connection. Values can be entered, but commands are locked."
+        )
         self.control_lock_reason.setObjectName("controlLockReason")
         self.control_lock_reason.setWordWrap(True)
         control_layout.addWidget(self.control_lock_reason)
@@ -663,9 +686,12 @@ class HMIWindow(QMainWindow):
         health_layout.addLayout(health_heading)
         self.health_labels = {}
         for key, label in (
-            ("host", "HMI / host"), ("connection", "ESP32"),
-            ("pitot", "Pitot"), ("vfd", "Fan / VFD"),
-            ("logger", "Recording"), ("storage", "Storage"),
+            ("host", "HMI / host"),
+            ("connection", "ESP32"),
+            ("pitot", "Pitot"),
+            ("vfd", "Fan / VFD"),
+            ("logger", "Recording"),
+            ("storage", "Storage"),
         ):
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
@@ -943,7 +969,9 @@ class HMIWindow(QMainWindow):
         self.measurement_name.setPlaceholderText("e.g. NACA0012_AOA5_Run01")
         self.measurement_name.setMaxLength(80)
         recording.addWidget(self.measurement_name)
-        recording_hint = QLabel("Recording rate selects how often new Pitot data is saved; the ESP32 supplies about 20 unique samples/s.")
+        recording_hint = QLabel(
+            "Recording rate selects how often new Pitot data is saved; the ESP32 supplies about 20 unique samples/s."
+        )
         recording_hint.setObjectName("recordingHint")
         recording.addWidget(recording_hint)
         stats = QHBoxLayout()
@@ -1070,12 +1098,22 @@ class HMIWindow(QMainWindow):
         self.pitot_values = QLabel()
         self.pitot_values.setWordWrap(True)
         self.pitot_chart = FlowChart()
-        self.pitot_chart.series = (("raw", "#2675c9", 2, False), ("corrected", "#c97420", 2, False), ("filtered", "#20804a", 2, False))
+        self.pitot_chart.series = (
+            ("raw", "#2675c9", 2, False),
+            ("corrected", "#c97420", 2, False),
+            ("filtered", "#20804a", 2, False),
+        )
         self.pitot_speed_chart = FlowChart()
         self.pitot_history = []
         self.pitot_last_seq = None
         self.pitot_last_progress = 0.0
-        for widget in (self.pitot_state, self.pitot_values, self.pitot_chart, QLabel("Airspeed m/s"), self.pitot_speed_chart):
+        for widget in (
+            self.pitot_state,
+            self.pitot_values,
+            self.pitot_chart,
+            QLabel("Airspeed m/s"),
+            self.pitot_speed_chart,
+        ):
             box.addWidget(widget)
         self.pages.addWidget(page)
 
@@ -1197,13 +1235,15 @@ class HMIWindow(QMainWindow):
         summary = QGridLayout()
         summary.setHorizontalSpacing(18)
         summary.setVerticalSpacing(8)
-        for index, (key, title) in enumerate((
-            ("average", "AVERAGE AIRSPEED"),
-            ("duration", "DURATION"),
-            ("samples", "SAMPLES"),
-            ("target_rate", "TARGET RATE"),
-            ("actual_rate", "ACTUAL RATE"),
-        )):
+        for index, (key, title) in enumerate(
+            (
+                ("average", "AVERAGE AIRSPEED"),
+                ("duration", "DURATION"),
+                ("samples", "SAMPLES"),
+                ("target_rate", "TARGET RATE"),
+                ("actual_rate", "ACTUAL RATE"),
+            )
+        ):
             cell = QWidget()
             cell_layout = QVBoxLayout(cell)
             cell_layout.setContentsMargins(0, 4, 0, 0)
@@ -1218,7 +1258,9 @@ class HMIWindow(QMainWindow):
             self.measurement_summary[key] = value
         detail.addLayout(summary)
 
-        preview_hint = QLabel("Tables below preview the first 200 rows. Download the full CSV for every recorded sample.")
+        preview_hint = QLabel(
+            "Tables below preview the first 200 rows. Download the full CSV for every recorded sample."
+        )
         preview_hint.setObjectName("hint")
         detail.addWidget(preview_hint)
         downloads = QHBoxLayout()
@@ -1271,14 +1313,18 @@ class HMIWindow(QMainWindow):
         self._metric(metrics, "USB storage", "", "usb_space")
         self._metric(metrics, "Awaiting export", "", "unexported")
         layout.addLayout(metrics)
-        card, box = self._card(layout, "Export measurements", "Copy complete experiment folders to USB. Local copies are always retained.")
+        card, box = self._card(
+            layout, "Export measurements", "Copy complete experiment folders to USB. Local copies are always retained."
+        )
         box.addWidget(QLabel("Select measurement"))
         self.export_select = QComboBox()
         box.addWidget(self.export_select)
         buttons = QHBoxLayout()
         for label, handler in (
-            ("Export selected", self._export_selected), ("Export all", self._export_all),
-            ("Safe eject", self._eject), ("Reconnect simulated USB", self._reconnect_usb),
+            ("Export selected", self._export_selected),
+            ("Export all", self._export_all),
+            ("Safe eject", self._eject),
+            ("Reconnect simulated USB", self._reconnect_usb),
         ):
             button = QPushButton(label)
             button.clicked.connect(handler)
@@ -1303,9 +1349,13 @@ class HMIWindow(QMainWindow):
         general = QWidget()
         general_layout = QVBoxLayout(general)
         general_layout.setContentsMargins(0, 0, 0, 0)
-        card, box = self._card(general_layout, "System configuration", "Live acquisition settings for the Raspberry Pi HMI.")
+        card, box = self._card(
+            general_layout, "System configuration", "Live acquisition settings for the Raspberry Pi HMI."
+        )
         toggle_row = QHBoxLayout()
-        toggle_row.addWidget(QLabel("5 s flow statistics\nFlow stability, rolling mean, standard deviation and min/max."))
+        toggle_row.addWidget(
+            QLabel("5 s flow statistics\nFlow stability, rolling mean, standard deviation and min/max.")
+        )
         self.flow_toggle = QCheckBox()
         self.flow_toggle.toggled.connect(self._toggle_flow_metrics)
         toggle_row.addWidget(self.flow_toggle)
@@ -1328,8 +1378,7 @@ class HMIWindow(QMainWindow):
         box.addWidget(self.filter_status)
         graph_row = QHBoxLayout()
         graph_caption = QLabel(
-            "Graph Y-axis maximum · m/s\n"
-            "Display scale only — does not change the 40 m/s AUTO limit."
+            "Graph Y-axis maximum · m/s\nDisplay scale only — does not change the 40 m/s AUTO limit."
         )
         graph_caption.setWordWrap(True)
         graph_row.addWidget(graph_caption, 1)
@@ -1352,13 +1401,19 @@ class HMIWindow(QMainWindow):
         box.addLayout(self.settings_grid)
         box.addWidget(self._heading("Pressure-tap system"))
         box.addWidget(QLabel("IN DEVELOPMENT · Multi-point Cp hardware is not connected yet."))
-        box.addWidget(QLabel("Current hardware: ESP32-S3 + ASPD-4525 differential pressure sensor over Ethernet TCP. Fan/VFD control and angle-of-attack sensing remain disabled until commissioned."))
+        box.addWidget(
+            QLabel(
+                "Current hardware: ESP32-S3 + ASPD-4525 differential pressure sensor over Ethernet TCP. Fan/VFD control and angle-of-attack sensing remain disabled until commissioned."
+            )
+        )
         general_layout.addWidget(card)
         general_layout.addStretch(1)
         self.settings_tabs.addTab(general, "General")
         self.calibration_panel = CalibrationPanel(self)
         self.settings_tabs.addTab(self.calibration_panel, "Calibration")
-        self.settings_tabs.currentChanged.connect(lambda index: self.calibration_panel.refresh_runs() if index == 1 else None)
+        self.settings_tabs.currentChanged.connect(
+            lambda index: self.calibration_panel.refresh_runs() if index == 1 else None
+        )
         layout.addWidget(self.settings_tabs)
         self.pages.addWidget(page)
 
@@ -1583,10 +1638,14 @@ class HMIWindow(QMainWindow):
         self.flow_toggle.setChecked(data.get("flow_metrics_enabled", True))
         self.flow_toggle.blockSignals(False)
         names = (
-            ("simulation", "Simulation mode"), ("sample_rate_hz", "Expected pitot rate · Hz"),
-            ("air_density", "Air density · kg/m³"), ("max_airspeed_ms", "AUTO setpoint limit · m/s"),
-            ("esp32_host", "ESP32 Ethernet host"), ("esp32_port", "ESP32 TCP port"),
-            ("data_directory", "Local data directory"), ("usb_mount_path", "USB mount path"),
+            ("simulation", "Simulation mode"),
+            ("sample_rate_hz", "Expected pitot rate · Hz"),
+            ("air_density", "Air density · kg/m³"),
+            ("max_airspeed_ms", "AUTO setpoint limit · m/s"),
+            ("esp32_host", "ESP32 Ethernet host"),
+            ("esp32_port", "ESP32 TCP port"),
+            ("data_directory", "Local data directory"),
+            ("usb_mount_path", "USB mount path"),
             ("simulate_usb", "Simulated USB export"),
         )
         for index, (key, label) in enumerate(names):
@@ -1612,8 +1671,7 @@ class HMIWindow(QMainWindow):
         """Non-safety indication; based solely on fresh status telemetry."""
         self._indicator_colors = None
         signature = (label, color, blink, detail)
-        if signature != (self._indicator_label, self._indicator_color,
-                         self._indicator_blink, self._indicator_detail):
+        if signature != (self._indicator_label, self._indicator_color, self._indicator_blink, self._indicator_detail):
             self._indicator_epoch = time.monotonic()
         self._indicator_label = label
         self._indicator_color = color
@@ -1629,10 +1687,9 @@ class HMIWindow(QMainWindow):
         if self._last_status_ok and time.monotonic() - self._last_status_ok > 2.0:
             self._last_status_ok = 0.0
             self.reynolds_widget.unavailable("HMI status feed stale; fresh temperature telemetry required.")
-            self._set_signal_indicator("UNKNOWN", "#808080", False,
-                                       "HMI status feed stale; fan may still rotate")
+            self._set_signal_indicator("UNKNOWN", "#808080", False, "HMI status feed stale; fan may still rotate")
         elapsed = time.monotonic() - self._indicator_epoch
-        lit = (not self._indicator_blink or (elapsed % 1.0) < 0.5)
+        lit = not self._indicator_blink or (elapsed % 1.0) < 0.5
         color = self._indicator_color if lit else "#b0b0ad"
         colors = getattr(self, '_indicator_colors', None)
         if colors is None:
@@ -1641,28 +1698,37 @@ class HMIWindow(QMainWindow):
         else:
             self.status_lamp.setText(' '.join(f'<span style="color:{c}">●</span>' for c in colors))
             self.status_lamp.setStyleSheet("font-size: 18px; font-weight: 900;")
-        self.status_label.setStyleSheet(
-            "font-size: 10px; font-weight: 800; letter-spacing: 0.4px;")
+        self.status_label.setStyleSheet("font-size: 10px; font-weight: 800; letter-spacing: 0.4px;")
 
     def _update_signal_from_status(self, drive, is_sim, stale, state, fault, pressed):
         if is_sim:
-            self._set_signal_indicator("SIMULATION", "#808080", False,
-                                       "Simulated data; hardware status is not verified")
+            self._set_signal_indicator(
+                "SIMULATION", "#808080", False, "Simulated data; hardware status is not verified"
+            )
         elif stale:
-            self._set_signal_indicator("UNKNOWN", "#808080", False,
-                                       "ESP32 disconnected/stale; fan may still rotate")
+            self._set_signal_indicator("UNKNOWN", "#808080", False, "ESP32 disconnected/stale; fan may still rotate")
         else:
             indication = status_indication(drive)
             if not indication['available']:
                 self._set_signal_indicator("UNKNOWN", "#808080", False, indication['text'])
                 return
             # Retain existing operator labels; all three colors come from ESP32.
-            label = ("E-STOP" if pressed else "RESET REQUIRED" if fault == "EMERGENCY_STOP" else
-                     "FAULT" if state == "FAULT" or fault not in ("NONE", None) else
-                     "RESET REQUIRED" if drive.get("reset_required") in (1, True) and state != "INIT" else state)
+            label = (
+                "E-STOP"
+                if pressed
+                else "RESET REQUIRED"
+                if fault == "EMERGENCY_STOP"
+                else "FAULT"
+                if state == "FAULT" or fault not in ("NONE", None)
+                else "RESET REQUIRED"
+                if drive.get("reset_required") in (1, True) and state != "INIT"
+                else state
+            )
             self._set_signal_indicator(label, "#808080", False, indication['text'])
-            self._indicator_colors = tuple(color if indication[key] else "#b0b0ad"
-                for key, color in [('green','#20a65a'),('yellow','#d99923'),('red','#d33226')])
+            self._indicator_colors = tuple(
+                color if indication[key] else "#b0b0ad"
+                for key, color in [('green', '#20a65a'), ('yellow', '#d99923'), ('red', '#d33226')]
+            )
             self._tick_indicator()
 
     def _set_machine_badge(self, value, style):
@@ -1700,17 +1766,19 @@ class HMIWindow(QMainWindow):
         self.mode_apply.setEnabled(online and can_select_mode(drive, selected))
         # Applying an operating point requires physical READY.
         self.setpoint_apply.setEnabled(
-            ready and selected == active_mode == "AUTO" and self.mode_select.currentIndex() != 2
+            ready
+            and selected == active_mode == "AUTO"
+            and self.mode_select.currentIndex() != 2
             and self.setpoint_spin.has_valid_value()
         )
-        self.manual_apply.setEnabled(
-            ready and selected == active_mode == "MANUAL" and self.manual_hz.has_valid_value()
-        )
+        self.manual_apply.setEnabled(ready and selected == active_mode == "MANUAL" and self.manual_hz.has_valid_value())
         self.reynolds_widget.refresh(self.state, self.config.get("max_airspeed_ms", 40.0))
-        if not self._last_status_ok or time.monotonic()-self._last_status_ok > 2.0:
+        if not self._last_status_ok or time.monotonic() - self._last_status_ok > 2.0:
             self.reynolds_widget.unavailable("HMI status feed unavailable; fresh temperature telemetry required.")
         self.reynolds_widget.apply_button.setEnabled(
-            ready and selected == active_mode == "AUTO" and self.mode_select.currentIndex() == 2
+            ready
+            and selected == active_mode == "AUTO"
+            and self.mode_select.currentIndex() == 2
             and self.reynolds_widget.preview is not None
             and not (self.state.get("calibration") or {}).get("active", False)
         )
@@ -1772,15 +1840,21 @@ class HMIWindow(QMainWindow):
             return
         payload = dict(self.reynolds_widget.preview)
         self.reynolds_widget.apply_button.setEnabled(False)
-        self._post("tunnel/setpoint", payload,
-                   lambda data, error: self._show_error(str(error)) if error else self._on_status(data, None))
+        self._post(
+            "tunnel/setpoint",
+            payload,
+            lambda data, error: self._show_error(str(error)) if error else self._on_status(data, None),
+        )
 
     def _apply_mode(self):
         if not self.mode_apply.isEnabled():
             self._show_error('Mode selection unavailable in the current state')
             return
-        self._post('tunnel/mode',{'mode':self._selected_mode()},
-                   lambda data,error: self._show_error(str(error)) if error else self._on_status(data,None))
+        self._post(
+            'tunnel/mode',
+            {'mode': self._selected_mode()},
+            lambda data, error: self._show_error(str(error)) if error else self._on_status(data, None),
+        )
 
     def _apply_hz(self):
         drive = self.state.get("esp32") or {}
@@ -1795,8 +1869,11 @@ class HMIWindow(QMainWindow):
         except ValueError as exc:
             self._show_error(str(exc))
             return
-        self._post('tunnel/frequency', {'hz': frequency},
-                   lambda data,error: self._show_error(str(error)) if error else self._on_status(data,None))
+        self._post(
+            'tunnel/frequency',
+            {'hz': frequency},
+            lambda data, error: self._show_error(str(error)) if error else self._on_status(data, None),
+        )
 
     def _apply_graph_airspeed(self):
         maximum = self.graph_max_spin.value()
@@ -1814,16 +1891,13 @@ class HMIWindow(QMainWindow):
                 else:
                     message = f"Graph scale could not be saved: {error}"
                 self._show_error(message)
-                self.graph_limit_status.setText(
-                    "Save failed. Check that the current backend version is running."
-                )
+                self.graph_limit_status.setText("Save failed. Check that the current backend version is running.")
                 return
             new_maximum = float(data["graph_max_airspeed_ms"])
             self.config["graph_max_airspeed_ms"] = new_maximum
             self.chart.set_points(self.history, new_maximum)
             self.graph_limit_status.setText(
-                f"Graph maximum saved: {new_maximum:g} m/s. "
-                "AUTO motor setpoint limit remains unchanged."
+                f"Graph maximum saved: {new_maximum:g} m/s. AUTO motor setpoint limit remains unchanged."
             )
 
         self._post("settings/graph-airspeed", {"graph_max_airspeed_ms": maximum}, done)
@@ -1857,8 +1931,7 @@ class HMIWindow(QMainWindow):
             if error:
                 self._last_status_ok = 0.0
                 self.reynolds_widget.unavailable("HMI status feed unavailable; fresh temperature telemetry required.")
-                self._set_signal_indicator("UNKNOWN", "#808080", False,
-                                           "HMI backend unreachable; fan may still rotate")
+                self._set_signal_indicator("UNKNOWN", "#808080", False, "HMI backend unreachable; fan may still rotate")
                 self.connection.setText("RECONNECTING")
                 self.connection.setObjectName("tagAmber")
                 self.connection.style().unpolish(self.connection)
@@ -1876,8 +1949,7 @@ class HMIWindow(QMainWindow):
         if error:
             self._last_status_ok = 0.0
             self.reynolds_widget.unavailable("HMI status feed stale; fresh temperature telemetry required.")
-            self._set_signal_indicator("UNKNOWN", "#808080", False,
-                                       "HMI status request failed; fan may still rotate")
+            self._set_signal_indicator("UNKNOWN", "#808080", False, "HMI status request failed; fan may still rotate")
             return
         self._last_status_ok = time.monotonic()
         self.state = data
@@ -1908,31 +1980,28 @@ class HMIWindow(QMainWindow):
         self.waiting_for_heading.setVisible(waiting)
         self.waiting_for_text.setVisible(waiting)
         self.waiting_for_text.setText(
-            "\n".join(f"- {reason}" for reason in waiting_for)
-            if waiting_for else "No blocking conditions reported."
+            "\n".join(f"- {reason}" for reason in waiting_for) if waiting_for else "No blocking conditions reported."
         )
-        self.diagnostics_text.update_status(drive, stale=stale, simulation=is_sim,
-                                             system=data.get("system"))
-        self._update_signal_from_status(drive, is_sim, stale,
-                                        machine_state, machine_fault, estop_pressed)
+        self.diagnostics_text.update_status(drive, stale=stale, simulation=is_sim, system=data.get("system"))
+        self._update_signal_from_status(drive, is_sim, stale, machine_state, machine_fault, estop_pressed)
         if stale:
             self._set_machine_badge("UNKNOWN", "tagError")
             self.tunnel_state_detail.setText("ESP32 status UNKNOWN. Fan may still rotate.")
         elif machine_fault == "EMERGENCY_STOP":
             self._set_machine_badge("E-STOP", "tagError")
             self.tunnel_state_detail.setText(
-                "E-stop PRESSED; fan may coast." if estop_pressed else
-                "E-stop released; physical RESET required. Fan may still rotate."
+                "E-stop PRESSED; fan may coast."
+                if estop_pressed
+                else "E-stop released; physical RESET required. Fan may still rotate."
             )
         elif machine_state == "FAULT" or machine_fault not in ("NONE", None):
             self._set_machine_badge("FAULT", "tagError")
             self.tunnel_state_detail.setText(f"Fault: {machine_fault}. Physical RESET required.")
         else:
-            self._set_machine_badge(machine_state,
-                                    "tagSuccess" if machine_state in ("READY", "RUNNING") else "tagAmber")
-            self.tunnel_state_detail.setText(
-                f"State: {machine_state} · physical START/RESET only"
+            self._set_machine_badge(
+                machine_state, "tagSuccess" if machine_state in ("READY", "RUNNING") else "tagAmber"
             )
+            self.tunnel_state_detail.setText(f"State: {machine_state} · physical START/RESET only")
         online = not stale and not is_sim
         actual_mode = drive.get("mode")
         if online and actual_mode in ("AUTO", "MANUAL"):
@@ -1952,20 +2021,22 @@ class HMIWindow(QMainWindow):
         if stale:
             self.setpoint_initialized = False
         self.vfd_status_text.setText(
-            "VFD: no current status" if stale else
-            f"Mode {drive.get('mode','UNKNOWN')} · Requested {self._fixed(drive.get('manual_hz'),2)} Hz"
-            f" · Ramped {self._fixed(drive.get('applied_hz'),2)} Hz"
+            "VFD: no current status"
+            if stale
+            else f"Mode {drive.get('mode', 'UNKNOWN')} · Requested {self._fixed(drive.get('manual_hz'), 2)} Hz"
+            f" · Ramped {self._fixed(drive.get('applied_hz'), 2)} Hz"
             f" · Actual VFD {self._fixed(drive.get('actual_hz') if drive.get('motor_ok') else None, 2)} Hz"
-            f" · Pitot {self._fixed(drive.get('pv') if drive.get('sensor_ok') else None,2)} m/s"
-            f" · AUTO target {self._fixed(drive.get('sp'),2)} m/s"
-            f" · Relay {drive.get('safety_relay_ok','UNKNOWN')} · Reset required {drive.get('reset_required','UNKNOWN')}"
-            f" · Pi/ESP32 {drive.get('pi_connected','UNKNOWN')}"
+            f" · Pitot {self._fixed(drive.get('pv') if drive.get('sensor_ok') else None, 2)} m/s"
+            f" · AUTO target {self._fixed(drive.get('sp'), 2)} m/s"
+            f" · Relay {drive.get('safety_relay_ok', 'UNKNOWN')} · Reset required {drive.get('reset_required', 'UNKNOWN')}"
+            f" · Pi/ESP32 {drive.get('pi_connected', 'UNKNOWN')}"
             f" · motor_ok={int(bool(drive.get('motor_ok')))}"
             f" · sensor_ok={int(bool(drive.get('sensor_ok')))}"
         )
         self.timing_status_text.setText(
-            "Control cycle: awaiting telemetry" if stale else
-            f"Control: {self._fixed(drive.get('control_hz'), 1)} Hz"
+            "Control cycle: awaiting telemetry"
+            if stale
+            else f"Control: {self._fixed(drive.get('control_hz'), 1)} Hz"
             f" · execution {drive.get('execution_us', '—')} µs"
             f" · overruns {drive.get('overruns', '—')}"
             f" · missed {drive.get('missed_deadlines', '—')}"
@@ -1976,8 +2047,11 @@ class HMIWindow(QMainWindow):
         live = bool(data.get("sensor_fresh"))
         connection_status = (data.get("system") or {}).get("connection")
         self.hardware_mode_badge.setText(
-            "ESP32 ONLINE" if connection_status == "ONLINE" else
-            "ESP32 OFFLINE" if connection_status == "OFFLINE" else "ESP32 ETHERNET"
+            "ESP32 ONLINE"
+            if connection_status == "ONLINE"
+            else "ESP32 OFFLINE"
+            if connection_status == "OFFLINE"
+            else "ESP32 ETHERNET"
         )
         self.mode_tag.setText("● LIVE HARDWARE" if live else "WAITING FOR ESP32")
         enabled = self.config.get("flow_metrics_enabled", True)
@@ -2007,14 +2081,20 @@ class HMIWindow(QMainWindow):
             self.flow_summary_range.setText(
                 f"{self._fixed(sample.get('flow_min_ms'))} / {self._fixed(sample.get('flow_max_ms'))} m/s"
             )
-            self.stream_note.setText(f"LIVE SENSOR · {self._fixed(data.get('sample_age_s'), 1)} s sample age" if live else "Waiting for telemetry")
+            self.stream_note.setText(
+                f"LIVE SENSOR · {self._fixed(data.get('sample_age_s'), 1)} s sample age"
+                if live
+                else "Waiting for telemetry"
+            )
         self.measurement_badge.setText(measurement.get("state", "IDLE"))
         self.elapsed.setText(self._duration(measurement.get("elapsed_s", 0)))
         self.samples.setText(f"{measurement.get('samples', 0):,}")
         requested_rate = measurement.get("recording_rate_hz")
         actual_rate = measurement.get("actual_sample_rate_hz", 0.0)
         self.sample_rate.setText(
-            f"{actual_rate:.1f} Hz" if actual_rate else f"Target {requested_rate or self.recording_rate_spin.value()} Hz"
+            f"{actual_rate:.1f} Hz"
+            if actual_rate
+            else f"Target {requested_rate or self.recording_rate_spin.value()} Hz"
         )
         recording = measurement.get("state") == "RECORDING"
         self.recording_rate_spin.setEnabled(not recording)
@@ -2025,18 +2105,27 @@ class HMIWindow(QMainWindow):
         self.record_start.setEnabled(live and not recording and valid_name)
         self.record_stop.setEnabled(recording)
         self.file_status.setText(
-            measurement.get("error") or
-            (f"{measurement.get('file_status')} · {measurement.get('name')}" if measurement.get("name") else
-             ("Ready · enter a measurement name" if live else "Connect ESP32-S3 via Ethernet to record."))
+            measurement.get("error")
+            or (
+                f"{measurement.get('file_status')} · {measurement.get('name')}"
+                if measurement.get("name")
+                else ("Ready · enter a measurement name" if live else "Connect ESP32-S3 via Ethernet to record.")
+            )
         )
         for key, label in self.health_labels.items():
             value = str((data.get("system") or {}).get(key, "—"))
             label.setText(value)
             label.setToolTip(self.usb_health.text() if key == "storage" else value)
             if label.property("healthState") != value:
-                color = ("#ef9a9a" if value.upper() in {"OFFLINE", "DISCONNECTED", "ERROR", "FAIL"} else
-                         "#e6bc77" if value.upper() in {"UNKNOWN", "UNAVAILABLE", "NO DATA", "NOT COMMISSIONED"} else
-                         "#69caa4" if value.upper() in {"OK", "ONLINE", "CONNECTED", "LOCAL"} else "#bdc0c4")
+                color = (
+                    "#ef9a9a"
+                    if value.upper() in {"OFFLINE", "DISCONNECTED", "ERROR", "FAIL"}
+                    else "#e6bc77"
+                    if value.upper() in {"UNKNOWN", "UNAVAILABLE", "NO DATA", "NOT COMMISSIONED"}
+                    else "#69caa4"
+                    if value.upper() in {"OK", "ONLINE", "CONNECTED", "LOCAL"}
+                    else "#bdc0c4"
+                )
                 label.setStyleSheet(f"color:{color}; font-size:9px; font-weight:700;")
                 label.setProperty("healthState", value)
         self.warnings.setText(" · ".join(data.get("errors", []) + data.get("warnings", [])) or "No warnings")
@@ -2082,21 +2171,51 @@ class HMIWindow(QMainWindow):
         if new:
             self.pitot_last_seq = seq
             self.pitot_last_progress = now
-        fresh = bool(d and data.get("pitot_transport_fresh") and
-                     d.get("pitot_age_ms", 999999) < 150 and now - self.pitot_last_progress < 0.3)
+        fresh = bool(
+            d
+            and data.get("pitot_transport_fresh")
+            and d.get("pitot_age_ms", 999999) < 150
+            and now - self.pitot_last_progress < 0.3
+        )
         valid = fresh and d.get("pitot_read_ok") == 1
-        state = ("NO ESP32 DIAGNOSTICS" if not d else "STALE" if not fresh else
-                 "INVALID I2C / STATUS" if not valid else "CALIBRATING" if not d.get("pitot_calibrated") else
-                 "LIVE" if d.get("pitot_valid") else "INVALID")
+        state = (
+            "NO ESP32 DIAGNOSTICS"
+            if not d
+            else "STALE"
+            if not fresh
+            else "INVALID I2C / STATUS"
+            if not valid
+            else "CALIBRATING"
+            if not d.get("pitot_calibrated")
+            else "LIVE"
+            if d.get("pitot_valid")
+            else "INVALID"
+        )
         self.pitot_state.setText(state)
         self.pitot_state.setStyleSheet("color: #20804a" if state == "LIVE" else "color: #c8291e")
         self.pitot_values.setText("\n".join(f"{key}: {value}" for key, value in sorted(d.items())))
         if new and valid:
-            values = [d.get(k) for k in ("pitot_raw_pressure_pa", "pitot_corrected_pressure_pa", "pitot_filtered_pressure_pa", "pitot_airspeed_ms")]
+            values = [
+                d.get(k)
+                for k in (
+                    "pitot_raw_pressure_pa",
+                    "pitot_corrected_pressure_pa",
+                    "pitot_filtered_pressure_pa",
+                    "pitot_airspeed_ms",
+                )
+            ]
             if all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
                 if self.pitot_history and now - self.pitot_history[-1]["t"] > 0.3:
                     self.pitot_history.append({"t": now - 0.001})
-                self.pitot_history.append(dict(t=now, raw=values[0], corrected=values[1], filtered=values[2], speed=values[3] if d.get("pitot_valid") else None))
+                self.pitot_history.append(
+                    dict(
+                        t=now,
+                        raw=values[0],
+                        corrected=values[1],
+                        filtered=values[2],
+                        speed=values[3] if d.get("pitot_valid") else None,
+                    )
+                )
         self.pitot_history = [p for p in self.pitot_history if now - p["t"] <= 60]
         pressures = [p[k] for p in self.pitot_history for k in ("raw", "corrected", "filtered") if k in p]
         self.pitot_chart.y_min = min([0.0] + pressures) - 1
@@ -2124,7 +2243,14 @@ class HMIWindow(QMainWindow):
         )
         self.raw_table.setRowCount(len(rows))
         for row_index, (name, value, unit, state) in enumerate(rows):
-            values = (name, self._fixed(value, 4), self._fixed(value, 4), unit, self._time(sample.get("host_timestamp")), state)
+            values = (
+                name,
+                self._fixed(value, 4),
+                self._fixed(value, 4),
+                unit,
+                self._time(sample.get("host_timestamp")),
+                state,
+            )
             for column, text in enumerate(values):
                 self.raw_table.setItem(row_index, column, QTableWidgetItem(str(text)))
         self.raw_json.setPlainText(json.dumps(sample, indent=2, ensure_ascii=False))
@@ -2158,12 +2284,8 @@ class HMIWindow(QMainWindow):
         self.export_select.addItem("Choose a completed run", "")
         for run in runs:
             if run.get("state") == "COMPLETED":
-                self.export_select.addItem(
-                    f"{run.get('name')} · {self._time(run.get('timestamp'))}", run.get("id")
-                )
-        self.selected_run_id = selected_run_id if any(
-            run.get("id") == selected_run_id for run in runs
-        ) else None
+                self.export_select.addItem(f"{run.get('name')} · {self._time(run.get('timestamp'))}", run.get("id"))
+        self.selected_run_id = selected_run_id if any(run.get("id") == selected_run_id for run in runs) else None
         if not self.selected_run_id:
             self.measurement_detail_card.hide()
         self.download_raw.setEnabled(bool(self.selected_run_id))
@@ -2174,13 +2296,26 @@ class HMIWindow(QMainWindow):
             self._show_error(error)
             return
         self.local_space.setText(f"{data.get('local_free_bytes', 0) / 1e9:.1f} GB")
-        self.usb_space.setText(f"{data.get('usb_free_bytes', 0) / 1e9:.1f} GB" if data.get("connected") else "Disconnected")
-        self.usb_space_note.setText("SIMULATED USB · local test folder" if data.get("simulated") else "Physical USB mount")
+        self.usb_space.setText(
+            f"{data.get('usb_free_bytes', 0) / 1e9:.1f} GB" if data.get("connected") else "Disconnected"
+        )
+        self.usb_space_note.setText(
+            "SIMULATED USB · local test folder" if data.get("simulated") else "Physical USB mount"
+        )
         self.unexported.setText(str(data.get("unexported", 0)))
         progress = data.get("progress", {})
         self.export_progress.setValue(int(progress.get("percent", 0)))
         self.export_message.setText(progress.get("message", "Ready to export"))
-        self.usb_health.setText("USB storage  ·  " + ("SIM · CONNECTED" if data.get("connected") and data.get("simulated") else "CONNECTED" if data.get("connected") else "DISCONNECTED"))
+        self.usb_health.setText(
+            "USB storage  ·  "
+            + (
+                "SIM · CONNECTED"
+                if data.get("connected") and data.get("simulated")
+                else "CONNECTED"
+                if data.get("connected")
+                else "DISCONNECTED"
+            )
+        )
         self.button__export_selected.setEnabled(bool(data.get("connected")))
         self.button__export_all.setEnabled(bool(data.get("connected")))
         self.button__reconnect_usb.setVisible(bool(data.get("simulated")))
@@ -2203,32 +2338,18 @@ class HMIWindow(QMainWindow):
                 return
             metadata = data["metadata"]
             self.measurement_detail_title.setText(metadata.get("name") or "Measurement details")
-            self.measurement_export_badge.setText(
-                "EXPORTED" if metadata.get("exported") else "LOCAL COPY"
-            )
-            self.measurement_export_badge.setObjectName(
-                "tagSuccess" if metadata.get("exported") else "tagMuted"
-            )
+            self.measurement_export_badge.setText("EXPORTED" if metadata.get("exported") else "LOCAL COPY")
+            self.measurement_export_badge.setObjectName("tagSuccess" if metadata.get("exported") else "tagMuted")
             self.measurement_export_badge.style().unpolish(self.measurement_export_badge)
             self.measurement_export_badge.style().polish(self.measurement_export_badge)
-            self.measurement_summary["average"].setText(
-                f"{self._fixed(metadata.get('average_airspeed_ms'))} m/s"
-            )
-            self.measurement_summary["duration"].setText(
-                self._duration(metadata.get("duration_s"))
-            )
-            self.measurement_summary["samples"].setText(
-                f"{int(metadata.get('samples') or 0):,}"
-            )
-            self.measurement_summary["target_rate"].setText(
-                f"{metadata.get('recording_rate_hz') or '—'} Hz"
-            )
+            self.measurement_summary["average"].setText(f"{self._fixed(metadata.get('average_airspeed_ms'))} m/s")
+            self.measurement_summary["duration"].setText(self._duration(metadata.get("duration_s")))
+            self.measurement_summary["samples"].setText(f"{int(metadata.get('samples') or 0):,}")
+            self.measurement_summary["target_rate"].setText(f"{metadata.get('recording_rate_hz') or '—'} Hz")
             self.measurement_summary["actual_rate"].setText(
                 f"{self._fixed(metadata.get('actual_sample_rate_hz'), 1)} Hz"
             )
-            self.measurement_metadata.setPlainText(
-                json.dumps(metadata, indent=2, ensure_ascii=False)
-            )
+            self.measurement_metadata.setPlainText(json.dumps(metadata, indent=2, ensure_ascii=False))
             self._set_preview_table(self.measurement_raw_preview, data.get("raw", []))
             self._set_preview_table(self.measurement_processed_preview, data.get("processed", []))
             for section in self.measurement_detail_card.findChildren(QPushButton, "measurementSectionToggle"):
@@ -2256,10 +2377,14 @@ class HMIWindow(QMainWindow):
                 table.setItem(row_index, column, QTableWidgetItem(str(row.get(header, ""))))
 
     def _start_recording(self):
-        self._post("measurement/start", {
-            "name": self.measurement_name.text().strip(),
-            "recording_rate_hz": self.recording_rate_spin.value(),
-        }, self._action_result("Recording started · live pitot data"))
+        self._post(
+            "measurement/start",
+            {
+                "name": self.measurement_name.text().strip(),
+                "recording_rate_hz": self.recording_rate_spin.value(),
+            },
+            self._action_result("Recording started · live pitot data"),
+        )
 
     def _download_run_file(self, filename):
         if not self.selected_run_id:
@@ -2275,9 +2400,7 @@ class HMIWindow(QMainWindow):
         if not save_file.open(QIODevice.OpenModeFlag.WriteOnly):
             self._show_error(f"Could not save measurement data: {save_file.errorString()}")
             return
-        url = QUrl(
-            f"http://127.0.0.1:8000/api/measurements/{self.selected_run_id}/files/{filename}"
-        )
+        url = QUrl(f"http://127.0.0.1:8000/api/measurements/{self.selected_run_id}/files/{filename}")
         reply = self.network.get(QNetworkRequest(url))
         write_error = {"message": None}
 
@@ -2339,6 +2462,7 @@ class HMIWindow(QMainWindow):
                 self._show_error(error)
                 return
             self.config["flow_metrics_enabled"] = data.get("enabled", requested)
+
         return done
 
     def _action_result(self, message, refresh=False):
@@ -2349,6 +2473,7 @@ class HMIWindow(QMainWindow):
             self.file_status.setText(message)
             if refresh:
                 self._refresh_data()
+
         return done
 
     def _show_error(self, message):

@@ -9,23 +9,32 @@ class Storage:
     def __init__(self, base: Path, config, measurements):
         self.measurements = measurements
         self.simulated = config.simulate_usb
-        self.usb = (base / 'data/simulated_usb' if self.simulated else
-                    Path(config.usb_mount_path) if config.usb_mount_path else None)
+        self.usb = (
+            base / 'data/simulated_usb'
+            if self.simulated
+            else Path(config.usb_mount_path)
+            if config.usb_mount_path
+            else None
+        )
         if self.simulated:
             self.usb.mkdir(parents=True, exist_ok=True)
         self.ejected = False
         self.progress = dict(state='IDLE', percent=0, message='Ready to export')
 
     def connected(self):
-        return bool(self.usb and self.usb.is_dir() and not self.ejected and
-                    (self.simulated or os.path.ismount(self.usb)))
+        return bool(
+            self.usb and self.usb.is_dir() and not self.ejected and (self.simulated or os.path.ismount(self.usb))
+        )
 
     def status(self):
-        return dict(connected=self.connected(), simulated=self.simulated,
-                    usb_free_bytes=shutil.disk_usage(self.usb).free if self.connected() else 0,
-                    local_free_bytes=shutil.disk_usage(self.measurements.root).free,
-                    unexported=sum(m['state'] == 'COMPLETED' and not m['exported'] for m in self.measurements.list()),
-                    progress=self.progress)
+        return dict(
+            connected=self.connected(),
+            simulated=self.simulated,
+            usb_free_bytes=shutil.disk_usage(self.usb).free if self.connected() else 0,
+            local_free_bytes=shutil.disk_usage(self.measurements.root).free,
+            unexported=sum(m['state'] == 'COMPLETED' and not m['exported'] for m in self.measurements.list()),
+            progress=self.progress,
+        )
 
     def export(self, identifier):
         if not self.connected():
@@ -44,6 +53,7 @@ class Storage:
         # Re-exports retain earlier copies and never overwrite an unrelated folder.
         if destination.exists():
             from uuid import uuid4
+
             destination = self.usb / (identifier + '_export_' + uuid4().hex[:8])
         temporary = destination.with_name(destination.name + '.partial')
         self.progress = dict(state='EXPORTING', percent=0, message=metadata['name'])
@@ -68,7 +78,9 @@ class Storage:
 
     def eject(self):
         if not self.simulated:
-            raise ValueError('Use the operating system’s safe-remove/eject command for this physical USB drive. Automatic OS unmount is not configured.')
+            raise ValueError(
+                'Use the operating system’s safe-remove/eject command for this physical USB drive. Automatic OS unmount is not configured.'
+            )
         self.ejected = True
         return dict(message='Simulated USB safely ejected')
 

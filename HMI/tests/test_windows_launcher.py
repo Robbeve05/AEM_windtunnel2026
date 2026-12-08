@@ -1,4 +1,5 @@
 """No-hardware tests for the Windows HMI/backend compatibility launcher."""
+
 import io
 import json
 import unittest
@@ -14,33 +15,35 @@ class LauncherTests(unittest.TestCase):
             "info": {"title": "Avans Windtunnel HMI"},
             "paths": {start_windows.EXPECTED_ROUTE: {"post": {}}},
         }
-        with patch.object(start_windows, "urlopen",
-                          return_value=io.BytesIO(json.dumps(doc).encode())):
+        with patch.object(start_windows, "urlopen", return_value=io.BytesIO(json.dumps(doc).encode())):
             self.assertEqual(start_windows.inspect_backend(), "current")
 
     def test_rejects_stale_backend_missing_graph_endpoint(self):
         doc = {"info": {"title": "Avans Windtunnel HMI"}, "paths": {"/api/config": {}}}
-        with patch.object(start_windows, "urlopen",
-                          return_value=io.BytesIO(json.dumps(doc).encode())):
+        with patch.object(start_windows, "urlopen", return_value=io.BytesIO(json.dumps(doc).encode())):
             self.assertEqual(start_windows.inspect_backend(), "incompatible")
 
     def test_rejects_unrelated_webserver_or_404(self):
-        with patch.object(start_windows, "urlopen",
-                          side_effect=HTTPError(start_windows.OPENAPI_URL, 404,
-                                                "Not Found", {}, None)):
+        with patch.object(
+            start_windows, "urlopen", side_effect=HTTPError(start_windows.OPENAPI_URL, 404, "Not Found", {}, None)
+        ):
             self.assertEqual(start_windows.inspect_backend(), "incompatible")
 
     def test_unreachable_port_is_not_confused_with_old_backend(self):
-        with patch.object(start_windows, "urlopen",
-                          side_effect=URLError("Connection refused")):
+        with patch.object(start_windows, "urlopen", side_effect=URLError("Connection refused")):
             self.assertEqual(start_windows.inspect_backend(), "absent")
 
     def test_launcher_disables_verbose_http_access_logging(self):
         # Keep the native HMI status polling rate unchanged: 10 Hz.
         # This test checks only how the locally spawned uvicorn is configured.
-        with patch.object(start_windows, "inspect_backend", side_effect=[
-            "absent", "current",
-        ]):
+        with patch.object(
+            start_windows,
+            "inspect_backend",
+            side_effect=[
+                "absent",
+                "current",
+            ],
+        ):
             with patch.object(start_windows.subprocess, "Popen") as popen:
                 with patch.object(start_windows.subprocess, "call", return_value=0):
                     popen.return_value.poll.return_value = None

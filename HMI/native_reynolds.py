@@ -1,4 +1,5 @@
 """Two operator inputs and read-only Reynolds preview using backend sensor data."""
+
 from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import QGridLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
@@ -17,11 +18,15 @@ class ReynoldsSetpointWidget(QWidget):
         grid = QGridLayout()
         grid.setColumnStretch(1, 1)
         self.values = {}
-        for row, (key, title) in enumerate((
-            ('temperature', 'Measured temperature'), ('density', 'Existing air density'),
-            ('viscosity', 'Dynamic viscosity'), ('airspeed', 'Required airspeed'),
-            ('actual', 'Actual measured Reynolds'),
-        )):
+        for row, (key, title) in enumerate(
+            (
+                ('temperature', 'Measured temperature'),
+                ('density', 'Existing air density'),
+                ('viscosity', 'Dynamic viscosity'),
+                ('airspeed', 'Required airspeed'),
+                ('actual', 'Actual measured Reynolds'),
+            )
+        ):
             caption = QLabel(title)
             caption.setObjectName('controlHelp')
             value = QLabel('—')
@@ -52,8 +57,7 @@ class ReynoldsSetpointWidget(QWidget):
         field.setObjectName('operatorNumericInput')
         field.setPlaceholderText(placeholder)
         field.setMaxLength(32)
-        field.setValidator(QRegularExpressionValidator(
-            QRegularExpression(r'\d*(?:[.,]\d*)?(?:[eE][+-]?\d*)?'), field))
+        field.setValidator(QRegularExpressionValidator(QRegularExpression(r'\d*(?:[.,]\d*)?(?:[eE][+-]?\d*)?'), field))
         layout.addWidget(field)
         return field
 
@@ -76,8 +80,7 @@ class ReynoldsSetpointWidget(QWidget):
             self.values['viscosity'].setText(f'{mu:.5g} Pa·s')
             try:
                 chord = float(self.chord.text().replace(',', '.'))
-                actual = actual_reynolds((state.get('sample') or {}).get('airspeed_ms'), chord,
-                                         temperature, density)
+                actual = actual_reynolds((state.get('sample') or {}).get('airspeed_ms'), chord, temperature, density)
                 self.values['actual'].setText(f'{actual:,.0f}')
             except (ValueError, TypeError):
                 pass

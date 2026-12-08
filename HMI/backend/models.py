@@ -55,8 +55,10 @@ class Config(BaseModel):
 class ManualFrequency(BaseModel):
     hz: float = Field(ge=0, le=FIRMWARE_MAX_FREQUENCY_HZ, allow_inf_nan=False)
 
+
 class ControlMode(BaseModel):
-    mode: Literal['AUTO','MANUAL']
+    mode: Literal['AUTO', 'MANUAL']
+
 
 class Setpoint(BaseModel):
     airspeed_ms: float = Field(ge=0, allow_inf_nan=False)

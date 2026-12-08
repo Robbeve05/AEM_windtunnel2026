@@ -155,11 +155,21 @@ def _float(row, key):
 
 def simc_parameters(gain, tau_s, delay_s, lambda_s):
     """Advisory ISA PI values. Does not send commands or mark a model validated."""
-    if not all(math.isfinite(v) for v in (gain, tau_s, delay_s, lambda_s)) or min(gain, tau_s, lambda_s) <= 0 or delay_s < 0:
+    if (
+        not all(math.isfinite(v) for v in (gain, tau_s, delay_s, lambda_s))
+        or min(gain, tau_s, lambda_s) <= 0
+        or delay_s < 0
+    ):
         raise ValueError("SIMC requires positive K/tau/lambda and nonnegative L")
-    return dict(kp=tau_s/(gain*(lambda_s+delay_s)),
-                ti_s=min(tau_s,4*(lambda_s+delay_s)), td_s=0.0, tf_s=0.0,
-                lambda_s=lambda_s, units="Kp: Hz/(m/s); Ti: s", advisory_only=True)
+    return dict(
+        kp=tau_s / (gain * (lambda_s + delay_s)),
+        ti_s=min(tau_s, 4 * (lambda_s + delay_s)),
+        td_s=0.0,
+        tf_s=0.0,
+        lambda_s=lambda_s,
+        units="Kp: Hz/(m/s); Ti: s",
+        advisory_only=True,
+    )
 
 
 def simulate_candidate(gain, tau_s, delay_s, parameters):
@@ -170,30 +180,30 @@ def simulate_candidate(gain, tau_s, delay_s, parameters):
     ramps must be checked during commissioning; this is not a hardware proof.
     """
     dt = 0.01
-    count = min(20000, max(1000, int(10*(tau_s+delay_s)/dt)))
+    count = min(20000, max(1000, int(10 * (tau_s + delay_s) / dt)))
     y = integral = previous_error = actual_hz = 0.0
-    history = [0.0]*(int(delay_s/dt)+1)
+    history = [0.0] * (int(delay_s / dt) + 1)
     trace = []
     for n in range(count):
-        error = 1-y
-        increment = parameters["kp"]*dt/(2*parameters["ti_s"])*(error+previous_error) if n else 0
-        raw = 1/gain + parameters["kp"]*error + integral + increment
-        limited = max(0,min(50,raw))
-        if ((increment > 0 and (raw > 50 or limited > actual_hz+0.2)) or
-                (increment < 0 and (raw < 0 or limited < actual_hz-0.2))):
+        error = 1 - y
+        increment = parameters["kp"] * dt / (2 * parameters["ti_s"]) * (error + previous_error) if n else 0
+        raw = 1 / gain + parameters["kp"] * error + integral + increment
+        limited = max(0, min(50, raw))
+        if (increment > 0 and (raw > 50 or limited > actual_hz + 0.2)) or (
+            increment < 0 and (raw < 0 or limited < actual_hz - 0.2)
+        ):
             increment = 0
-            raw = 1/gain + parameters["kp"]*error + integral
-            limited = max(0,min(50,raw))
+            raw = 1 / gain + parameters["kp"] * error + integral
+            limited = max(0, min(50, raw))
         integral += increment
         previous_error = error
-        actual_hz += max(-2*dt,min(2*dt,limited-actual_hz))
+        actual_hz += max(-2 * dt, min(2 * dt, limited - actual_hz))
         history.append(actual_hz)
         delayed_hz = history[n]
-        y = gain*delayed_hz + (y-gain*delayed_hz)*math.exp(-dt/tau_s)
+        y = gain * delayed_hz + (y - gain * delayed_hz) * math.exp(-dt / tau_s)
         if n % 10 == 0:
-            trace.append(dict(time_s=round(n*dt,2), airspeed_ms=y, actual_hz=actual_hz))
-    return dict(reference_ms=1.0, ramp_hz_per_s=2.0, advisory_only=True,
-                final_error_ms=1-y, trace=trace)
+            trace.append(dict(time_s=round(n * dt, 2), airspeed_ms=y, actual_hz=actual_hz))
+    return dict(reference_ms=1.0, ramp_hz_per_s=2.0, advisory_only=True, final_error_ms=1 - y, trace=trace)
 
 
 def identify(rows, points):
@@ -203,14 +213,10 @@ def identify(rows, points):
         if str(row.get("valid", "")).lower() not in ("true", "1"):
             continue
         try:
-            time_s = datetime.fromisoformat(
-                str(row["timestamp"]).replace("Z", "+00:00")
-            ).timestamp()
+            time_s = datetime.fromisoformat(str(row["timestamp"]).replace("Z", "+00:00")).timestamp()
         except (ValueError, KeyError, TypeError):
             continue
-        frequency_hz, airspeed_ms, target_hz = (
-            _float(row, key) for key in ("actual_hz", "pv", "target_hz")
-        )
+        frequency_hz, airspeed_ms, target_hz = (_float(row, key) for key in ("actual_hz", "pv", "target_hz"))
         if None in (frequency_hz, airspeed_ms, target_hz):
             continue
         data.append((time_s, frequency_hz, airspeed_ms, target_hz, row.get("phase")))
@@ -249,8 +255,7 @@ def identify(rows, points):
         segment = [
             (time_s, frequency_hz, airspeed_ms)
             for time_s, frequency_hz, airspeed_ms, actual_target, phase in data
-            if abs(actual_target - target_hz) < 0.001
-            and phase in ("RAMPING", "STABILIZING", "MEASURING")
+            if abs(actual_target - target_hz) < 0.001 and phase in ("RAMPING", "STABILIZING", "MEASURING")
         ]
         if gain <= 0 or len(segment) < 12:
             item["status"] = "INSUFFICIENT_DATA"
@@ -266,26 +271,30 @@ def identify(rows, points):
         # dynamics remain in this effective model; do not filter it a second time.
         times = [sample[0] for sample in segment]
         duration = times[-1] - times[0]
-        intervals = [b-a for a, b in zip(times, times[1:])]
-        typical_dt = sorted(intervals)[len(intervals)//2]
-        completeness = min(1.0, (len(segment)-1)*typical_dt/duration)
-        max_delay = min(3.0, duration/4)
-        delays = [max_delay*j/20 for j in range(21)]
+        intervals = [b - a for a, b in zip(times, times[1:])]
+        typical_dt = sorted(intervals)[len(intervals) // 2]
+        completeness = min(1.0, (len(segment) - 1) * typical_dt / duration)
+        max_delay = min(3.0, duration / 4)
+        delays = [max_delay * j / 20 for j in range(21)]
 
         def input_intervals(delay_s):
             intervals = []
             for j in range(1, len(segment)):
-                left, right = times[j-1], times[j]
-                first = bisect_right(times, left-delay_s)
-                last = bisect_right(times, right-delay_s)
-                cuts = [left] + [t+delay_s for t in times[first:last]
-                                 if left < t+delay_s < right] + [right]
-                intervals.append([
-                    (end-start, airspeed_start+gain*((segment[index][1] if index >= 0
-                                                    else frequency_start)-frequency_start))
-                    for start, end in zip(cuts, cuts[1:])
-                    for index in [bisect_right(times, start-delay_s+1e-9)-1]
-                ])
+                left, right = times[j - 1], times[j]
+                first = bisect_right(times, left - delay_s)
+                last = bisect_right(times, right - delay_s)
+                cuts = [left] + [t + delay_s for t in times[first:last] if left < t + delay_s < right] + [right]
+                intervals.append(
+                    [
+                        (
+                            end - start,
+                            airspeed_start
+                            + gain * ((segment[index][1] if index >= 0 else frequency_start) - frequency_start),
+                        )
+                        for start, end in zip(cuts, cuts[1:])
+                        for index in [bisect_right(times, start - delay_s + 1e-9) - 1]
+                    ]
+                )
             return intervals
 
         def response(tau_s, inputs):
@@ -296,7 +305,7 @@ def identify(rows, points):
                 # Split each interval at delayed input changes, so ramps are never
                 # replaced by an ideal target-frequency step.
                 for dt_s, equilibrium in intervals:
-                    predicted = equilibrium + (predicted-equilibrium)*math.exp(-dt_s/tau_s)
+                    predicted = equilibrium + (predicted - equilibrium) * math.exp(-dt_s / tau_s)
                 values.append(predicted)
             return values
 
@@ -304,41 +313,56 @@ def identify(rows, points):
         for delay_s in delays:
             inputs = input_intervals(delay_s)
             for step in range(140):
-                tau_s = 0.05*1.06**step
+                tau_s = 0.05 * 1.06**step
                 values = response(tau_s, inputs)
-                mse = fmean((v-sample[2])**2 for v, sample in zip(values[1:], segment[1:]))
+                mse = fmean((v - sample[2]) ** 2 for v, sample in zip(values[1:], segment[1:]))
                 if best is None or mse < best[0]:
                     best = mse, tau_s, delay_s, values
         mse, tau_s, delay_s, predicted = best
         observed = [sample[2] for sample in segment[1:]]
         mean_observed = fmean(observed)
-        variance = fmean((value-mean_observed)**2 for value in observed)
-        r_squared = 1-mse/variance if variance > 1e-8 else None
-        residuals = [sample[2]-value for sample, value in zip(segment[1:], predicted[1:])]
+        variance = fmean((value - mean_observed) ** 2 for value in observed)
+        r_squared = 1 - mse / variance if variance > 1e-8 else None
+        residuals = [sample[2] - value for sample, value in zip(segment[1:], predicted[1:])]
         bias = fmean(residuals)
-        denominator = sum(value*value for value in residuals)
-        correlation = (sum(a*b for a,b in zip(residuals, residuals[1:]))/denominator
-                       if denominator > 1e-10 else 0.0)
-        warnings = ["Effective model includes the existing Pitot filter; no independent filter removal.",
-                    "Candidate only: independent validation and hardware commissioning are required."]
-        if completeness < 0.9 or max(intervals) > max(1.0, 5*typical_dt):
+        denominator = sum(value * value for value in residuals)
+        correlation = sum(a * b for a, b in zip(residuals, residuals[1:])) / denominator if denominator > 1e-10 else 0.0
+        warnings = [
+            "Effective model includes the existing Pitot filter; no independent filter removal.",
+            "Candidate only: independent validation and hardware commissioning are required.",
+        ]
+        if completeness < 0.9 or max(intervals) > max(1.0, 5 * typical_dt):
             warnings.append("Incomplete or gapped time series.")
         if delay_s == max_delay:
             warnings.append("Delay reached search boundary; L is not identifiable in this record.")
-        if duration < 4*tau_s:
+        if duration < 4 * tau_s:
             warnings.append("Record is too short to establish steady-state dynamics.")
         if abs(correlation) > 0.8:
             warnings.append("Strong residual correlation; inspect unmodeled dynamics.")
-        fit_ok = (r_squared is not None and r_squared >= 0.8 and completeness >= 0.9
-                  and duration >= 4*tau_s and delay_s != max_delay)
-        item.update(tau_s=round(tau_s,4), L_s=round(delay_s,4),
-            delay_identifiable=delay_s != max_delay, rmse_ms=round(math.sqrt(mse),4),
-            r2=round(r_squared,4) if r_squared is not None else None,
-            residual_bias_ms=round(bias,4), residual_lag1=round(correlation,4),
-            data_completeness=round(completeness,4), fit_acceptable=fit_ok,
-            warnings=warnings, status="CANDIDATE" if fit_ok else "REVIEW_REQUIRED",
-            trace=[dict(time_s=round(t-times[0],4), actual_hz=f, measured_ms=v, model_ms=y)
-                   for (t,f,v),y in zip(segment,predicted)])
+        fit_ok = (
+            r_squared is not None
+            and r_squared >= 0.8
+            and completeness >= 0.9
+            and duration >= 4 * tau_s
+            and delay_s != max_delay
+        )
+        item.update(
+            tau_s=round(tau_s, 4),
+            L_s=round(delay_s, 4),
+            delay_identifiable=delay_s != max_delay,
+            rmse_ms=round(math.sqrt(mse), 4),
+            r2=round(r_squared, 4) if r_squared is not None else None,
+            residual_bias_ms=round(bias, 4),
+            residual_lag1=round(correlation, 4),
+            data_completeness=round(completeness, 4),
+            fit_acceptable=fit_ok,
+            warnings=warnings,
+            status="CANDIDATE" if fit_ok else "REVIEW_REQUIRED",
+            trace=[
+                dict(time_s=round(t - times[0], 4), actual_hz=f, measured_ms=v, model_ms=y)
+                for (t, f, v), y in zip(segment, predicted)
+            ],
+        )
         item["candidate_pi"] = simc_parameters(gain, tau_s, delay_s, 1.0)
         item["simulation"] = simulate_candidate(gain, tau_s, delay_s, item["candidate_pi"])
 
@@ -360,8 +384,19 @@ def analyze_calibration_folder(folder):
         points = list(csv.DictReader(file))
     result = identify(rows, points)
     (folder / "dynamics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    fields = ("target_hz", "status", "K_ms_per_hz", "tau_s", "L_s", "rmse_ms", "r2",
-              "data_completeness", "model_valid", "hardware_commissioned", "warnings")
+    fields = (
+        "target_hz",
+        "status",
+        "K_ms_per_hz",
+        "tau_s",
+        "L_s",
+        "rmse_ms",
+        "r2",
+        "data_completeness",
+        "model_valid",
+        "hardware_commissioned",
+        "warnings",
+    )
     with (folder / "dynamic_transitions.csv").open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()

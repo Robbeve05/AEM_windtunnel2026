@@ -52,17 +52,18 @@ class ReynoldsCalculationTests(unittest.TestCase):
 
     def test_model_requires_paired_finite_numeric_metadata(self):
         self.assertIsNone(Setpoint(airspeed_ms=10).requested_reynolds)
-        for metadata in ({'requested_reynolds': 100000}, {'chord_mm': 100},
-                         {'requested_reynolds': math.nan, 'chord_mm': 100},
-                         {'requested_reynolds': True, 'chord_mm': 100}):
+        for metadata in (
+            {'requested_reynolds': 100000},
+            {'chord_mm': 100},
+            {'requested_reynolds': math.nan, 'chord_mm': 100},
+            {'requested_reynolds': True, 'chord_mm': 100},
+        ):
             with self.assertRaises(ValueError):
                 Setpoint(airspeed_ms=10, **metadata)
 
     def test_actual_reynolds_uses_measurement_and_invalid_environment_stays_blank(self):
-        context = dict(requested_reynolds=100000, chord_mm=100, chord_m=0.1,
-                       applied_airspeed_setpoint_ms=14.804)
-        env = dict(valid=True, temperature_c=20, air_density_kg_m3=1.225,
-                   dynamic_viscosity_pa_s=viscosity(20))
+        context = dict(requested_reynolds=100000, chord_mm=100, chord_m=0.1, applied_airspeed_setpoint_ms=14.804)
+        env = dict(valid=True, temperature_c=20, air_density_kg_m3=1.225, dynamic_viscosity_pa_s=viscosity(20))
         row = annotate_sample({'airspeed_ms': 8}, context, env)
         self.assertAlmostEqual(row['actual_reynolds'], actual_reynolds(8, 100, 20, 1.225))
         self.assertNotEqual(row['actual_reynolds'], row['requested_reynolds'])
@@ -79,22 +80,36 @@ class FakeESP32:
         self.close = AsyncMock()
 
     def snapshot(self):
-        return dict(self.frame, connected=self.fresh, stale=not self.fresh,
-                    connection_status='ONLINE' if self.fresh else 'OFFLINE')
+        return dict(
+            self.frame,
+            connected=self.fresh,
+            stale=not self.fresh,
+            connection_status='ONLINE' if self.fresh else 'OFFLINE',
+        )
 
 
 class ReynoldsAPITests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.base = Path(self.temp.name)
-        (self.base/'config').mkdir()
-        config = json.loads((main.BASE/'config/config.json').read_text())
+        (self.base / 'config').mkdir()
+        config = json.loads((main.BASE / 'config/config.json').read_text())
         config.update(simulation=False, simulate_usb=True)
-        (self.base/'config/config.json').write_text(json.dumps(config))
+        (self.base / 'config/config.json').write_text(json.dumps(config))
         self.controller = main.Controller(self.base)
-        self.frame = dict(state='READY', mode='AUTO', sensor_ok=1, motor_ok=1, fault='NONE',
-                          temperature_c=20.0, air_density=1.225, pv=10.0, sp=0.0,
-                          sample_seq=1, pressure_pa=61.25)
+        self.frame = dict(
+            state='READY',
+            mode='AUTO',
+            sensor_ok=1,
+            motor_ok=1,
+            fault='NONE',
+            temperature_c=20.0,
+            air_density=1.225,
+            pv=10.0,
+            sp=0.0,
+            sample_seq=1,
+            pressure_pa=61.25,
+        )
         self.esp32 = FakeESP32(self.frame)
         self.controller.esp32 = self.esp32
         self.controller.esp32_frame = self.frame
@@ -113,8 +128,11 @@ class ReynoldsAPITests(unittest.TestCase):
         self.temp.cleanup()
 
     def payload(self, reynolds=100000, chord=100, density=1.225, temperature=20):
-        return dict(airspeed_ms=required_airspeed(reynolds, chord, temperature, density),
-                    requested_reynolds=reynolds, chord_mm=chord)
+        return dict(
+            airspeed_ms=required_airspeed(reynolds, chord, temperature, density),
+            requested_reynolds=reynolds,
+            chord_mm=chord,
+        )
 
     def apply(self, payload=None):
         return self.client.post('/api/tunnel/setpoint', json=payload or self.payload())
@@ -147,6 +165,7 @@ class ReynoldsAPITests(unittest.TestCase):
 
     def test_simulated_sensor_values_do_not_start_simulator_or_send_hardware_commands(self):
         from backend.simulator import Simulator
+
         self.controller.simulation = True
         self.controller.esp32_mode = False
         self.controller.tunnel = Simulator(self.controller.config)
@@ -163,15 +182,20 @@ class ReynoldsAPITests(unittest.TestCase):
         self.frame.pop('temperature_c')
         self.assertEqual(self.apply().status_code, 400)
         self.frame['temperature_c'] = 20
-        self.controller.last_valid_sample_monotonic = time.monotonic()-1.1
+        self.controller.last_valid_sample_monotonic = time.monotonic() - 1.1
         self.assertEqual(self.apply().status_code, 400)
         self.esp32.command.assert_not_awaited()
         sample = self.controller._hardware_sample({'airspeed_ms': 10, 'pressure_pa': 61.25}, time.monotonic())
         self.assertIsNone(sample['temperature_c'])
 
     def test_no_apply_on_stale_sensor_non_auto_or_non_ready(self):
-        for key, value in (('sensor_ok', 0), ('mode', 'MANUAL'), ('state', 'RUNNING'),
-                           ('state', 'STOP'), ('state', 'FAULT')):
+        for key, value in (
+            ('sensor_ok', 0),
+            ('mode', 'MANUAL'),
+            ('state', 'RUNNING'),
+            ('state', 'STOP'),
+            ('state', 'FAULT'),
+        ):
             original = self.frame[key]
             self.frame[key] = value
             self.assertEqual(self.apply().status_code, 400)
@@ -181,9 +205,12 @@ class ReynoldsAPITests(unittest.TestCase):
         self.esp32.command.assert_not_awaited()
 
     def test_limits_mismatch_and_failed_ack_do_not_store_context(self):
-        for payload in (dict(airspeed_ms=40, requested_reynolds=1000000, chord_mm=100),
-                        dict(airspeed_ms=1, requested_reynolds=100000, chord_mm=100),
-                        dict(airspeed_ms=40.01), dict(airspeed_ms=1, requested_reynolds=0, chord_mm=100)):
+        for payload in (
+            dict(airspeed_ms=40, requested_reynolds=1000000, chord_mm=100),
+            dict(airspeed_ms=1, requested_reynolds=100000, chord_mm=100),
+            dict(airspeed_ms=40.01),
+            dict(airspeed_ms=1, requested_reynolds=0, chord_mm=100),
+        ):
             self.assertIn(self.apply(payload).status_code, (400, 422))
         self.esp32.command.assert_not_awaited()
         self.esp32.command.side_effect = ValueError('Drive did not acknowledge setpoint')
@@ -219,7 +246,7 @@ class ReynoldsAPITests(unittest.TestCase):
         stopped = self.client.post('/api/measurement/stop')
         self.assertEqual(stopped.status_code, 200, stopped.text)
         identifier = started['id']
-        detail = self.client.get('/api/measurements/'+identifier).json()
+        detail = self.client.get('/api/measurements/' + identifier).json()
         expected = actual_reynolds(10, 100, 20, 1.225)
         for filename in ('raw_data.csv', 'processed_data.csv'):
             response = self.client.get(f'/api/measurements/{identifier}/files/{filename}')
@@ -236,9 +263,9 @@ class ReynoldsAPITests(unittest.TestCase):
             self.assertEqual(float(row['measured_airspeed_ms']), 10)
         self.assertAlmostEqual(detail['metadata']['last_reynolds_sample']['actual_reynolds'], expected)
         self.assertEqual(detail['metadata']['reynolds_setpoint']['requested_reynolds'], 100000)
-        self.assertEqual(self.client.post('/api/storage/export/'+identifier).status_code, 200)
-        exported = self.controller.storage.usb/identifier
-        metadata = json.loads((exported/'experiment.json').read_text())
+        self.assertEqual(self.client.post('/api/storage/export/' + identifier).status_code, 200)
+        exported = self.controller.storage.usb / identifier
+        metadata = json.loads((exported / 'experiment.json').read_text())
         self.assertAlmostEqual(metadata['last_reynolds_sample']['actual_reynolds'], expected)
         reloaded = Measurements(self.controller.measurements.root, self.controller.config)
         self.assertEqual(reloaded.list()[0]['reynolds_setpoint']['chord_mm'], 100)

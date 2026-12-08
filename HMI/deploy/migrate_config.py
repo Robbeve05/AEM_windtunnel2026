@@ -4,6 +4,7 @@ Standard-library only: runs before the Pi virtualenv/dependencies are installed.
 The only defaults are those in HMI/config/config.json at Git HEAD; never keep
 another hidden set of runtime defaults here. Preserve local site customizations.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -56,7 +57,8 @@ def migrate_config(defaults: dict, existing: dict) -> dict:
     if airspeed > validated_airspeed:
         if "graph_max_airspeed_ms" not in existing:
             result["graph_max_airspeed_ms"] = max(
-                validated_airspeed, airspeed,
+                validated_airspeed,
+                airspeed,
                 float(defaults["graph_max_airspeed_ms"]),
             )
         result["max_airspeed_ms"] = validated_airspeed
@@ -67,8 +69,9 @@ def migrate_config(defaults: dict, existing: dict) -> dict:
         )
     min_hz = float(result["min_manual_frequency_hz"])
     max_hz = float(result["max_manual_frequency_hz"])
-    if not (float(defaults["min_manual_frequency_hz"]) <= min_hz < max_hz <=
-            float(defaults["max_manual_frequency_hz"])):
+    if not (
+        float(defaults["min_manual_frequency_hz"]) <= min_hz < max_hz <= float(defaults["max_manual_frequency_hz"])
+    ):
         raise ValueError("manual frequency range must stay within 10–50 Hz")
     cal = result["calibration_defaults"]
     if not (min_hz <= float(cal["start_hz"]) < float(cal["end_hz"]) <= max_hz):
@@ -88,15 +91,15 @@ def migrate_file(config_file: Path, repository: Path) -> None:
     # has been replaced by the site's saved config.json.
     canonical = subprocess.check_output(
         ["git", "-C", str(repository), "show", "HEAD:HMI/config/config.json"],
-        text=True, encoding="utf-8",
+        text=True,
+        encoding="utf-8",
     )
     defaults = json.loads(canonical)
     saved = json.loads(config_file.read_text(encoding="utf-8"))
     upgraded = migrate_config(defaults, saved)
     encoded = json.dumps(upgraded, indent=2, ensure_ascii=False) + "\n"
     # Validate first; atomic replace only on success.
-    descriptor, temp = tempfile.mkstemp(prefix=".hmi-config-", suffix=".json",
-                                      dir=str(config_file.parent))
+    descriptor, temp = tempfile.mkstemp(prefix=".hmi-config-", suffix=".json", dir=str(config_file.parent))
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(encoded)

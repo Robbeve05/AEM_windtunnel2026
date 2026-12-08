@@ -18,8 +18,9 @@ def save_json(path: Path, value: dict) -> None:
     # and retry only sharing/access errors, with a finite deadline.
     temp = None
     try:
-        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
-                                         prefix=path.name+'.', suffix='.tmp', delete=False) as stream:
+        with tempfile.NamedTemporaryFile(
+            mode='w', encoding='utf-8', dir=path.parent, prefix=path.name + '.', suffix='.tmp', delete=False
+        ) as stream:
             temp = Path(stream.name)
             json.dump(value, stream, indent=2, allow_nan=False)
             stream.flush()
@@ -31,7 +32,7 @@ def save_json(path: Path, value: dict) -> None:
             except PermissionError as exc:
                 if getattr(exc, 'winerror', None) not in (5, 32, 33) or attempt == 9:
                     raise
-                time.sleep(min(.01*(attempt+1), .05))
+                time.sleep(min(0.01 * (attempt + 1), 0.05))
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)
@@ -84,11 +85,21 @@ class Measurements:
         identifier = now.strftime('%Y-%m-%d_%H-%M-%S_%f_') + clean + '_' + uuid4().hex[:6]
         self.folder = self.root / identifier
         self.folder.mkdir()
-        self.meta = dict(id=identifier, name=name, timestamp=now.isoformat(), state='RECORDING',
-                         samples=0, duration_s=0, average_airspeed_ms=0, exported=False,
-                         recording_rate_hz=recording_rate_hz,
-                         reynolds_setpoint=dict(reynolds_setpoint) if reynolds_setpoint else None,
-                         pressure_reference='pitot differential Pa', sensor='SIMULATED' if self.config.simulation else 'ASPD-4525 via ESP32 Ethernet', config=self.config.model_dump())
+        self.meta = dict(
+            id=identifier,
+            name=name,
+            timestamp=now.isoformat(),
+            state='RECORDING',
+            samples=0,
+            duration_s=0,
+            average_airspeed_ms=0,
+            exported=False,
+            recording_rate_hz=recording_rate_hz,
+            reynolds_setpoint=dict(reynolds_setpoint) if reynolds_setpoint else None,
+            pressure_reference='pitot differential Pa',
+            sensor='SIMULATED' if self.config.simulation else 'ASPD-4525 via ESP32 Ethernet',
+            config=self.config.model_dump(),
+        )
         self.started = time.monotonic()
         self.first_recorded_monotonic = None
         self.last_recorded_monotonic = None
@@ -97,13 +108,51 @@ class Measurements:
         self.error = None
         try:
             save_json(self.folder / 'experiment.json', self.meta)
-            raw = self._writer('raw_data.csv', ['host_timestamp', 'timestamp_ms', 'state', 'airspeed_ms', 'airspeed_kmh',
-                               'differential_pressure_pa', 'dynamic_pressure_pa', 'temperature_c',
-                               'flow_stability_pct', 'flow_mean_ms', 'flow_std_ms', 'flow_min_ms', 'flow_max_ms',
-                               'static_pressure_pa', 'fan_output_pct', 'angle_of_attack_deg', 'pressure_pa', 'taps_seq', 'taps_age_ms', 'taps_valid', 'taps_new', 'errors', *REYNOLDS_FIELDS])
-            processed = self._writer('processed_data.csv', ['host_timestamp', 'timestamp_ms', 'airspeed_ms', 'airspeed_kmh',
-                                     'dynamic_pressure_pa', 'temperature_c', 'flow_stability_pct', 'flow_mean_ms',
-                                     'flow_std_ms', 'flow_min_ms', 'flow_max_ms', *REYNOLDS_FIELDS])
+            raw = self._writer(
+                'raw_data.csv',
+                [
+                    'host_timestamp',
+                    'timestamp_ms',
+                    'state',
+                    'airspeed_ms',
+                    'airspeed_kmh',
+                    'differential_pressure_pa',
+                    'dynamic_pressure_pa',
+                    'temperature_c',
+                    'flow_stability_pct',
+                    'flow_mean_ms',
+                    'flow_std_ms',
+                    'flow_min_ms',
+                    'flow_max_ms',
+                    'static_pressure_pa',
+                    'fan_output_pct',
+                    'angle_of_attack_deg',
+                    'pressure_pa',
+                    'taps_seq',
+                    'taps_age_ms',
+                    'taps_valid',
+                    'taps_new',
+                    'errors',
+                    *REYNOLDS_FIELDS,
+                ],
+            )
+            processed = self._writer(
+                'processed_data.csv',
+                [
+                    'host_timestamp',
+                    'timestamp_ms',
+                    'airspeed_ms',
+                    'airspeed_kmh',
+                    'dynamic_pressure_pa',
+                    'temperature_c',
+                    'flow_stability_pct',
+                    'flow_mean_ms',
+                    'flow_std_ms',
+                    'flow_min_ms',
+                    'flow_max_ms',
+                    *REYNOLDS_FIELDS,
+                ],
+            )
             self.raw, self.processed = raw, processed
             self.state = 'RECORDING'
         except Exception as exc:
@@ -123,10 +172,7 @@ class Measurements:
             return False
         now = time.monotonic() if received_at is None else received_at
         minimum_interval = 1.0 / self.meta['recording_rate_hz']
-        if (
-            self.last_recorded_monotonic is not None
-            and now - self.last_recorded_monotonic + 1e-9 < minimum_interval
-        ):
+        if self.last_recorded_monotonic is not None and now - self.last_recorded_monotonic + 1e-9 < minimum_interval:
             return False
         row = {key: sample.get(key) for key in self.raw.fieldnames}
         row['pressure_pa'] = json.dumps(sample.get('pressure_pa', []))
@@ -187,9 +233,12 @@ class Measurements:
         try:
             self._close()
             self.elapsed = time.monotonic() - self.started
-            self.meta.update(state='COMPLETED', duration_s=self.elapsed,
-                             average_airspeed_ms=self.total_speed / max(1, self.meta['samples']),
-                             actual_sample_rate_hz=self._actual_sample_rate_hz())
+            self.meta.update(
+                state='COMPLETED',
+                duration_s=self.elapsed,
+                average_airspeed_ms=self.total_speed / max(1, self.meta['samples']),
+                actual_sample_rate_hz=self._actual_sample_rate_hz(),
+            )
             save_json(self.folder / 'experiment.json', self.meta)
             # Simulation exports are separate from uncommissioned real pressure taps.
             if self.meta['config'].get('simulation'):
@@ -209,8 +258,11 @@ class Measurements:
         return folder
 
     def list(self):
-        return sorted([json.loads(p.read_text(encoding='utf-8')) for p in self.root.glob('*/experiment.json')],
-                      key=lambda m: m['timestamp'], reverse=True)
+        return sorted(
+            [json.loads(p.read_text(encoding='utf-8')) for p in self.root.glob('*/experiment.json')],
+            key=lambda m: m['timestamp'],
+            reverse=True,
+        )
 
     def detail(self, identifier):
         folder = self.folder_for(identifier)
@@ -237,9 +289,11 @@ class Measurements:
         counts = [0 for _ in taps]
         with (folder / 'raw_data.csv').open(encoding='utf-8', newline='') as stream:
             for row in csv.DictReader(stream):
-                sample = dict(airspeed_ms=float(row['airspeed_ms']),
+                sample = dict(
+                    airspeed_ms=float(row['airspeed_ms']),
                     static_pressure_pa=float(row['static_pressure_pa']) if row['static_pressure_pa'] else None,
-                    pressure_pa=json.loads(row['pressure_pa']))
+                    pressure_pa=json.loads(row['pressure_pa']),
+                )
                 if sample['static_pressure_pa'] is None:
                     continue
                 for i, point in enumerate(calculate_cp(sample, taps, density)):
@@ -247,11 +301,13 @@ class Measurements:
                         totals[i] += point['cp']
                         pressures[i] += point['pressure_pa']
                         counts[i] += 1
-        curve = [dict(**tap, pressure_pa=pressures[i]/counts[i],
-                      cp=totals[i]/counts[i])
-                 for i, tap in enumerate(taps) if counts[i]]
+        curve = [
+            dict(**tap, pressure_pa=pressures[i] / counts[i], cp=totals[i] / counts[i])
+            for i, tap in enumerate(taps)
+            if counts[i]
+        ]
         with (folder / 'cp_curve.csv').open('w', encoding='utf-8', newline='') as stream:
-            writer = csv.DictWriter(stream, fieldnames=['name','x_c','surface','pressure_pa','cp'])
+            writer = csv.DictWriter(stream, fieldnames=['name', 'x_c', 'surface', 'pressure_pa', 'cp'])
             writer.writeheader()
             writer.writerows(curve)
         return curve

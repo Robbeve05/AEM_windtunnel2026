@@ -5,6 +5,7 @@ Copy an ESP-IDF/PlatformIO built firmware.bin to Pi staging with SHA-256 metadat
 Actual OTA requires a separately reviewed ESP32 OTA receiver, signed/authenticated
 update channel, dual OTA partitions and hardware maintenance interlocks.
 """
+
 import argparse
 import hashlib
 import json

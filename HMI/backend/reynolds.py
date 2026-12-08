@@ -3,12 +3,19 @@
 Sutherland constants: US Standard Atmosphere 1976, equation 51:
 https://www.ngdc.noaa.gov/stp/space-weather/online-publications/miscellaneous/us-standard-atmosphere-1976/us-standard-atmosphere_st76-1562_noaa.pdf
 """
+
 import math
 
 REYNOLDS_FIELDS = (
-    'requested_reynolds', 'actual_reynolds', 'chord_mm', 'chord_m',
-    'reynolds_temperature_c', 'reynolds_air_density_kg_m3',
-    'dynamic_viscosity_pa_s', 'applied_airspeed_setpoint_ms', 'measured_airspeed_ms',
+    'requested_reynolds',
+    'actual_reynolds',
+    'chord_mm',
+    'chord_m',
+    'reynolds_temperature_c',
+    'reynolds_air_density_kg_m3',
+    'dynamic_viscosity_pa_s',
+    'applied_airspeed_setpoint_ms',
+    'measured_airspeed_ms',
 )
 
 
@@ -77,17 +84,25 @@ def annotate_sample(sample, context, environment):
     result['measured_airspeed_ms'] = sample.get('airspeed_ms')
     if not context:
         return result
-    result.update(requested_reynolds=context['requested_reynolds'],
-                  chord_mm=context['chord_mm'], chord_m=context['chord_m'],
-                  applied_airspeed_setpoint_ms=context['applied_airspeed_setpoint_ms'])
+    result.update(
+        requested_reynolds=context['requested_reynolds'],
+        chord_mm=context['chord_mm'],
+        chord_m=context['chord_m'],
+        applied_airspeed_setpoint_ms=context['applied_airspeed_setpoint_ms'],
+    )
     if environment.get('valid'):
-        result.update(reynolds_temperature_c=environment['temperature_c'],
-                      reynolds_air_density_kg_m3=environment['air_density_kg_m3'],
-                      dynamic_viscosity_pa_s=environment['dynamic_viscosity_pa_s'])
+        result.update(
+            reynolds_temperature_c=environment['temperature_c'],
+            reynolds_air_density_kg_m3=environment['air_density_kg_m3'],
+            dynamic_viscosity_pa_s=environment['dynamic_viscosity_pa_s'],
+        )
         try:
             result['actual_reynolds'] = actual_reynolds(
-                sample.get('airspeed_ms'), context['chord_mm'], environment['temperature_c'],
-                environment['air_density_kg_m3'])
+                sample.get('airspeed_ms'),
+                context['chord_mm'],
+                environment['temperature_c'],
+                environment['air_density_kg_m3'],
+            )
         except ValueError:
             pass
     return result

@@ -40,32 +40,35 @@ class WorkflowTests(unittest.TestCase):
 
     def test_full_workflow_and_independent_controls(self):
         self.controller.simulation = False
-        self.assertEqual(self.client.post('/api/measurement/start', json={'name':'Test'}).status_code, 400)
-        self.assertEqual(self.client.post('/api/tunnel/setpoint', json={'airspeed_ms':41}).status_code, 400)
-        self.assertEqual(self.client.post('/api/measurement/start', json={'name':'../bad'}).status_code, 422)
+        self.assertEqual(self.client.post('/api/measurement/start', json={'name': 'Test'}).status_code, 400)
+        self.assertEqual(self.client.post('/api/tunnel/setpoint', json={'airspeed_ms': 41}).status_code, 400)
+        self.assertEqual(self.client.post('/api/measurement/start', json={'name': '../bad'}).status_code, 422)
         self.controller.simulation = True
-        self.post('tunnel/setpoint', {'airspeed_ms':1})
+        self.post('tunnel/setpoint', {'airspeed_ms': 1})
         self.post('tunnel/start')
         # Drive the physics deterministically rather than waiting for spin-up.
         self.controller.tunnel.read(20)
         self.assertEqual(self.controller.tunnel.state, 'RUNNING')
-        self.post('tunnel/setpoint', {'airspeed_ms':15})
+        self.post('tunnel/setpoint', {'airspeed_ms': 15})
         self.controller.tunnel.read(20)
-        started = self.post('measurement/start', {'name':'Verification_Run_01'})
-        self.assertEqual(self.client.post('/api/measurement/start', json={'name':'Duplicate'}).status_code, 400)
-        time.sleep(.25)
+        started = self.post('measurement/start', {'name': 'Verification_Run_01'})
+        self.assertEqual(self.client.post('/api/measurement/start', json={'name': 'Duplicate'}).status_code, 400)
+        time.sleep(0.25)
         # Physical-only STOP applies in both live and simulation API routes.
         self.assertEqual(self.client.post('/api/tunnel/stop').status_code, 400)
         self.assertEqual(self.controller.measurements.state, 'RECORDING')
         result = self.post('measurement/stop')
         self.assertGreater(result['samples'], 0)
         folder = self.controller.measurements.folder_for(started['id'])
-        self.assertEqual({p.name for p in folder.iterdir()}, {'raw_data.csv','processed_data.csv','cp_curve.csv','experiment.json'})
+        self.assertEqual(
+            {p.name for p in folder.iterdir()},
+            {'raw_data.csv', 'processed_data.csv', 'cp_curve.csv', 'experiment.json'},
+        )
         with (folder / 'raw_data.csv').open() as stream:
             rows = list(csv.DictReader(stream))
         self.assertEqual(len(rows), result['samples'])
         self.assertIn('host_timestamp', rows[0])
-        curve = self.post(f"measurements/{started['id']}/cp", {'air_density':1.2})
+        curve = self.post(f"measurements/{started['id']}/cp", {'air_density': 1.2})
         self.assertTrue(all(p['cp'] is not None for p in curve))
         self.post('storage/export/' + started['id'])
         self.assertTrue((self.controller.storage.usb / started['id'] / 'raw_data.csv').exists())
@@ -75,14 +78,13 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/storage/export/' + started['id']).status_code, 400)
         self.post('storage/reconnect')
         self.post('storage/export-all')
-        self.assertEqual(self.client.get('/api/measurements/' + started['id']).status_code,200)
+        self.assertEqual(self.client.get('/api/measurements/' + started['id']).status_code, 200)
 
     def test_dynamic_tuning_endpoint_is_advisory_and_keeps_saved_fit(self):
         identifier = '20261107T120000-abcdef12'
         folder = self.controller.calibration.directory / identifier
         folder.mkdir(parents=True)
-        fit = dict(advisory_only=True, transitions=[dict(K_ms_per_hz=0.8, tau_s=2, L_s=0.2,
-                                                       model_valid=False)])
+        fit = dict(advisory_only=True, transitions=[dict(K_ms_per_hz=0.8, tau_s=2, L_s=0.2, model_valid=False)])
         path = folder / 'dynamics.json'
         path.write_text(json.dumps(fit), encoding='utf-8')
         result = self.client.get(f'/api/calibration/fan/runs/{identifier}/dynamics?lambda_s=0.8')
@@ -92,8 +94,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(candidate['ti_s'], 2)
         self.assertEqual(json.loads(path.read_text()), fit)
         for value in ('nan', 'inf', '0', '-1', '61'):
-            self.assertEqual(self.client.get(
-                f'/api/calibration/fan/runs/{identifier}/dynamics?lambda_s={value}').status_code, 400)
+            self.assertEqual(
+                self.client.get(f'/api/calibration/fan/runs/{identifier}/dynamics?lambda_s={value}').status_code, 400
+            )
         del fit['transitions'][0]['L_s']
         path.write_text(json.dumps(fit), encoding='utf-8')
         legacy = self.client.get(f'/api/calibration/fan/runs/{identifier}/dynamics')
@@ -101,12 +104,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('candidate_pi', legacy.json()['transitions'][0])
 
     def test_simulated_cp_and_real_cp_gate(self):
-        self.controller.config.pressure_taps = [Tap(
-            name='p1', x_c=0.5, surface='upper')]
+        self.controller.config.pressure_taps = [Tap(name='p1', x_c=0.5, surface='upper')]
         m = self.controller.measurements
         m.start('Simulated_Cp', 25)
-        m.append(dict(airspeed_ms=10.0, static_pressure_pa=100000,
-                      pressure_pa=[99950], errors=[]), 10.0)
+        m.append(dict(airspeed_ms=10.0, static_pressure_pa=100000, pressure_pa=[99950], errors=[]), 10.0)
         result = m.stop()
         curve = m.recalculate(result['id'], 1.0)
         self.assertEqual(len(curve), 1)
@@ -125,7 +126,7 @@ class WorkflowTests(unittest.TestCase):
         for _ in range(2):
             with self.client.websocket_connect('/ws/live') as socket:
                 frame = socket.receive_json()
-                self.assertIn('measurement',frame)
+                self.assertIn('measurement', frame)
                 self.assertTrue(frame['simulation'])
 
     def test_pressure_filter_setting_persists_and_validates(self):
@@ -135,8 +136,7 @@ class WorkflowTests(unittest.TestCase):
         saved = json.loads((self.base / 'config/config.json').read_text())
         self.assertEqual(saved['filter_cutoff_hz'], 2.5)
         self.assertEqual(self.client.get('/api/status').json()['pressure_filter']['configured_cutoff_hz'], 2.5)
-        self.assertEqual(self.client.post('/api/settings/pressure-filter',
-                        json={'cutoff_hz': 10.1}).status_code, 422)
+        self.assertEqual(self.client.post('/api/settings/pressure-filter', json={'cutoff_hz': 10.1}).status_code, 422)
 
     def test_recording_rate_limits_only_saved_samples(self):
         measurements = self.controller.measurements
@@ -160,9 +160,7 @@ class WorkflowTests(unittest.TestCase):
         result = measurements.stop()
         self.assertAlmostEqual(result['actual_sample_rate_hz'], 25.0)
 
-        response = self.client.get(
-            f"/api/measurements/{started['id']}/files/raw_data.csv"
-        )
+        response = self.client.get(f"/api/measurements/{started['id']}/files/raw_data.csv")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(len(response.text.splitlines()), 206)
         self.controller.storage.export(started['id'])
@@ -179,32 +177,31 @@ class WorkflowTests(unittest.TestCase):
         )
 
     def test_cp_and_recovery(self):
-        tap = [{'name':'P1','surface':'upper','x_c':.2}]
-        sample = dict(airspeed_ms=10,static_pressure_pa=100000,pressure_pa=[99950])
-        self.assertEqual(calculate_cp(sample,tap,1)[0]['cp'],-1)
+        tap = [{'name': 'P1', 'surface': 'upper', 'x_c': 0.2}]
+        sample = dict(airspeed_ms=10, static_pressure_pa=100000, pressure_pa=[99950])
+        self.assertEqual(calculate_cp(sample, tap, 1)[0]['cp'], -1)
         sample['airspeed_ms'] = 0
-        self.assertIsNone(calculate_cp(sample,tap,1)[0]['cp'])
+        self.assertIsNone(calculate_cp(sample, tap, 1)[0]['cp'])
         # Test interrupted-file recovery in isolation. Closing the live controller's
         # files races its background acquisition thread and contaminates later tests.
         interrupted = Measurements(self.base / 'interrupted', self.controller.config)
         interrupted.start('Interrupted')
         interrupted._close()
         recovered = Measurements(interrupted.root, self.controller.config)
-        self.assertEqual(recovered.list()[0]['state'],'ERROR')
+        self.assertEqual(recovered.list()[0]['state'], 'ERROR')
         with self.assertRaises(ValueError):
             recovered.folder_for('../outside')
 
     def test_calibration_routes_and_40_limit(self):
-        self.assertEqual(self.client.post('/api/tunnel/setpoint',json={'airspeed_ms':40}).status_code,200)
-        self.assertEqual(self.client.post('/api/tunnel/setpoint',json={'airspeed_ms':40.1}).status_code,400)
-        self.assertEqual(self.client.get('/api/calibration/fan/status').json()['state'],'IDLE')
-        self.assertEqual(self.client.get('/api/calibration/fan/runs').json(),[])
-        self.assertEqual(self.client.post('/api/calibration/fan/prepare',json={}).status_code,400)
-        self.assertEqual(self.client.post('/api/calibration/fan/reset').status_code,400)
-        self.assertEqual(self.client.get('/api/calibration/fan/runs/invalid/files/calibration.json').status_code,400)
+        self.assertEqual(self.client.post('/api/tunnel/setpoint', json={'airspeed_ms': 40}).status_code, 200)
+        self.assertEqual(self.client.post('/api/tunnel/setpoint', json={'airspeed_ms': 40.1}).status_code, 400)
+        self.assertEqual(self.client.get('/api/calibration/fan/status').json()['state'], 'IDLE')
+        self.assertEqual(self.client.get('/api/calibration/fan/runs').json(), [])
+        self.assertEqual(self.client.post('/api/calibration/fan/prepare', json={}).status_code, 400)
+        self.assertEqual(self.client.post('/api/calibration/fan/reset').status_code, 400)
+        self.assertEqual(self.client.get('/api/calibration/fan/runs/invalid/files/calibration.json').status_code, 400)
         with self.client.websocket_connect('/ws/live') as ws:
-            self.assertIn('calibration',ws.receive_json())
-
+            self.assertIn('calibration', ws.receive_json())
 
     def test_graph_scale_can_exceed_motor_limit_without_changing_any_commands(self):
         self.assertEqual(self.controller.config.max_airspeed_ms, 40)
@@ -216,15 +213,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(persisted["graph_max_airspeed_ms"], 55)
         # Display-only setting must NOT permit an unsafe motor setpoint.
         self.assertEqual(self.controller.config.max_airspeed_ms, 40)
-        self.assertEqual(self.client.post("/api/tunnel/setpoint",
-                          json={"airspeed_ms": 41}).status_code, 400)
+        self.assertEqual(self.client.post("/api/tunnel/setpoint", json={"airspeed_ms": 41}).status_code, 400)
         for invalid in (0, 39.99, 120.01, 999):
-            self.assertEqual(self.client.post("/api/settings/graph-airspeed",
-                json={"graph_max_airspeed_ms": invalid}).status_code, 422)
+            self.assertEqual(
+                self.client.post("/api/settings/graph-airspeed", json={"graph_max_airspeed_ms": invalid}).status_code,
+                422,
+            )
         self.assertEqual(self.controller.config.graph_max_airspeed_ms, 55)
 
     def test_config_is_single_source_of_operating_limits(self):
         from backend.models import Config
+
         source = json.loads((main.BASE / 'config/config.json').read_text(encoding='utf-8'))
         model = Config.model_validate(source)
         self.assertEqual(model.max_airspeed_ms, 40)

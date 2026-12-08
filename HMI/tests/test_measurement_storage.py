@@ -10,7 +10,7 @@ from backend.measurements import save_json
 class AtomicStorageTests(unittest.TestCase):
     def test_transient_windows_reader_lock_retries_atomically(self):
         with tempfile.TemporaryDirectory() as root:
-            target = Path(root)/'experiment.json'
+            target = Path(root) / 'experiment.json'
             target.write_text('{"old": true}')
             replace = Path.replace
             calls = []
@@ -32,12 +32,11 @@ class AtomicStorageTests(unittest.TestCase):
 
     def test_persistent_denial_preserves_old_file_and_fails(self):
         with tempfile.TemporaryDirectory() as root:
-            target = Path(root)/'experiment.json'
+            target = Path(root) / 'experiment.json'
             target.write_text('{"old": true}')
             error = PermissionError('persistent denial')
             error.winerror = 5
-            with patch.object(Path, 'replace', side_effect=error) as replace, \
-                    patch('backend.measurements.time.sleep'):
+            with patch.object(Path, 'replace', side_effect=error) as replace, patch('backend.measurements.time.sleep'):
                 with self.assertRaises(PermissionError):
                     save_json(target, {'new': True})
             self.assertEqual(replace.call_count, 10)
