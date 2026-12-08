@@ -54,8 +54,9 @@ class WorkflowTests(unittest.TestCase):
         started = self.post('measurement/start', {'name': 'Verification_Run_01'})
         self.assertEqual(self.client.post('/api/measurement/start', json={'name': 'Duplicate'}).status_code, 400)
         time.sleep(0.25)
-        # Physical-only STOP applies in both live and simulation API routes.
-        self.assertEqual(self.client.post('/api/tunnel/stop').status_code, 400)
+        # A remote STOP stops the fan but leaves the recording running.
+        self.post('tunnel/stop')
+        self.assertEqual(self.controller.tunnel.state, 'STOPPING')
         self.assertEqual(self.controller.measurements.state, 'RECORDING')
         result = self.post('measurement/stop')
         self.assertGreater(result['samples'], 0)
@@ -119,8 +120,41 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.recalculate(result['id'], 1.0)
 
-    def test_no_remote_stop(self):
-        self.assertEqual(self.client.post('/api/tunnel/stop').status_code, 400)
+    def test_remote_stop_simulation(self):
+        self.post('tunnel/start')
+        self.controller.tunnel.read(20)
+        self.post('tunnel/stop')
+        self.assertIn(self.controller.tunnel.state, ('STOPPING', 'STOPPED'))
+        self.assertEqual(self.controller.events[0]['message'], 'Remote STOP requested')
+
+    def test_remote_stop_esp32_uses_controlled_stop_command(self):
+        sent = []
+
+        class FakeEsp32:
+            def __init__(self, error=None):
+                self.error = error
+
+            async def command(self, command):
+                sent.append(command)
+                if self.error is not None:
+                    raise self.error
+                return 'OK STOP_REQUESTED'
+
+        c = self.controller
+        with (
+            patch.object(c, 'simulation', False),
+            patch.object(c, 'esp32_mode', True),
+            patch.object(c, 'status', lambda: {'stub': True}),
+            patch.object(c, 'esp32', FakeEsp32()),
+        ):
+            self.assertEqual(self.client.post('/api/tunnel/stop').status_code, 200)
+            self.assertEqual(sent, ['STOP'])
+            for error in (ConnectionError('stale'), TimeoutError()):
+                c.esp32 = FakeEsp32(error)
+                result = self.client.post('/api/tunnel/stop')
+                self.assertEqual(result.status_code, 503)
+                self.assertIn('physical STOP', result.json()['detail'])
+        self.assertEqual(sent, ['STOP', 'STOP', 'STOP'])
 
     def test_websocket_reconnect(self):
         for _ in range(2):
@@ -248,7 +282,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotEqual(result.status_code, 200)
         self.assertEqual(self.client.post('/api/tunnel/mode', json={'mode': 'MANUAL'}).status_code, 400)
         self.assertEqual(self.client.post('/api/tunnel/start').status_code, 200)  # Simulator only.
-        self.assertEqual(self.client.post('/api/tunnel/stop').status_code, 400)
+        self.assertEqual(self.client.post('/api/tunnel/stop').status_code, 200)  # Remote STOP allowed.
 
 
 if __name__ == '__main__':

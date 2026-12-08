@@ -7,15 +7,21 @@ class AcquisitionOwnershipTests(unittest.TestCase):
     def test_single_producer_and_no_control_queue_feedback(self):
         control=(ROOT/'src/ControlTask.c').read_text()
         sensor=(ROOT/'src/SensorTask.c').read_text()
-        tasks=(ROOT/'src/ApplicationTasks.c').read_text()
+        queues=(ROOT/'src/TaskQueues.c').read_text()
         self.assertNotRegex(control,r'xQueuePeek\(\s*pitot_samples')
         self.assertEqual(len(re.findall(r'xQueueOverwrite\(pitot_samples',control)),1)
         self.assertNotIn('PressureSensors_PitotStep',sensor)
         self.assertNotIn('PressureSensors_Init',sensor)
         self.assertNotIn('pitot_samples',sensor)
         self.assertIn('xQueueOverwrite(pressure_taps',sensor)
-        self.assertIn('pitot_samples = xQueueCreate(1, sizeof(PitotSample))',tasks)
-        self.assertIn('pressure_taps = xQueueCreate(1, sizeof(PressureTapSample))',tasks)
+        # One-element latest-value queues from static storage (P3-02).
+        self.assertIn('#define LATEST TASK_QUEUE_LATEST_VALUE_LENGTH',queues)
+        self.assertIn('#define TASK_QUEUE_LATEST_VALUE_LENGTH 1u',
+                      (ROOT/'include/TaskQueues.h').read_text())
+        self.assertRegex(queues,r'pitot_samples = xQueueCreateStatic\(LATEST, sizeof\(PitotSample\)')
+        self.assertRegex(queues,
+                         r'pressure_taps = xQueueCreateStatic\(LATEST, sizeof\(PressureTapSample\)')
+        self.assertNotIn('xQueueCreate(',queues)
         # Changes to timer phases require their own timing analysis.
         self.assertIn('sensor_phase ? sensor_task_handle : control_task_handle',control)
         loop=control[control.index('void ControlTask('):]

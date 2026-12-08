@@ -24,7 +24,7 @@ Use `deploy/setup-pi-from-github.sh` for initial installation from `main`, or `d
 
 ## Physical safety
 
-Remote START/RESET are unavailable. ESP32 operational interlocks, drive commissioning, safety circuit and physical STOP remain authoritative. Successful GUI/API tests do not commission real hardware. OTA remains maintenance-gated.
+Remote START/RESET are unavailable. `POST /api/tunnel/stop` requests a controlled stop: with the ESP32 it sends `STOP`, which the firmware handles exactly like the physical STOP button; in simulation it stops the simulator. If the request cannot be delivered the API returns 503 and the operator must use the physical STOP button. A remote STOP is never an emergency stop. ESP32 operational interlocks, drive commissioning, safety circuit and physical STOP remain authoritative. Successful GUI/API tests do not commission real hardware. OTA remains maintenance-gated.
 
 ## API
 

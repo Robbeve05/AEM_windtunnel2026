@@ -36,8 +36,13 @@ SemaphoreHandle_t xSemaphoreCreateMutex(void)
 {
     return no_mutex ? NULL : CreateMutex(NULL, FALSE, NULL);
 }
+/* The serialization test raises the wait so host scheduling jitter cannot hit
+ * the production bound; the bounded-wait test uses the production value. */
+static DWORD lock_wait_floor_ms;
 BaseType_t xSemaphoreTake(SemaphoreHandle_t mutex, TickType_t wait)
 {
+    if (wait < lock_wait_floor_ms)
+        wait = lock_wait_floor_ms;
     return WaitForSingleObject(mutex, wait) == WAIT_OBJECT_0 ? pdTRUE : pdFALSE;
 }
 BaseType_t xSemaphoreGive(SemaphoreHandle_t mutex)
@@ -93,6 +98,52 @@ static DWORD WINAPI disable_thread(LPVOID unused)
     assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
     return 0;
 }
+static LONG holder_result = -1;
+static DWORD WINAPI holder_thread(LPVOID unused)
+{
+    (void)unused;
+    InterlockedExchange(&holder_result, DigitalOutputs_Set(true, (StatusIndicator){.red = true}));
+    return 0;
+}
+/* P3-08: the writer mutex wait is bounded. A timeout reports failure, still
+ * writes the DO1 de-energise image, drops an energise request, and the writer
+ * that held the lock does not report its image as acknowledged. */
+static void test_writer_lock_timeout(void)
+{
+    DigitalOutputStatus s;
+    assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
+    write_started = CreateEvent(NULL, TRUE, FALSE, NULL);
+    release_write = CreateEvent(NULL, TRUE, FALSE, NULL);
+    InterlockedExchange(&pause_write, 1);
+    HANDLE holder = CreateThread(NULL, 0, holder_thread, NULL, 0, NULL);
+    assert(WaitForSingleObject(write_started, 5000) == WAIT_OBJECT_0);
+    const LONG holder_write = writes;
+    const DWORD started = GetTickCount();
+    assert(!DigitalOutputs_Set(false, (StatusIndicator){0}));
+    assert(GetTickCount() - started < 1000u); /* bounded, not portMAX_DELAY */
+    assert(writes == holder_write + 1 && registers[writes - 1] == 1);
+    assert(!vfd_on(images[writes - 1]));
+    DigitalOutputs_GetStatus(&s);
+    assert(!s.confirmed_valid && !s.write_ack_valid && !s.vfd_acknowledged && !s.vfd_requested);
+    assert(s.last_event.reason == OUTPUT_ACK_MISSING);
+    /* An energise request is dropped while the lock is unavailable. */
+    const LONG before_energise = writes;
+    assert(!DigitalOutputs_Set(true, (StatusIndicator){0}));
+    assert(writes == before_energise + (SAFETY_IO_COMMISSIONED ? 0 : 1));
+    SetEvent(release_write);
+    assert(WaitForSingleObject(holder, 5000) == WAIT_OBJECT_0);
+    assert(holder_result == 0);
+    DigitalOutputs_GetStatus(&s);
+    assert(!s.confirmed_valid && !s.vfd_acknowledged && !s.vfd_requested);
+    CloseHandle(holder);
+    CloseHandle(write_started);
+    CloseHandle(release_write);
+    /* The next uncontended call rewrites and confirms the safe image. */
+    const LONG before_recovery = writes;
+    assert(DigitalOutputs_Set(false, (StatusIndicator){0}) && writes == before_recovery + 1);
+    DigitalOutputs_GetStatus(&s);
+    assert(s.confirmed_valid && !s.vfd_requested && !vfd_on(s.confirmed_image));
+}
 int main(void)
 {
     InitializeCriticalSection(&critical);
@@ -133,6 +184,7 @@ int main(void)
     DigitalOutputs_GetStatus(&s);
     assert(s.confirmed_image == 0xfdu);
     // A concurrent disable waits for the current I2C image write to finish.
+    lock_wait_floor_ms = 5000;
     write_started = CreateEvent(NULL, TRUE, FALSE, NULL);
     release_write = CreateEvent(NULL, TRUE, FALSE, NULL);
     InterlockedExchange(&pause_write, 1);
@@ -148,6 +200,7 @@ int main(void)
     DigitalOutputs_GetStatus(&s);
     assert(!s.vfd_requested && !vfd_on(s.confirmed_image));
     assert(s.confirmed_image == 0xffu);
+    lock_wait_floor_ms = 0;
     CloseHandle(enable);
     CloseHandle(disable);
     CloseHandle(write_started);
@@ -214,6 +267,7 @@ int main(void)
     DigitalOutputs_GetStatus(&s);
     assert(s.confirmed_valid && !s.vfd_requested && !s.vfd_acknowledged &&
            !vfd_on(s.confirmed_image));
+    test_writer_lock_timeout();
     // Failing direction setup never publishes initialized/confirmed outputs.
     fail_write = writes + 2;
     assert(!DigitalOutputs_Init());
@@ -222,6 +276,6 @@ int main(void)
            !DigitalOutputs_Set(true, (StatusIndicator){0}));
     assert(entered == exited && entered > 20);
     puts("PASS pin uniqueness, inactive output startup, DO1-only authorization, unassigned "
-         "DO2-DO4, serialized requests, initialization/write failures");
+         "DO2-DO4, serialized requests, initialization/write failures, bounded writer lock");
     return 0;
 }

@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../../../ESP32/src/ApplicationTasks.c"
+#include "../../../ESP32/src/TaskQueues.c"
 #include "../../../ESP32/src/InputHandlerTask.c"
 #include "../../../ESP32/src/SensorTask.c"
 
@@ -45,17 +46,32 @@ bool I2CBus_Init(void)
     hardware_stage = 2;
     return output_ok;
 }
-QueueHandle_t xQueueCreate(unsigned length, unsigned size)
+/* P3-02: every queue and the STOP_REQUEST group come from static storage. */
+QueueHandle_t xQueueCreateStatic(unsigned length, unsigned size, uint8_t *storage,
+                                 StaticQueue_t *buffer)
 {
     assert(hardware_stage == 2 && queue_count < 8 && task_count == 0);
-    assert(length == (queue_count == 2 ? 16u : 1u));
+    assert(length == (queue_count == 2 ? TASK_QUEUE_COMMANDS_LENGTH : TASK_QUEUE_LATEST_VALUE_LENGTH));
+    assert(length == (queue_count == 2 ? 16u : 1u) && storage != NULL && buffer != NULL);
     Queue *q = &queues[queue_count++];
     q->size = size;
     return q;
 }
+QueueHandle_t xQueueCreate(unsigned length, unsigned size)
+{
+    (void)length;
+    (void)size;
+    assert(!"queues are statically allocated");
+    return NULL;
+}
+EventGroupHandle_t xEventGroupCreateStatic(StaticEventGroup_t *buffer)
+{
+    assert(buffer != NULL && queue_count == 8 && group_count == 0 && task_count == 0);
+    return &groups[group_count++];
+}
 EventGroupHandle_t xEventGroupCreate(void)
 {
-    assert(queue_count == 8 && group_count < 4 && task_count == 0);
+    assert(queue_count == 8 && group_count >= 1 && group_count < 4 && task_count == 0);
     return &groups[group_count++];
 }
 BaseType_t xTaskCreatePinnedToCore(void (*task)(void *), const char *name, unsigned stack,
@@ -222,7 +238,9 @@ bool PressureSensors_TapsStep(PressureTapSample *s)
 
 int main(void)
 {
+    assert(!TaskQueues_Verify());
     StartApplicationTasks();
+    assert(TaskQueues_Verify());
     assert(task_count == 9 && *handle_ThreadEventGroup == 0);
     const unsigned sizes[] = {
         sizeof(SafetySnapshot),    sizeof(PiHeartbeat),  sizeof(PiCommand),   sizeof(PitotSample),

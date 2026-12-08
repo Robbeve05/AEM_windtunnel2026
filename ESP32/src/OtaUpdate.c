@@ -43,6 +43,7 @@
 #include "OtaUpdate.h"
 #include "SafetyIO.h"
 #include "TaskData.h"
+#include "TaskQueues.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Local definitions

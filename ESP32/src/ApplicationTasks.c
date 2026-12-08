@@ -35,14 +35,11 @@
 #include "PiProtocol.h"
 #include "SafetyIO.h"
 #include "TaskData.h"
+#include "TaskQueues.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // File-local variables
 
-QueueHandle_t commands, pitot_samples, pressure_taps, motor_requests, motor_status, telemetry,
-    safety_status, pi_heartbeat;
-/* Retained separately for existing STOP_REQUEST producers. */
-EventGroupHandle_t events;
 EventGroupHandle_t handle_ButtonEventGroup;
 EventGroupHandle_t handle_ThreadEventGroup;
 EventGroupHandle_t handle_SystemEventGroup;
@@ -58,7 +55,6 @@ volatile bool ota_task_alive, ota_valid_task_alive;
 
 void HeartbeatTask(void *argument);
 static void InitHardware(void);
-static void CreateQueues(void);
 static void CreateEventGroups(void);
 static void CreateTasks(void);
 static void CreateTask(TaskFunction_t entry, const char *name, uint32_t stack_bytes,
@@ -92,41 +88,18 @@ static void InitHardware(void)
 // Module-specific functionality
 
 ///////////////////////////////////////////////////////////////////////////////
-// CreateQueues()
-
-/*
- * Creates the existing command and one-element latest-value queues.
- */
-static void CreateQueues(void)
-{
-    safety_status = xQueueCreate(1, sizeof(SafetySnapshot));
-    pi_heartbeat = xQueueCreate(1, sizeof(PiHeartbeat));
-    commands = xQueueCreate(16, sizeof(PiCommand));
-    pitot_samples = xQueueCreate(1, sizeof(PitotSample));
-    pressure_taps = xQueueCreate(1, sizeof(PressureTapSample));
-    motor_requests = xQueueCreate(1, sizeof(MotorRequest));
-    motor_status = xQueueCreate(1, sizeof(MotorStatus));
-    telemetry = xQueueCreate(1, sizeof(Telemetry));
-    ESP_ERROR_CHECK(commands && pitot_samples && pressure_taps && motor_requests && motor_status &&
-                            telemetry && safety_status && pi_heartbeat
-                        ? ESP_OK
-                        : ESP_ERR_NO_MEM);
-}
-
-///////////////////////////////////////////////////////////////////////////////
 // CreateEventGroups()
 
 /*
- * Creates all event interfaces before any producer or consumer can run.
+ * Creates the startup and advisory event groups before any producer or consumer
+ * can run. The STOP_REQUEST group is created by TaskQueues_Create().
  */
 static void CreateEventGroups(void)
 {
-    events = xEventGroupCreate();
     handle_ButtonEventGroup = xEventGroupCreate();
     handle_ThreadEventGroup = xEventGroupCreate();
     handle_SystemEventGroup = xEventGroupCreate();
-    ESP_ERROR_CHECK(events && handle_ButtonEventGroup && handle_ThreadEventGroup &&
-                            handle_SystemEventGroup
+    ESP_ERROR_CHECK(handle_ButtonEventGroup && handle_ThreadEventGroup && handle_SystemEventGroup
                         ? ESP_OK
                         : ESP_ERR_NO_MEM);
 }
@@ -187,7 +160,7 @@ void StartApplicationTasks(void)
 {
     InitHardware();
     (void)FanCalibration_Init();
-    CreateQueues();
+    TaskQueues_Create();
     CreateEventGroups();
     CreateTasks();
 }

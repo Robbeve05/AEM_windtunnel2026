@@ -42,6 +42,7 @@
 #include "SafetyIO.h"
 #include "StatusOutput.h"
 #include "TaskData.h"
+#include "TaskQueues.h"
 #include "V20Modbus.h"
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -165,14 +166,15 @@ static void process(const char *line)
         reply("ERR RANGE\n");
         return;
     }
-    if (c.type == CMD_MODE || c.type == CMD_FREQ)
+    if (c.type == CMD_MODE || c.type == CMD_FREQ || c.type == CMD_FILTER)
     {
         Telemetry current = {0};
         if (xQueuePeek(telemetry, &current, 0) != pdTRUE ||
-            (c.type == CMD_MODE &&
-             (current.state == STATE_STARTING || current.state == STATE_RUNNING ||
-              current.state == STATE_STOP)) ||
-            (c.type == CMD_FREQ && current.mode != MODE_MANUAL))
+            !PiProtocol_StateAllowsCommand(c.type,
+                                           current.state == STATE_STARTING ||
+                                               current.state == STATE_RUNNING ||
+                                               current.state == STATE_STOP,
+                                           current.mode))
         {
             reply("ERR MODE_OR_STATE\n");
             return;

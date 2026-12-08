@@ -9,6 +9,8 @@
 #include "AppConfig.h"
 #include "driver/uart.h"
 #include "esp_timer.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

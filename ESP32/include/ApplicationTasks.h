@@ -52,6 +52,8 @@ extern "C"
     extern EventGroupHandle_t handle_ThreadEventGroup;
     extern EventGroupHandle_t handle_SystemEventGroup;
     extern TaskHandle_t input_task_handle;
+    extern TaskHandle_t control_task_handle;
+    extern TaskHandle_t sensor_task_handle;
     extern TaskHandle_t pi_task_handle;
     extern TaskHandle_t heartbeat_task_handle;
     extern TaskHandle_t fault_diagnostics_task_handle;

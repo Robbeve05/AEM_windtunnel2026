@@ -31,6 +31,7 @@
 #include "ModbusTask.h"
 #include "SafetyIO.h"
 #include "SafetyTime.h"
+#include "TaskQueues.h"
 #include "V20Modbus.h"
 
 ///////////////////////////////////////////////////////////////////////////////

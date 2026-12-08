@@ -13,3 +13,8 @@ int xQueueOverwrite(QueueHandle_t, const void *);
 int xQueueReceive(QueueHandle_t, void *, TickType_t);
 
 QueueHandle_t xQueueCreate(unsigned, unsigned);
+typedef struct
+{
+    int unused;
+} StaticQueue_t;
+QueueHandle_t xQueueCreateStatic(unsigned, unsigned, uint8_t *, StaticQueue_t *);

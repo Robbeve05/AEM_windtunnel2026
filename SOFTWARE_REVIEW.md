@@ -65,6 +65,18 @@ The main weaknesses are not in the safety logic but around it:
 
 The complete list follows in sections 4 to 13.
 
+**Resolution status (2026-12-08).** This review is kept as written; line references below describe the code at review time. The Phase 3 commit on `standardization` resolves these findings in software. All are host-tested, and bench validation is still outstanding (see [REFACTORING_PLAN.md](REFACTORING_PLAN.md), "Phase 3 status"):
+
+| Finding | Plan item | Resolution |
+|---|---|---|
+| D-01 | P3-03 | 64-bit entry time from `StateMachine_EnteredUs()`; host test across the 2³² ms wrap |
+| D-05 | P3-04 | DI mask and bit index derived from `MachinePins.h`, contiguity `_Static_assert` |
+| S-04 | P3-10 | FILTER refused in STARTING/RUNNING/STOP (`ERR MODE_OR_STATE`) |
+| S-07 | P3-08 | Bounded writer-mutex wait; timeout goes to the existing output-failure path and still writes DO1 off |
+| S-12f | P3-12 | HMI `POST /api/tunnel/stop` sends `STOP` through the controlled-stop path |
+| M-06, §21 | P3-02 | Static queues in `TaskQueues.c`; message types in `TaskMessages.h` |
+| §15 | P3-17 | `-Werror` for project sources; clang-tidy and Cppcheck stay advisory |
+
 ---
 
 ## 2. Current architecture

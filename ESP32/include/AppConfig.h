@@ -455,6 +455,12 @@
 // 100 ms unhealthy threshold to leave room for task and I2C response latency.
 #define OUTPUT_ACK_HEARTBEAT_MS 60u
 
+// [ms, safety-critical] Longest wait for the output writer mutex. One holder
+// needs at most one bus acquisition plus one transaction (2 x I2C_TIMEOUT_MS).
+// On timeout the write reports failure (outputs_ok false, existing output
+// failure path); a DO1 de-energise image is still written on the I2C bus.
+#define OUTPUT_WRITER_LOCK_TIMEOUT_MS (2u * I2C_TIMEOUT_MS)
+
 // [7-bit I2C address, fixed] Output expander address; changing selects a
 // different bus device.
 #define BOARD_DO_I2C_ADDRESS 0x20

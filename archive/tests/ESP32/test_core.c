@@ -34,6 +34,18 @@ int main(void)
                          "UNKNOWN"};
     for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i)
         assert(!PiProtocol_Parse(bad[i], &c));
+
+    /* State gate (P3-10): MODE and FILTER only with an inactive drive,
+     * FREQ only in MANUAL mode; STOP is always accepted. */
+    assert(PiProtocol_StateAllowsCommand(CMD_FILTER, false, MODE_AUTO));
+    assert(!PiProtocol_StateAllowsCommand(CMD_FILTER, true, MODE_AUTO));
+    assert(!PiProtocol_StateAllowsCommand(CMD_FILTER, true, MODE_MANUAL));
+    assert(PiProtocol_StateAllowsCommand(CMD_MODE, false, MODE_MANUAL));
+    assert(!PiProtocol_StateAllowsCommand(CMD_MODE, true, MODE_MANUAL));
+    assert(PiProtocol_StateAllowsCommand(CMD_FREQ, true, MODE_MANUAL));
+    assert(!PiProtocol_StateAllowsCommand(CMD_FREQ, false, MODE_AUTO));
+    assert(PiProtocol_StateAllowsCommand(CMD_STOP, true, MODE_AUTO));
+    assert(PiProtocol_StateAllowsCommand(CMD_SETPOINT, true, MODE_AUTO));
     puts("PASS Pi protocol validation, no frequency-domain PI");
     return 0;
 }

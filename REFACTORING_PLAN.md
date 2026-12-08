@@ -79,6 +79,20 @@ Each item is a separate branch-commit series with its own approval, test and, wh
 | P3-16 | Split `desktop.py` into panels without behaviour change | M-10 | M | Phase 3 approval | No | Native smoke test from CI, manual UI check |
 | P3-17 | Enable `-Werror` for project sources, clang-tidy and Cppcheck as blocking CI checks after warnings are cleared | §15 | L | Phase | No | CI |
 
+### Phase 3 status (2026-12-08)
+
+Robbe approved P3-02, P3-03, P3-04, P3-08, P3-10, P3-12 and P3-17 as one commit on `standardization`. All are host-tested; none is bench-validated yet. Every other P3 item is still open and unapproved.
+
+| ID | Status | Implementation | Bench check still needed |
+|---|---|---|---|
+| P3-02 | Done | `TaskMessages.h` (types), `TaskQueues.h/.c` (handles, `TASK_QUEUE_*_LENGTH`, `xQueueCreateStatic`/`xEventGroupCreateStatic`, `TaskQueues_Verify()`); `TaskData.h` keeps only task entry points. Same lengths, sizes, creation order and semantics | Boot log: identical task list, no allocation error, free heap about 3.6 kB higher (queue storage moved to `.bss`) |
+| P3-03 | Done | `StateMachine_EnteredUs()` rebuilds the 64-bit entry time from `entered_ms`; ControlTask passes it to `ModbusTask_StartConfirmed`/`StopConfirmed`. Identical to `entered_ms * 1000` before the first wrap; timeouts unchanged | Normal start/stop confirmation (the wrap itself cannot be bench-tested in practice) |
+| P3-04 | Done | `BOARD_DI_FIRST_GPIO`/`BOARD_DI_COUNT` in `MachinePins.h`; `SafetyIO.c` derives mask and bit index; `_Static_assert` for contiguity and for the unchanged mask `0xff << 4` | Walk all 8 DIs and compare `raw_levels` in DETAIL |
+| P3-08 | Done | Writer-mutex wait bounded by `OUTPUT_WRITER_LOCK_TIMEOUT_MS` (20 ms). Timeout returns false (existing `outputs_ok` failure path), still writes the DO1 de-energise image, drops an energise request, and the lock holder does not report its image as acknowledged | DO1 on/off and lamp cycling, no `OUTPUT_ACK_MISSING` events in normal use |
+| P3-10 | Done | `PiProtocol_StateAllowsCommand()`: MODE and FILTER refused in STARTING/RUNNING/STOP with `ERR MODE_OR_STATE` | `FILTER` from the HMI in READY (accepted) and RUNNING (refused) |
+| P3-12 | Done | `POST /api/tunnel/stop` sends `STOP` (controlled-stop path, same as the physical STOP button); simulation calls `tunnel.stop()`. 503 with "use the physical STOP button" when not delivered | STOP from the UI while RUNNING: controlled ramp to STOP, then READY rules unchanged |
+| P3-17 | Partly | `-Werror` on the `src` component only (ESP-IDF unaffected); build has zero warnings. clang-tidy is not clean (4 findings in 5 pure modules; the rest need ESP-IDF headers) and Cppcheck is not installed, so both stay advisory and are not in CI | None |
+
 Not proposed, on purpose:
 
 - Converting ISR latches, the ModbusTask mailbox or diagnostic counters to queues (SOFTWARE_REVIEW.md section 9).

@@ -25,6 +25,7 @@
 #include "SafetyIO.h"
 #include "StatusOutput.h"
 #include "TaskData.h"
+#include "TaskQueues.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // File-local data structures

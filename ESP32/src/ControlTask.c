@@ -46,6 +46,7 @@
 #include "SafetyIO.h"
 #include "SetpointCurve.h"
 #include "TaskData.h"
+#include "TaskQueues.h"
 #include "ModbusTask.h"
 #include "V20Modbus.h"
 
@@ -628,11 +629,14 @@ static void Control_CheckSafety(ControlContext *ctx)
         (!ctx->safety.contactor_available || ctx->safety.contactor_ok))
         SafetyIO_Acknowledge();
 
+    /* 64-bit entry time; entered_ms * 1000 would collapse to a small value
+     * after the 2^32 ms wrap and accept a pre-entry V20 acknowledgement. */
+    const int64_t entered_us = StateMachine_EnteredUs(&ctx->machine, esp_timer_get_time());
+
     /* This becomes true only after a fresh, acknowledged OFF1 and status
      * frame from the V20, not merely because an old speed was zero. */
     const bool stop_confirmed =
-        ctx->machine.state == STATE_STOP &&
-        ModbusTask_StopConfirmed((int64_t)ctx->machine.entered_ms * 1000LL, STOP_CONFIRM_HZ);
+        ctx->machine.state == STATE_STOP && ModbusTask_StopConfirmed(entered_us, STOP_CONFIRM_HZ);
 
     DigitalOutputs_GetStatus(&ctx->decision_outputs);
     SafetyIO_GetLastEvent(&ctx->decision_gpio_event);
@@ -675,9 +679,8 @@ static void Control_CheckSafety(ControlContext *ctx)
         .urgent_fault = SafetyIO_Fault(),
         .timing_fault = ctx->latched_timing_fault,
         .stop_confirmed = stop_confirmed,
-        .stopped_prepared =
-            ModbusTask_StopConfirmed((int64_t)ctx->machine.entered_ms * 1000LL, STOP_CONFIRM_HZ),
-        .start_confirmed = ModbusTask_StartConfirmed((int64_t)ctx->machine.entered_ms * 1000LL)};
+        .stopped_prepared = ModbusTask_StopConfirmed(entered_us, STOP_CONFIRM_HZ),
+        .start_confirmed = ModbusTask_StartConfirmed(entered_us)};
 }
 
 ///////////////////////////////////////////////////////////////////////////////

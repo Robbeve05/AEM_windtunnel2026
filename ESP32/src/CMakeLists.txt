@@ -26,6 +26,7 @@ idf_component_register(
         SetpointCurve.c
         StateMachine.c
         StatusIndicators.c
+        TaskQueues.c
         TorqueModel.c
         V20Modbus.c
         V20Simulation.c
@@ -34,3 +35,7 @@ idf_component_register(
 
 # Emit per-function frame sizes for stack audits (these exclude callees).
 target_compile_options(${COMPONENT_LIB} PRIVATE -fstack-usage)
+
+# Warnings are errors for project sources only; ESP-IDF and managed components
+# keep their own flags (SOFTWARE_REVIEW.md, P3-17).
+target_compile_options(${COMPONENT_LIB} PRIVATE -Werror)

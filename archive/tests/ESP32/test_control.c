@@ -257,14 +257,15 @@ bool ModbusTask_RequestFaultAck(void)
 {
     return false;
 }
+static int64_t last_start_token_us = -1, last_stop_token_us = -1;
 bool ModbusTask_StartConfirmed(int64_t t)
 {
-    (void)t;
+    last_start_token_us = t;
     return drive.operation_enabled;
 }
 bool ModbusTask_StopConfirmed(int64_t t, float hz)
 {
-    (void)t;
+    last_stop_token_us = t;
     (void)hz;
     return stop_confirmed;
 }
@@ -758,6 +759,50 @@ static void test_bounded_write_verification(void)
          "failure faults");
 }
 
+/* P3-03: V20 start/stop confirmation tokens use 64-bit microseconds. Before
+ * the fix entered_ms * 1000 collapsed after the 2^32 ms (49.7 day) wrap, so a
+ * V20 acknowledgement from before the state entry passed the
+ * "ack_us >= entered_us" check. */
+static void test_entered_us_wrap(void)
+{
+    const int64_t wrap_us = (int64_t)4294967296LL * 1000LL; /* 2^32 ms */
+    StateMachine m;
+
+    /* Before the wrap the token equals the previous entered_ms * 1000. */
+    StateMachine_Init(&m, 123456u);
+    assert(StateMachine_EnteredUs(&m, 123456789LL) == 123456000LL);
+    assert(StateMachine_EnteredUs(&m, 123456000LL) == 123456000LL);
+
+    /* Entry 5 ms before the wrap, evaluated 10 ms after it. */
+    const int64_t entry_us = wrap_us - 5000LL;
+    StateMachine_Init(&m, (uint32_t)(entry_us / 1000LL));
+    assert(StateMachine_EnteredUs(&m, wrap_us + 10000LL) == entry_us);
+
+    /* Entry after the wrap: the old formula gave a tiny value that any
+     * pre-entry acknowledgement exceeded. */
+    const int64_t late_entry_us = wrap_us + 7000LL;
+    StateMachine_Init(&m, (uint32_t)(late_entry_us / 1000LL));
+    const int64_t token_us = StateMachine_EnteredUs(&m, late_entry_us + 250000LL);
+    const int64_t pre_entry_ack_us = late_entry_us - 2000LL;
+    assert(token_us == late_entry_us);
+    assert(!(pre_entry_ack_us >= token_us));
+    assert(pre_entry_ack_us >= (int64_t)m.entered_ms * 1000LL); /* old bug */
+
+    /* A long dwell across the wrap (one hour) still resolves. */
+    StateMachine_Init(&m, (uint32_t)((wrap_us - 3600000000LL) / 1000LL));
+    assert(StateMachine_EnteredUs(&m, wrap_us + 1000LL) == wrap_us - 3600000000LL);
+
+    /* ControlTask passes the same 64-bit token to both confirmations. */
+    ControlContext c;
+    healthy_context(&c);
+    fake_us = late_entry_us + 30000LL;
+    StateMachine_Init(&c.machine, (uint32_t)(late_entry_us / 1000LL));
+    c.machine.state = STATE_STOP;
+    c.now_ms = (uint32_t)(fake_us / 1000LL);
+    Control_CheckSafety(&c);
+    assert(last_start_token_us == late_entry_us && last_stop_token_us == late_entry_us);
+    puts("PASS 64-bit V20 confirmation token across the 2^32 ms wrap");
+}
 int main(void)
 {
     const unsigned sizes[] = {sizeof(PiCommand),   sizeof(PitotSample),      sizeof(MotorRequest),
@@ -1117,6 +1162,7 @@ int main(void)
     assert(notified[0] == sensor_task_handle && notified[1] == control_task_handle &&
            notified[2] == sensor_task_handle && notified[3] == control_task_handle);
     puts("PASS alternating 5ms sensor/control phases preserve 10ms control period");
+    test_entered_us_wrap();
     puts("All focused control regression checks passed (mocked hardware/RTOS).");
     healthy_context(&c);
     c.status.mode = MODE_AUTO;

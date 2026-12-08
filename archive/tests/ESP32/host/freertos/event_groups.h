@@ -8,6 +8,11 @@ EventBits_t xEventGroupWaitBits(EventGroupHandle_t, EventBits_t, int, int, TickT
 EventBits_t xEventGroupSetBits(EventGroupHandle_t, EventBits_t);
 
 EventGroupHandle_t xEventGroupCreate(void);
+typedef struct
+{
+    int unused;
+} StaticEventGroup_t;
+EventGroupHandle_t xEventGroupCreateStatic(StaticEventGroup_t *);
 static inline EventBits_t xEventGroupGetBits(EventGroupHandle_t g)
 {
     return *g;

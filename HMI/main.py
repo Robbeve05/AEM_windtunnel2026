@@ -490,7 +490,28 @@ async def start_tunnel():
 
 @app.post('/api/tunnel/stop')
 async def stop_tunnel():
-    raise ValueError("STOP is exclusively the physical pushbutton")
+    """Request a controlled stop (SOFTWARE_REVIEW.md, P3-12).
+
+    The ESP32 merges the STOP command into the same controlled-stop path as the
+    physical STOP button. This is not an emergency stop and never replaces the
+    hard-wired E-stop. It deliberately does not wait for the calibration lock,
+    so a stop request is never queued behind a running calibration step.
+    """
+    c = control()
+    if c.esp32_mode:
+        try:
+            await c.esp32.command('STOP')
+        except OSError as exc:  # Includes ConnectionError and TimeoutError (Python 3.11+).
+            logger.warning('Remote STOP request not delivered: %s', exc)
+            c.event('Remote STOP request NOT delivered - use the physical STOP button', 'warning')
+            return JSONResponse(
+                status_code=503,
+                content={'detail': 'STOP request not delivered to the ESP32. Use the physical STOP button.'},
+            )
+    else:
+        c.tunnel.stop()
+    c.event('Remote STOP requested', 'warning')
+    return c.status()
 
 
 def require_ready_esp32(c, required_mode=None):

@@ -32,6 +32,7 @@
 #include "AppConfig.h"
 #include "Ethernet.h"
 #include "TaskData.h"
+#include "TaskQueues.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // File-local variables

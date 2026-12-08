@@ -28,6 +28,10 @@
 #define CONTACTOR_FEEDBACK_GPIO 10
 #define SPARE_DI_GPIO 11
 #define BOARD_DI_PINS {4, 5, 6, 7, 8, 9, 10, 11}
+// DI1..DI8 are one contiguous GPIO block; SafetyIO.c derives its input mask
+// and raw_levels bit index from these two values and asserts contiguity.
+#define BOARD_DI_FIRST_GPIO 4
+#define BOARD_DI_COUNT 8
 // DIGITAL OUTPUTS - zero-based expander bits, NOT ESP32 GPIOs
 // DO1 drives relay 11K3; its contact supplies the VFD In1 Enable signal.
 #define VFD_ENABLE_DO_BIT 0

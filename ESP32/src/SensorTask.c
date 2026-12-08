@@ -22,6 +22,7 @@
 #include "ApplicationTasks.h"
 #include "PressureSensors.h"
 #include "TaskData.h"
+#include "TaskQueues.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Module-specific functionality

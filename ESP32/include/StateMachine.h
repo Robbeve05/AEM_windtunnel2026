@@ -153,5 +153,12 @@ uint32_t StateMachine_GetBlockingReasons(const StateMachine *m, const MachineInp
 const char *StateMachine_Name(MachineState state);
 const char *FaultReason_Name(FaultReason fault);
 
+/* 64-bit microsecond time of the current state's entry, for V20 start/stop
+ * confirmation tokens. now_us is esp_timer time taken at or after the entry;
+ * entered_ms must come from the same clock (now_us / 1000, truncated to
+ * 32 bits). Correct across the 2^32 ms (49.7 day) wrap of entered_ms for state
+ * dwell times below 2^32 ms. Equals entered_ms * 1000 before the first wrap. */
+int64_t StateMachine_EnteredUs(const StateMachine *m, int64_t now_us);
+
 /* Shared policy; never changes the reported sensor health or suppresses explicit faults. */
 bool StateMachine_PitotRequired(bool manual_mode);

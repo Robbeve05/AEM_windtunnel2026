@@ -92,6 +92,18 @@ const char *FaultReason_Name(FaultReason f)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// StateMachine_EnteredUs()
+
+int64_t StateMachine_EnteredUs(const StateMachine *m, int64_t now_us)
+{
+    /* Unsigned 32-bit subtraction gives the dwell time across the wrap. The
+     * entry millisecond is then rebuilt on the 64-bit microsecond time base. */
+    const int64_t now_ms = now_us / 1000LL;
+    const uint32_t dwell_ms = (uint32_t)now_ms - m->entered_ms;
+    return (now_ms - (int64_t)dwell_ms) * 1000LL;
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // Internal transition helper
 
 /*
