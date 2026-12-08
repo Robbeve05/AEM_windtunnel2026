@@ -46,14 +46,6 @@ _Static_assert(V20_REFERENCE_HZ == 50.0f && MANUAL_MAX_HZ <= 50.0f,
 #define V20_PDU_REF_FREQ 15u /* Holding register 40016. */
 #define V20_WORD_OFF1 0x047Eu
 #define V20_WORD_RUN 0x047Fu
-#define V20_STATUS_READY_BIT 0x0001u
-#define V20_STATUS_OPERATION_ENABLED_BIT 0x0004u
-#define V20_STATUS_FAULT_BIT 0x0008u
-#define V20_STATUS_OFF2_BIT 0x0010u
-#define V20_STATUS_OFF3_BIT 0x0020u
-#define V20_STATUS_INHIBIT_BIT 0x0040u
-#define V20_STATUS_REMOTE_BIT 0x0200u
-#define V20_STATUS_READY_TO_OPERATE_BIT 0x0002u
 #define V20_FC_READ 3u
 #define V20_FC_WRITE_MULTI 16u
 #define V20_MAX_FRAME 32u
@@ -666,7 +658,7 @@ static bool send_operation(V20Operation operation, bool run, float percent, int6
             stw |= 0x0080u;
         if (!run)
             d.stop_attempts++;
-        uint16_t hsw = run ? (uint16_t)lroundf(percent * 16384.0f / 100.0f) : 0;
+        uint16_t hsw = run ? (uint16_t)lroundf(percent * V20_HSW_FULL_SCALE / 100.0f) : 0;
         size = build_command(d.tx, stw, hsw);
         d.active_epoch = d.service_epoch;
         d.active_stw = stw;
@@ -765,7 +757,7 @@ static bool send_operation(V20Operation operation, bool run, float percent, int6
         }
         d.write_blockers = 0;
         d.last_process_data_tx_us = queued_us;
-        d.requested_hz = (float)d.active_hsw * V20_REFERENCE_HZ / 16384.0f;
+        d.requested_hz = (float)d.active_hsw * V20_REFERENCE_HZ / V20_HSW_FULL_SCALE;
     }
     d.rx_used = 0;
     d.tx_started_us = queued_us;
@@ -848,7 +840,7 @@ static void accept_reply(int64_t now_us)
         d.status_word = get_word(&d.rx[3]);
         const uint16_t raw = get_word(&d.rx[5]);
         const int32_t signed_raw = raw < 32768u ? (int32_t)raw : (int32_t)raw - 65536;
-        d.actual_hz = (float)signed_raw * V20_REFERENCE_HZ / 16384.0f;
+        d.actual_hz = (float)signed_raw * V20_REFERENCE_HZ / V20_HSW_FULL_SCALE;
         d.drive_fault_free = (d.status_word & V20_STATUS_FAULT_BIT) == 0;
         /* OFF2/OFF3 and inhibit bits must be clear before the app treats the drive
          * as start-ready.
@@ -961,7 +953,7 @@ static void simulate_response(int64_t now_us)
         if (d.active_operation == V20_OP_READ_STATUS)
         {
             put_word(&d.rx[3], V20Simulation_Status(&simulated_drive));
-            put_word(&d.rx[5], (uint16_t)lroundf(simulated_drive.actual_hz * 16384.0f / V20_REFERENCE_HZ));
+            put_word(&d.rx[5], (uint16_t)lroundf(simulated_drive.actual_hz * V20_HSW_FULL_SCALE / V20_REFERENCE_HZ));
         }
         else
             put_word(&d.rx[3], value);
@@ -1206,7 +1198,7 @@ void V20Modbus_Service(const MotorRequest *request, bool safety_ok)
     const bool requested_run = fresh && valid_percent && request->run;
     d.service_epoch = request ? request->epoch : 0;
     d.service_recovery_permission = request && request->permissive && !request->coast &&
-        valid_percent && (uint16_t)lroundf(request->output * 16384.0f / 100.0f) == d.active_hsw;
+        valid_percent && (uint16_t)lroundf(request->output * V20_HSW_FULL_SCALE / 100.0f) == d.active_hsw;
     if (!safety_ok || !fresh || !valid_percent || !requested_run)
     {
         /* A normal non-running request disarms motor output, never re-arms it. */
@@ -1220,7 +1212,7 @@ void V20Modbus_Service(const MotorRequest *request, bool safety_ok)
     if (d.heartbeat_verification) {
         const bool unchanged = request && request->permissive && !request->coast &&
             d.service_epoch == d.active_epoch && valid_percent &&
-            (uint16_t)lroundf(request->output * 16384.0f / 100.0f) == d.acknowledged_hsw;
+            (uint16_t)lroundf(request->output * V20_HSW_FULL_SCALE / 100.0f) == d.acknowledged_hsw;
         if (!d.demand_run || !unchanged || !heartbeat_budget(now_us, false) ||
             now_us - d.last_status_us >= (int64_t)MOTOR_STATUS_TIMEOUT_MS * US_PER_MS) {
             finish_heartbeat(false, "CANCELLED_UNSAFE_STALE_OR_BUDGET", now_us);

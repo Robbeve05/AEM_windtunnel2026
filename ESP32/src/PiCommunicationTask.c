@@ -130,7 +130,7 @@ static void process(const char *line)
         bool stopped =
             xQueuePeek(motor_status, &m, 0) == pdTRUE && m.ready && m.ok &&
             (TickType_t)(xTaskGetTickCount() - m.tick) < pdMS_TO_TICKS(SENSOR_TIMEOUT_MS) &&
-            fabsf(m.actual_hz) <= 0.2f;
+            fabsf(m.actual_hz) <= CALIBRATION_STOPPED_HZ;
         FanCalibration_HandleCommand(line, ready, stopped, response, sizeof(response));
         reply(response);
         return;

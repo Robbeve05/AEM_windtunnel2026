@@ -47,6 +47,7 @@
 #include "SetpointCurve.h"
 #include "TaskData.h"
 #include "ModbusTask.h"
+#include "V20Modbus.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Local definitions
@@ -471,7 +472,7 @@ static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits)
     bool calibration_busy = FanCalibration_ControlGate(
         ctx->machine.state == STATE_READY && ctx->motor.ok && ctx->motor.ready &&
         (TickType_t)(ctx->now_tick - ctx->motor.tick) < pdMS_TO_TICKS(SENSOR_TIMEOUT_MS) &&
-        fabsf(ctx->motor.actual_hz) <= 0.2f);
+        fabsf(ctx->motor.actual_hz) <= CALIBRATION_STOPPED_HZ);
     ctx->start = ctx->start && !calibration_busy && ctx->machine.state == STATE_READY &&
                  (int32_t)(ctx->safety.start_ms - ctx->machine.entered_ms) > 0;
 
@@ -636,7 +637,7 @@ static void Control_CheckSafety(ControlContext *ctx)
                         .drive_ready = ctx->motor.operational_ready,
                         .drive_ok = ctx->motor.ok,
                         .drive_fault_free = ctx->motor.drive_fault_free,
-                        .drive_fault = ctx->motor.status_valid && (ctx->motor.status & 0x0008u) != 0,
+                        .drive_fault = ctx->motor.status_valid && (ctx->motor.status & V20_STATUS_FAULT_BIT) != 0,
                         .drive_run_locked = ctx->motor.run_locked,
                         .drive_write_verification_pending = ctx->motor.write_verification_pending,
                         .drive_operation_enabled = ctx->motor.operation_enabled,
@@ -860,7 +861,7 @@ static void Control_UpdateController(ControlContext *ctx)
         Regelaar_Reset(&ctx->controller);
     }
 
-    if (ctx->machine.state == STATE_RUNNING && (ctx->motor.status & 0x0040u) != 0 &&
+    if (ctx->machine.state == STATE_RUNNING && (ctx->motor.status & V20_STATUS_INHIBIT_BIT) != 0 &&
         ctx->now_ms - ctx->machine.entered_ms > RESET_FEEDBACK_WINDOW_MS)
     {
         Control_Fault(ctx, FAULT_VFD, "control");
@@ -1232,7 +1233,7 @@ static void Control_UpdateDiagnostics(ControlContext *ctx)
          (ctx->machine.state == STATE_STARTING || ctx->machine.state == STATE_RUNNING ||
           ctx->machine.state == STATE_READY || ctx->machine.state == STATE_STOP)))
     {
-        Control_Fault(ctx, ctx->motor.status_valid && (ctx->motor.status & 0x0008u) != 0 ?
+        Control_Fault(ctx, ctx->motor.status_valid && (ctx->motor.status & V20_STATUS_FAULT_BIT) != 0 ?
             FAULT_VFD : FAULT_MODBUS, "control");
         ModbusTask_Disarm();
     }

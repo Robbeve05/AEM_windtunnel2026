@@ -328,7 +328,7 @@ static void ModbusTask_Cycle(void)
         .can_arm = owner_status.ready && owner_status.communication_ok && !owner_status.run_locked &&
             owner_status.drive_fault_free && owner_status.status_valid && !owner_status.run_authorized,
         .can_ack = V20_FAULT_ACK_VERIFIED && owner_status.status_valid && !owner_status.run_authorized &&
-            (owner_status.status & 8u) != 0 && owner_status.reference_config_valid,
+            (owner_status.status & V20_STATUS_FAULT_BIT) != 0 && owner_status.reference_config_valid,
         .start_us = command.start_us, .stop_us = command.stop_us, .stop_hz = command.stop_hz,
         .start_confirmed = start_confirmed && !command_fault && !execution_fault,
         .stop_confirmed = stop_confirmed && !command_fault && !execution_fault};

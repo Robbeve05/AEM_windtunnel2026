@@ -609,6 +609,10 @@
 // accepts more residual rotation.
 #define STOP_CONFIRM_HZ 0.1f
 
+// [Hz, adjustable] Largest |actual frequency| at which fan calibration treats
+// the drive as stopped; independent of STOP_CONFIRM_HZ.
+#define CALIBRATION_STOPPED_HZ 0.2f
+
 // HMI transport, telemetry and heartbeat policy. Remote START is prohibited;
 // starting requires the physical button. The prohibition check is in
 // section 18.
