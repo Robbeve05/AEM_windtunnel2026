@@ -4,8 +4,10 @@ import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
 from backend import fan_calibration as fc
 from backend.models import Config
+
 
 class FakeESP:
     def __init__(self):

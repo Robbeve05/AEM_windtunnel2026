@@ -7,10 +7,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+
 import main
 from backend.cp import calculate_cp
-from backend.models import Tap
 from backend.measurements import Measurements
+from backend.models import Tap
 
 
 class WorkflowTests(unittest.TestCase):

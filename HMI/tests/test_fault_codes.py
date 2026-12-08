@@ -2,8 +2,8 @@
 import asyncio
 import unittest
 
-from backend.fault_codes import DICTIONARY, parse_fault_record
 from backend.esp32 import ESP32Client
+from backend.fault_codes import DICTIONARY, parse_fault_record
 
 FRAME = ('FAULT seq=42 t=269567 code=0302 detail=0002 prev=2 mode=1 tick=269568 '
          'age=4294967295 timeout=100 safety_seq=17 flags=1 reason=9')

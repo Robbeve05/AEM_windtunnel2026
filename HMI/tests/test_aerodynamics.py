@@ -2,16 +2,16 @@ import asyncio
 import csv
 import hashlib
 import json
-from pathlib import Path
 import tempfile
 import time
 import unittest
-from unittest.mock import AsyncMock, patch
 import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
-from pypdf import PdfReader
 from PIL import Image
+from pypdf import PdfReader
 
 import main
 from backend.aerodynamics.acquisition import SimulationAdapter
@@ -19,7 +19,7 @@ from backend.aerodynamics.analysis import analyze
 from backend.aerodynamics.comparison import compare
 from backend.aerodynamics.experiments import RAW_FIELDS, AerodynamicExperiments
 from backend.aerodynamics.integration import integrate_coefficients, interpolate
-from backend.aerodynamics.models import ExperimentConfig, AnalysisSettings
+from backend.aerodynamics.models import AnalysisSettings, ExperimentConfig
 from backend.aerodynamics.pressure import dynamic_pressure, pressure_coefficient
 from backend.measurements import Measurements
 from backend.models import Config

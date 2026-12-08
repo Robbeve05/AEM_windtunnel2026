@@ -12,7 +12,9 @@ import zlib
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
+
 from pydantic import BaseModel, Field, model_validator
+
 
 class CalibrationConfig(BaseModel):
     start_hz: float = Field(default=10, ge=.001, le=50, allow_inf_nan=False)

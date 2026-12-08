@@ -5,7 +5,6 @@ https://www.ngdc.noaa.gov/stp/space-weather/online-publications/miscellaneous/us
 """
 import math
 
-
 REYNOLDS_FIELDS = (
     'requested_reynolds', 'actual_reynolds', 'chord_mm', 'chord_m',
     'reynolds_temperature_c', 'reynolds_air_density_kg_m3',

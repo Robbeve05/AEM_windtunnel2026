@@ -3,11 +3,11 @@ import math
 import statistics
 from datetime import datetime, timezone
 
+from ..reynolds import actual_reynolds, viscosity
+from .integration import integrate_coefficients
 from .models import AnalysisSettings, ExperimentConfig
 from .pressure import dynamic_pressure, pressure_coefficient
-from .integration import integrate_coefficients
 from .quality import assess_quality
-from ..reynolds import actual_reynolds, viscosity
 
 ANALYSIS_VERSION = '1.0.0'
 

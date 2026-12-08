@@ -3,17 +3,21 @@ import math
 import re
 import sys
 import time
-from backend.esp32 import can_select_mode, status_indication, wait_diagnostics
-from backend.models import Config
 from datetime import datetime
 from pathlib import Path
 
-from native_calibration import CalibrationPanel
-from native_diagnostics import DiagnosticsPanel
-from native_reynolds import ReynoldsSetpointWidget
-from native_aerodynamics import AerodynamicAnalysisPanel, AerodynamicExperimentCard
-from PySide6.QtCore import QIODevice, QRegularExpression, QSize, Qt, QTimer, QUrl, QSaveFile
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap, QRegularExpressionValidator
+from PySide6.QtCore import QIODevice, QRegularExpression, QSaveFile, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QPainter,
+    QPainterPath,
+    QPalette,
+    QPen,
+    QPixmap,
+    QRegularExpressionValidator,
+)
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtWidgets import (
@@ -37,14 +41,20 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSpinBox,
     QSplitter,
-    QTabWidget,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from backend.esp32 import can_select_mode, status_indication, wait_diagnostics
+from backend.models import Config
+from native_aerodynamics import AerodynamicAnalysisPanel, AerodynamicExperimentCard
+from native_calibration import CalibrationPanel
+from native_diagnostics import DiagnosticsPanel
+from native_reynolds import ReynoldsSetpointWidget
 
 RED = "#c8291e"
 INK = "#181818"

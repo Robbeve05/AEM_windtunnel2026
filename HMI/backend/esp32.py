@@ -6,6 +6,7 @@ import math
 import re
 import time
 from urllib.parse import unquote
+
 from .fault_codes import parse_fault_record
 
 logger = logging.getLogger(__name__)

@@ -9,15 +9,25 @@ import re
 from pathlib import Path
 from urllib.parse import quote
 
-from PySide6.QtCore import Qt, QIODevice
+from PySide6.QtCore import QIODevice, QSaveFile, Qt, QUrl
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton,
-    QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import QUrl, QSaveFile
-
 
 RED = "#c8291e"
 INK = "#181818"

@@ -2,11 +2,16 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHeaderView, QLabel, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+    QAbstractItemView,
+    QHeaderView,
+    QLabel,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
 
-from backend.esp32 import DIAGNOSTIC_SIGNALS, V20_COMM_ERRORS, V20_OPERATIONS, I2C_FIELDS
+from backend.esp32 import DIAGNOSTIC_SIGNALS, I2C_FIELDS, V20_COMM_ERRORS, V20_OPERATIONS
 
 
 class DiagnosticsPanel(QWidget):

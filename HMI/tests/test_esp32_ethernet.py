@@ -1,9 +1,11 @@
 """ESP32 TCP integration tests. Author: R.E. van Eekelen."""
 import asyncio
 import unittest
-from backend.esp32 import ESP32Client, parse_status, parse_first_fault, status_indication, wait_diagnostics
-from backend.models import ManualFrequency
+
 from pydantic import ValidationError
+
+from backend.esp32 import ESP32Client, parse_first_fault, parse_status, status_indication, wait_diagnostics
+from backend.models import ManualFrequency
 
 FRAME = ("STATUS state=FAULT fault=EMERGENCY_STOP estop_pressed=1 "
          "reset_required=1 sensor_ok=1 motor_ok=0 pv=11.2 sp=15.0 "

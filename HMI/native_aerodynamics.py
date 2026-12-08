@@ -1,15 +1,35 @@
 """Native aerodynamic acquisition and analysis views; all work uses asynchronous HTTP."""
 import json
-from urllib.parse import urlencode, quote
+from urllib.parse import quote, urlencode
 
-from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, QUrl, QSaveFile, QIODevice
-from PySide6.QtGui import QColor, QPainter, QPen, QPainterPath, QPalette
-from PySide6.QtNetwork import QNetworkRequest, QNetworkReply
+from PySide6.QtCore import QIODevice, QPointF, QRectF, QSaveFile, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen
+from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
-    QWidget, QFrame, QLabel, QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox,
-    QPlainTextEdit, QPushButton, QCheckBox, QProgressBar, QVBoxLayout, QHBoxLayout,
-    QGridLayout, QFormLayout, QTabWidget, QTableWidget, QTableWidgetItem,
-    QHeaderView, QListWidget, QListWidgetItem, QFileDialog, QToolTip, QScrollArea,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QToolTip,
+    QVBoxLayout,
+    QWidget,
 )
 
 API = 'aerodynamics'

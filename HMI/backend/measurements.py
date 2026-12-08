@@ -2,11 +2,12 @@ import csv
 import json
 import os
 import re
-import time
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
+
 from .cp import calculate_cp
 from .reynolds import REYNOLDS_FIELDS
 

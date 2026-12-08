@@ -1,10 +1,14 @@
 import os
+
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 import unittest
+
 from PySide6.QtWidgets import QApplication
-from backend.esp32 import I2C_FIELDS, parse_status, MAX_FRAME_BYTES
+
+from backend.esp32 import I2C_FIELDS, MAX_FRAME_BYTES, parse_status
 from native_diagnostics import DiagnosticsPanel
 from tests.test_esp32_ethernet import FRAME
+
 
 class I2CDiagnosticsTests(unittest.TestCase):
     @classmethod

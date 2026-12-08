@@ -9,11 +9,11 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PySide6.QtWidgets import QApplication
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtGui import QColor, QPalette
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QLineEdit, QCheckBox
+    from PySide6.QtWidgets import QApplication, QCheckBox, QLineEdit
+
     from desktop import HMIWindow, OperatorNumericInput
     from native_calibration import CalibrationPanel
     QT_AVAILABLE = True
@@ -62,7 +62,8 @@ class NativeHMITests(unittest.TestCase):
     def test_aerodynamic_native_export_commits_successful_reply(self):
         import tempfile
         from pathlib import Path
-        from PySide6.QtCore import QObject, Signal, QByteArray
+
+        from PySide6.QtCore import QByteArray, QObject, Signal
         from PySide6.QtNetwork import QNetworkReply
         class Reply(QObject):
             readyRead = Signal()

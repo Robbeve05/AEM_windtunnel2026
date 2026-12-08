@@ -2,6 +2,7 @@
 import json
 import unittest
 from pathlib import Path
+
 from migrate_config import migrate_config
 
 ROOT=Path(__file__).resolve().parents[1]

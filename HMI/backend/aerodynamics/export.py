@@ -17,8 +17,8 @@ def _csv(path, fields, rows):
 
 
 def plot_cp(results, destination, *, format='png'):
-    from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
     with _plot_lock:
         figure = Figure(figsize=(9, 5.2), layout='constrained')
         FigureCanvasAgg(figure)
@@ -52,14 +52,14 @@ def plot_cp(results, destination, *, format='png'):
 
 
 def report_pdf(result, metadata, destination, chart=None):
+    from matplotlib import get_data_path
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.lib.units import mm
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, KeepTogether
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    from matplotlib import get_data_path
+    from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     fonts = Path(get_data_path())/'fonts'/'ttf'
     if 'AvansSans' not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont('AvansSans', str(fonts/'DejaVuSans.ttf')))

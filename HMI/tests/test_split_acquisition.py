@@ -3,9 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+
+import main
 from backend.esp32 import parse_status
 from tests.test_esp32_ethernet import FRAME
-import main
+
 
 class SplitAcquisitionTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

@@ -1,7 +1,7 @@
 """Adapters supply timestamped pressure/reference pairs; no machine commands."""
-from typing import Protocol
 import math
 import random
+from typing import Protocol
 
 from .pressure import dynamic_pressure
 

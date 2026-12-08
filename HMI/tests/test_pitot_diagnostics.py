@@ -1,12 +1,16 @@
 import os
+
 os.environ['QT_QPA_PLATFORM']='offscreen'
 import asyncio
 import unittest
 from unittest.mock import patch
+
 from PySide6.QtWidgets import QApplication
-from desktop import HMIWindow
+
 from backend.esp32 import ESP32Client, parse_status
+from desktop import HMIWindow
 from tests.test_esp32_ethernet import FRAME
+
 
 class PitotDiagnosticsTests(unittest.TestCase):
     @classmethod
@@ -54,8 +58,9 @@ class PitotDiagnosticsTests(unittest.TestCase):
 
 class PitotTCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_tcp_calibration_sequences_reach_controller(self):
-        from main import Controller
         from types import SimpleNamespace
+
+        from main import Controller
         c=Controller.__new__(Controller)
         c.calibration=SimpleNamespace(publish=lambda _:None)
         received=[]

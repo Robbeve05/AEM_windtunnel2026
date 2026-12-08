@@ -12,17 +12,32 @@ from pathlib import Path
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 
-from backend.fan_calibration import FanCharacteristicCalibrator, CalibrationConfig
+from backend.aerodynamics.experiments import AerodynamicExperiments
+from backend.aerodynamics.models import AnalysisSettings, CompareRequest, ExperimentConfig
 from backend.esp32 import ESP32Client, can_select_mode
+from backend.fan_calibration import CalibrationConfig, FanCharacteristicCalibrator
 from backend.measurements import Measurements
-from backend.models import Config, FlowMetricsSetting, GraphAirspeedSetting, MeasurementRequest, Recalculate, Setpoint, PressureFilterSetting, ControlMode, ManualFrequency
+from backend.models import (
+    Config,
+    ControlMode,
+    FlowMetricsSetting,
+    GraphAirspeedSetting,
+    ManualFrequency,
+    MeasurementRequest,
+    PressureFilterSetting,
+    Recalculate,
+    Setpoint,
+)
+from backend.reynolds import (
+    annotate_sample,
+    chord_metres,
+    density_value,
+    finite_number,
+    required_airspeed,
+    viscosity,
+)
 from backend.simulator import Simulator
 from backend.storage import Storage
-from backend.aerodynamics.experiments import AerodynamicExperiments
-from backend.aerodynamics.models import ExperimentConfig, AnalysisSettings, CompareRequest
-from backend.reynolds import (
-    annotate_sample, chord_metres, density_value, finite_number, required_airspeed, viscosity,
-)
 
 BASE = Path(__file__).resolve().parent
 logger = logging.getLogger(__name__)
@@ -713,6 +728,7 @@ async def fan_file(identifier: str, filename: str):
 async def fan_dynamics(identifier: str, lambda_s: float = 1.0):
     """Read offline fits and simulate candidate ISA tuning. Never sends a command."""
     import json
+
     from backend.fan_dynamics import simc_parameters, simulate_candidate
     if not math.isfinite(lambda_s) or not 0.05 <= lambda_s <= 60:
         raise ValueError('Lambda must lie within 0.05–60 s')

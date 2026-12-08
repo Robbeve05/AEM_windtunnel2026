@@ -12,9 +12,9 @@ from ..measurements import save_json
 from ..reynolds import REYNOLDS_FIELDS, actual_reynolds, viscosity
 from .acquisition import SimulationAdapter, UnconfiguredPhysicalAdapter
 from .analysis import analyze
+from .comparison import compare
 from .export import write_exports
 from .models import ExperimentConfig
-from .comparison import compare
 
 RAW_FIELDS = ['host_timestamp', 'sample_index', 'time_s', 'reference_timestamp_s', 'tap_id',
               'channel', 'pressure_pa', 'reference_pressure_pa', 'reference_airspeed_ms',

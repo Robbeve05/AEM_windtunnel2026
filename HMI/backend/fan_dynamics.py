@@ -10,11 +10,11 @@ from __future__ import annotations
 import csv
 import json
 import math
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from statistics import fmean
-from bisect import bisect_right
 from typing import Sequence
 
 
