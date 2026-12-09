@@ -118,7 +118,8 @@ typedef struct
 typedef struct
 {
     uint32_t write_ack_timeouts, write_readback_attempts;
-    uint32_t write_ack_corrupted; /* RUN write replies with CRC/parity/framing errors. */
+    uint32_t write_ack_corrupted;        /* RUN write replies with CRC/parity/framing errors. */
+    uint32_t transport_errors_tolerated; /* Absorbed by V20_COMM_LOSS_TIMEOUT_MS. */
     uint32_t write_readback_recovered, write_readback_failed;
     uint32_t elapsed_ms, watchdog_budget_ms;
     const char *failure_reason;

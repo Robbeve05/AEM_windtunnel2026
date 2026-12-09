@@ -249,7 +249,26 @@ error) is handled the same way: when the run is established and the watchdog
 budget allows, one bounded status readback verifies the drive is still
 operating, without replaying RUN. Only a failed readback latches 0202.
 `write_ack_timeouts` and `write_ack_corrupted` count the two causes;
-`MODBUS_RECOVERY reason=` names the original error. Small service quantization,
+`MODBUS_RECOVERY reason=` names the original error.
+
+Communication-loss window (owner decision 2026-12-09):
+`V20_COMM_LOSS_TIMEOUT_MS` = 500 ms, equal to P2014. A transport error
+(timeout, CRC, parity/framing, invalid frame) no longer latches at once while
+the last valid V20 reply is younger than the window. Inside it
+`communication_ok` stays 1, reads are retried, and the next cyclic write
+re-sends the current absolute STW/HSW, unconfirmed until acknowledged; this
+also covers the first RUN write and setpoint changes, which the readback
+cannot verify. Once the window expires the driver latches exactly as before
+(run lock, bounded OFF1 retries, 0202), checked every 1 ms service call.
+Never tolerated: OFF1/fault-ACK writes, a RUN write once a stop is requested,
+Modbus exceptions and register/configuration mismatches. A stop request
+inside the window sends OFF1 as soon as the 160 ms late-reply quarantine
+allows, as before. Each failure costs its detection time plus that
+quarantine, so two consecutive timeouts (about 2 x 240 ms) can already use
+up the window; garbled replies are detected faster. At equal values the V20
+may raise its own F72 at about the same moment. `tolerated=` in
+`FAULT_MODBUS_TIMING` and `recovery.transport_errors_tolerated` count
+absorbed errors. Small service quantization,
 enqueue delays, a pending read/write, RTU silence or recovery can all contribute.
 New diagnostics expose last/max write lateness, lateness over one service tick,
 and per-write accumulated blockers: bit 0 read, bit 1 write, bit 2 recovery,

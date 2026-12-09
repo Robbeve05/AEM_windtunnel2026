@@ -13,7 +13,8 @@ static void test_safe_stop_after_fault(void)
     assert(V20Modbus_Arm());
     run_until_command(&r);
     fake.fail_read = true;
-    pump(&r, 40);
+    /* Persistent loss latches once the comm-loss window has expired. */
+    pump(&r, (V20_COMM_LOSS_TIMEOUT_MS + V20_COMMAND_PERIOD_MS) * 1000u / CONTROL_PERIOD_US);
     assert(status().run_locked && !V20Modbus_Arm());
     fake.fail_read = false;
     pump(&r, 80);
@@ -377,10 +378,15 @@ static void test_corrupted_write_ack_readback(void)
             }
             else
             {
-                assert(after.run_locked && after.final_comm_errors == 1 && !V20Modbus_Arm());
+                /* Readback lost too, still inside the comm-loss window: no
+                 * latch; the next cyclic write re-sends RUN and is ACKed. */
+                assert(!after.run_locked && after.communication_ok && after.final_comm_errors == 0);
                 assert(after.recovery.write_readback_failed == 1);
-                pump(&r, 80);
-                assert(fake.run_commands == runs && fake.stw == 0x047e); /* OFF1, no RUN. */
+                assert(after.recovery.transport_errors_tolerated == 1);
+                for (unsigned n = 0; n < 40 && !status().control_word_acknowledged_valid; ++n)
+                    step(&r, true, true);
+                assert(fake.run_commands > runs && status().control_word_acknowledged_valid);
+                assert(!status().run_locked);
             }
         }
 }
@@ -430,6 +436,141 @@ static void test_write_miss_tolerance(void)
     puts("PASS 1 ms write lateness is not a miss, 3 ms is");
 }
 
+static MotorRequest established_run(void)
+{
+    boot();
+    MotorRequest r = request(true, 30);
+    assert(V20Modbus_Arm());
+    fake.status = 0x0237;
+    pump(&r, 35);
+    assert(status().operation_enabled && status().run_authorized && !status().run_locked);
+    return r;
+}
+
+static void wait_for_run_write(MotorRequest *r)
+{
+    unsigned runs = fake.run_commands;
+    while (fake.run_commands == runs)
+        step(r, true, true);
+}
+
+static void expect_run_acknowledged(MotorRequest *r, unsigned runs_before)
+{
+    for (unsigned n = 0; n < 40 && !status().control_word_acknowledged_valid; ++n)
+        step(r, true, true);
+    assert(fake.run_commands > runs_before && status().control_word_acknowledged_valid);
+    assert(status().control_word_acknowledged == 0x047f && !status().run_locked);
+}
+
+/* V20_COMM_LOSS_TIMEOUT_MS: transport errors are tolerated until no valid
+ * reply has arrived for the window, then latch exactly as before. */
+static void test_comm_loss_window(void)
+{
+    /* Timeout on the very first RUN write after arming (bench F#2). */
+    boot();
+    MotorRequest r = request(true, 30);
+    assert(V20Modbus_Arm());
+    wait_for_run_write(&r);
+    unsigned failed_runs = fake.run_commands;
+    fake.rx_size = fake.rx_offset = 0;
+    pump(&r, 10);
+    assert(!status().run_locked && status().communication_ok && status().run_authorized);
+    assert(status().recovery.transport_errors_tolerated == 1);
+    expect_run_acknowledged(&r, failed_runs);
+
+    /* Parity error on a RUN write with a changed setpoint (bench F#5). */
+    r = established_run();
+    r.output = 60;
+    wait_for_run_write(&r);
+    failed_runs = fake.run_commands;
+    injected_uart_event = UART_PARITY_ERR;
+    pump(&r, 10);
+    assert(!status().run_locked && status().communication_ok);
+    assert(status().recovery.transport_errors_tolerated == 1);
+    expect_run_acknowledged(&r, failed_runs);
+    assert(fake.hsw == 9830); /* Current absolute setpoint, 60 %. */
+
+    /* Two consecutive failures inside the window, then recovery (bench F#3). */
+    r = established_run();
+    r.output = 60;
+    wait_for_run_write(&r);
+    failed_runs = fake.run_commands;
+    injected_uart_event = UART_PARITY_ERR;
+    pump(&r, 10);
+    assert(status().recovery.transport_errors_tolerated == 1);
+    /* Garble the next reply as well (read or write). Each failure costs its
+     * detection time plus the 160 ms late-reply quarantine, so two timeouts
+     * in a row (2 x 240 ms) can already exhaust the 500 ms window. */
+    fake.damage = 5;
+    for (unsigned n = 0; n < 40 && status().recovery.transport_errors_tolerated < 2; ++n)
+        step(&r, true, true);
+    assert(status().recovery.transport_errors_tolerated == 2);
+    assert(!status().run_locked && status().communication_ok);
+    assert(status().last_success_age_ms < V20_COMM_LOSS_TIMEOUT_MS);
+    expect_run_acknowledged(&r, failed_runs);
+
+    /* A dead link latches when the window expires, not before, and then
+     * sends OFF1 without any further RUN. */
+    r = established_run();
+    fake.fail_read = true;
+    unsigned runs_at_lock = 0;
+    for (unsigned n = 0; n < 100 && !status().run_locked; ++n)
+    {
+        step(&r, true, true);
+        /* During a readback communication_ok is 0 by design; the state
+         * machine tolerates that through write_verification_pending. */
+        if (status().last_success_age_ms < V20_COMM_LOSS_TIMEOUT_MS)
+            assert(!status().run_locked &&
+                   (status().communication_ok || status().write_verification_pending));
+        runs_at_lock = fake.run_commands;
+    }
+    MotorStatus m = status();
+    assert(m.run_locked && !m.communication_ok && m.final_comm_errors == 1);
+    assert(m.last_success_age_ms >= V20_COMM_LOSS_TIMEOUT_MS &&
+           m.last_success_age_ms <=
+               V20_COMM_LOSS_TIMEOUT_MS + V20_COMMAND_PERIOD_MS + V20_RESPONSE_TIMEOUT_MS);
+    pump(&r, 40);
+    assert(fake.run_commands == runs_at_lock && fake.stw == 0x047e && !V20Modbus_Arm());
+    fake.fail_read = false;
+
+    /* A stop inside the window: OFF1 as soon as the bus allows, never RUN. */
+    r = established_run();
+    r.output = 60;
+    wait_for_run_write(&r);
+    fake.rx_size = fake.rx_offset = 0;
+    pump(&r, 10);
+    assert(!status().run_locked && status().recovery.transport_errors_tolerated == 1);
+    const unsigned runs = fake.run_commands;
+    const int64_t stop_us = now_us;
+    V20Modbus_Disarm();
+    r.run = false;
+    for (unsigned n = 0; n < 40 && fake.stw != 0x047e; ++n)
+        step(&r, true, true);
+    assert(fake.stw == 0x047e && fake.run_commands == runs);
+    assert(now_us - stop_us <= (int64_t)(V20_LATE_REPLY_QUARANTINE_MS * 1000u + CONTROL_PERIOD_US));
+    pump(&r, 60);
+    assert(fake.run_commands == runs && !status().run_authorized);
+
+    /* A Modbus exception on a RUN write is never tolerated. */
+    r = established_run();
+    r.output = 60;
+    wait_for_run_write(&r);
+    fake.rx[1] = (uint8_t)(fake.rx[1] | 0x80);
+    fake.rx[2] = 2;
+    const uint16_t crc = V20Modbus_Crc16(fake.rx, 3);
+    fake.rx[3] = (uint8_t)crc;
+    fake.rx[4] = (uint8_t)(crc >> 8);
+    fake.rx_size = 5;
+    fake.rx_offset = 0;
+    step(&r, true, true);
+    m = status();
+    assert(m.run_locked && m.last_error == V20_COMM_MODBUS_EXCEPTION);
+    assert(m.recovery.transport_errors_tolerated == 0);
+    puts("PASS 500 ms comm-loss window: first-RUN timeout, parity with new setpoint, two failures "
+         "tolerated; dead link latches at the window; STOP sends OFF1, never RUN; exception "
+         "immediate");
+}
+
 static void test_heartbeat_readback(void)
 {
     for (unsigned damage = 0; damage <= 3; ++damage)
@@ -453,10 +594,19 @@ static void test_heartbeat_readback(void)
             assert(after.communication_ok && !after.run_locked);
             assert(after.recovery.write_readback_recovered == 1 && after.final_comm_errors == 0);
         }
-        else
+        else if (damage == 3)
         {
+            /* A Modbus exception on the readback still latches at once. */
             assert(after.run_locked && after.final_comm_errors == 1);
             assert(after.recovery.write_readback_failed == 1 && !V20Modbus_Arm());
+        }
+        else
+        {
+            /* A transport failure of the readback is tolerated inside the
+             * comm-loss window; the run continues and RUN stays unconfirmed. */
+            assert(!after.run_locked && after.communication_ok && after.final_comm_errors == 0);
+            assert(after.recovery.write_readback_failed == 1);
+            assert(after.recovery.transport_errors_tolerated == 1);
         }
     }
     /* Fresh Modbus replies with unsafe drive state cannot recover RUN. */
@@ -497,7 +647,14 @@ static void test_repeated_ambiguity_requires_new_ack(void)
         step(&r, true, true);
     fake.rx_size = fake.rx_offset = 0;
     pump(&r, 10);
-    assert(status().run_locked && status().recovery.write_readback_attempts == 1);
+    /* No second readback without a new ACK; the comm-loss window tolerates
+     * it instead, and RUN is re-sent until acknowledged. */
+    assert(!status().run_locked && status().recovery.write_readback_attempts == 1);
+    assert(status().recovery.transport_errors_tolerated == 1);
+    runs = fake.run_commands;
+    for (unsigned n = 0; n < 40 && !status().control_word_acknowledged_valid; ++n)
+        step(&r, true, true);
+    assert(fake.run_commands > runs && status().control_word_acknowledged_valid);
 }
 
 static void test_heartbeat_cancellation(void)
@@ -575,8 +732,17 @@ static void test_changed_hsw_missing_ack(void)
         step(&r, true, true);
     fake.rx_size = fake.rx_offset = 0;
     pump(&r, 10);
-    assert(status().run_locked && !status().write_verification_pending);
+    /* Bench case 2026-12-09 (0202 during the ramp): a changed setpoint is not
+     * readback-eligible, so the comm-loss window tolerates it and the current
+     * absolute STW/HSW is re-sent until acknowledged. */
+    assert(!status().run_locked && !status().write_verification_pending);
     assert(status().recovery.write_readback_attempts == 0);
+    assert(status().recovery.transport_errors_tolerated == 1 && status().communication_ok);
+    runs = fake.run_commands;
+    for (unsigned n = 0; n < 40 && !status().control_word_acknowledged_valid; ++n)
+        step(&r, true, true);
+    assert(fake.run_commands > runs && status().control_word_acknowledged_valid);
+    assert(status().control_word_acknowledged == 0x047f && fake.hsw == 9830); /* 60 % */
 }
 
 static void test_verification_state_machine(void)
@@ -625,8 +791,12 @@ static void test_heartbeat_entry_budget_and_stale_status(void)
         fake.rx_size = fake.rx_offset = 0;
         now_us += stale ? (int64_t)MOTOR_STATUS_TIMEOUT_MS * 1000 : 160000;
         step(&r, true, true);
-        assert(status().run_locked && !status().write_verification_pending);
+        /* No readback without budget. A 160 ms stall stays inside the
+         * comm-loss window (tolerated); a stale link latches at once. */
+        assert(!status().write_verification_pending);
         assert(status().recovery.write_readback_attempts == 0);
+        assert(status().run_locked == (stale != 0));
+        assert(stale || status().recovery.transport_errors_tolerated == 1);
     }
 }
 
@@ -636,6 +806,7 @@ int main(void)
     test_heartbeat_entry_budget_and_stale_status();
     test_heartbeat_readback();
     test_corrupted_write_ack_readback();
+    test_comm_loss_window();
     test_write_miss_tolerance();
     test_readback_full_response_window();
     test_repeated_ambiguity_requires_new_ack();

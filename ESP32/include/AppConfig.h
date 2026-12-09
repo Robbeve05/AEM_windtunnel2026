@@ -170,6 +170,20 @@
 #define V20_EXPECTED_REFERENCE_CENTIHZ 5000
 #endif
 
+#ifndef V20_COMM_LOSS_TIMEOUT_MS
+// [ms, safety-relevant, owner decision 2026-12-09] Time without any valid V20
+// reply before a transport error (timeout, CRC, parity/framing, invalid frame)
+// latches the run lock and 0202. Inside the window the error is tolerated:
+// communication_ok stays 1, reads are retried and the next cyclic write
+// re-sends the current absolute STW/HSW. Never applied to OFF1/fault-ACK
+// writes or once a stop is requested; Modbus exceptions and register
+// mismatches stay immediate. Must not exceed P2014
+// (V20_EXPECTED_WATCHDOG_PARAMETER_MS). At equal values the V20 may raise its
+// own F72 at about the same moment as the ESP32 latches (fan coasts down,
+// F72 must then be cleared on the V20); the owner accepted this.
+#define V20_COMM_LOSS_TIMEOUT_MS 500u
+#endif
+
 #ifndef V20_RESPONSE_TIMEOUT_MS
 // [ms] Response deadline below the expected P2014=500 ms watchdog.
 #define V20_RESPONSE_TIMEOUT_MS 80u

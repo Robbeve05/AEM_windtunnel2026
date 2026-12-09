@@ -264,7 +264,14 @@ static void test_stop_behind_read_and_fault_reset(void)
     while (fake.run_commands == writes)
         owner_pump(1);
     fake.rx_size = fake.rx_offset = 0;
+    /* One lost ACK is tolerated inside the comm-loss window; a link that
+     * stays dead latches when the window expires. */
     owner_pump(81);
+    assert(!task_status().run_locked && task_status().communication_ok);
+    fake.fail_read = true;
+    for (unsigned n = 0; n < V20_COMM_LOSS_TIMEOUT_MS + 10u && !task_status().run_locked; ++n)
+        owner_pump(1);
+    fake.fail_read = false;
     assert(task_status().run_locked && !ModbusTask_Arm(3));
     runs = fake.run_commands;
     owner_pump(500);

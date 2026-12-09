@@ -60,6 +60,10 @@ _Static_assert(V20_RESPONSE_TIMEOUT_MS <= 100u, "Response timeout must fit P2014
 _Static_assert(V20_EXPECTED_WATCHDOG_PARAMETER_MS > 50u, "Recovery requires watchdog margins");
 _Static_assert(V20_WRITE_MISS_TOLERANCE_US < V20_COMMAND_PERIOD_MS * 1000u,
                "Write-miss tolerance must stay below one command period");
+_Static_assert(V20_COMM_LOSS_TIMEOUT_MS <= V20_EXPECTED_WATCHDOG_PARAMETER_MS,
+               "ESP32 communication-loss window must not exceed the V20 P2014 watchdog");
+_Static_assert(V20_COMM_LOSS_TIMEOUT_MS < MOTOR_STATUS_TIMEOUT_MS,
+               "Communication-loss window must expire before drive status goes stale");
 #define US_PER_MS 1000LL
 #define V20_TX_BUFFER 256
 #define V20_RX_BUFFER 256
@@ -87,6 +91,7 @@ typedef struct
     unsigned retry_attempt;
     bool verify_unknown_write;
     bool heartbeat_verification, active_heartbeat_confirmed, service_recovery_permission;
+    bool comm_loss_tolerating; /* A transport error is tolerated, no success since. */
     int64_t acknowledged_process_tx_us;
     uint16_t acknowledged_hsw;
     uint32_t active_epoch, service_epoch;
@@ -185,7 +190,10 @@ static void receive_pending(int64_t now_us);
 static void restart_commissioning(void);
 static void finish_transaction(V20CommError result, int64_t now_us);
 static bool heartbeat_budget(int64_t now_us, bool quarantine);
+static void end_heartbeat(bool success, const char *reason, int64_t now_us);
 static void finish_heartbeat(bool success, const char *reason, int64_t now_us);
+static bool comm_loss_window_open(int64_t now_us);
+static void comm_loss_expired(void);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Initialization
@@ -487,7 +495,42 @@ static bool heartbeat_budget(int64_t now_us, bool quarantine)
 ///////////////////////////////////////////////////////////////////////////////
 // finish_heartbeat()
 
-static void finish_heartbeat(bool success, const char *reason, int64_t now_us)
+///////////////////////////////////////////////////////////////////////////////
+// comm_loss_window_open()
+
+/* True while transport errors may be tolerated: commissioning is complete,
+ * nothing is latched, and the last valid reply is younger than the window. */
+static bool comm_loss_window_open(int64_t now_us)
+{
+    return d.diagnostics_complete && !d.latched_fault && d.last_rx_success_us > 0 &&
+           now_us - d.last_rx_success_us < (int64_t)V20_COMM_LOSS_TIMEOUT_MS * US_PER_MS;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// comm_loss_expired()
+
+/* No valid reply for V20_COMM_LOSS_TIMEOUT_MS: latch exactly like an
+ * untolerated transport failure (run lock, bounded OFF1 retries, 0202). */
+static void comm_loss_expired(void)
+{
+    d.comm_loss_tolerating = false;
+    d.heartbeat_verification = false;
+    d.final_comm_errors++;
+    d.retry_operation = V20_OP_NONE;
+    d.retry_attempt = 0;
+    d.armed = d.demand_run = false;
+    if (!d.latched_fault)
+        d.stop_attempts = 0;
+    d.latched_fault = d.transport_error = true;
+    d.pending_stop = true;
+    d.fault_ack_phase = 0;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// end_heartbeat()
+
+/* Record the end of a readback without deciding about the run lock. */
+static void end_heartbeat(bool success, const char *reason, int64_t now_us)
 {
     d.heartbeat_verification = false;
     d.recovery.elapsed_ms = (uint32_t)((now_us - d.recovery_started_us) / US_PER_MS);
@@ -502,6 +545,14 @@ static void finish_heartbeat(bool success, const char *reason, int64_t now_us)
     else
     {
         d.recovery.write_readback_failed++;
+    }
+}
+
+static void finish_heartbeat(bool success, const char *reason, int64_t now_us)
+{
+    end_heartbeat(success, reason, now_us);
+    if (!success)
+    {
         d.final_comm_errors++;
         d.armed = d.demand_run = false;
         d.latched_fault = d.transport_error = true;
@@ -517,9 +568,25 @@ static void fail_transaction(V20CommError error, int64_t now_us, uint16_t actual
                              uint32_t exception_code)
 {
     const bool verifying = d.heartbeat_verification;
+    /* Inside the communication-loss window a transport error is tolerated
+     * rather than latched. Never for OFF1/fault-ACK writes, nor for a RUN
+     * write once a stop is requested: those keep today's latch and bounded
+     * OFF1 retries. Exceptions and register mismatches are never transport. */
+    const bool transport_failure = error == V20_COMM_TIMEOUT || error == V20_COMM_CRC_ERROR ||
+                                   error == V20_COMM_UART_RX_FAILED ||
+                                   error == V20_COMM_INVALID_FRAME;
+    const bool tolerable =
+        transport_failure && comm_loss_window_open(now_us) &&
+        (d.active_operation != V20_OP_WRITE_CONTROL ||
+         (d.active_stw == V20_WORD_RUN && d.demand_run && d.armed && !d.pending_stop));
     finish_transaction(error, now_us);
     if (verifying)
-        finish_heartbeat(false, V20Modbus_ErrorName(error), now_us);
+    {
+        if (tolerable)
+            end_heartbeat(false, V20Modbus_ErrorName(error), now_us);
+        else
+            finish_heartbeat(false, V20Modbus_ErrorName(error), now_us);
+    }
     d.errors++;
     if (error == V20_COMM_CRC_ERROR)
         d.crc_errors++;
@@ -592,6 +659,22 @@ static void fail_transaction(V20CommError error, int64_t now_us, uint16_t actual
         d.active_operation = V20_OP_NONE;
         return;
     }
+    if (tolerable)
+    {
+        /* Keep RUN demand and communication_ok; the next cyclic write sends
+         * the current absolute STW/HSW again, and it stays unconfirmed until
+         * acknowledged. V20Modbus_Service latches once the window expires. */
+        d.recovery.transport_errors_tolerated++;
+        d.comm_loss_tolerating = true;
+        d.retry_operation = V20_OP_NONE;
+        d.retry_attempt = 0;
+        d.transport_error = true;
+        d.phase = PH_RECOVERY;
+        d.bus_quiet_until_us = now_us + (int64_t)V20_LATE_REPLY_QUARANTINE_MS * US_PER_MS;
+        d.rx_used = 0;
+        d.active_operation = V20_OP_NONE;
+        return;
+    }
     if (!verifying)
         d.final_comm_errors++;
     d.retry_operation = V20_OP_NONE;
@@ -637,6 +720,7 @@ static void accept_exception(int64_t now_us, uint32_t exception_code)
     d.retry_operation = V20_OP_NONE;
     d.retry_attempt = 0;
     d.transport_error = false;
+    d.comm_loss_tolerating = false;
     d.last_rx_success_us = now_us;
     d.bus_quiet_until_us = now_us + V20_FRAME_GAP_US;
     d.phase = PH_IDLE;
@@ -892,6 +976,7 @@ static void accept_reply(int64_t now_us)
     else
         d.valid_reads++;
     d.transport_error = false;
+    d.comm_loss_tolerating = false;
     d.last_rx_success_us = now_us;
     d.bus_quiet_until_us = now_us + V20_FRAME_GAP_US;
     d.phase = PH_IDLE;
@@ -1117,6 +1202,7 @@ static void restart_commissioning(void)
     d.heartbeat_verification = false;
     d.latched_fault = false;
     d.transport_error = false;
+    d.comm_loss_tolerating = false;
     d.operation_seen = d.operation_lost = false;
     d.last_rx_success_us = 0;
     d.last_stop_ack_us = d.last_run_ack_us = d.status_request_us = 0;
@@ -1274,6 +1360,9 @@ void V20Modbus_Service(const MotorRequest *request, bool safety_ok)
 #endif
     if (!d.uart_ok)
         return;
+    /* Checked every service call (1 ms), also while a request is in flight. */
+    if (d.comm_loss_tolerating && !comm_loss_window_open(now_us))
+        comm_loss_expired();
     const bool fresh = request != NULL && (TickType_t)(xTaskGetTickCount() - request->tick) <
                                               pdMS_TO_TICKS(V20_MAX_REQUEST_AGE_MS);
     const bool valid_percent = request != NULL && isfinite(request->output) &&
@@ -1515,7 +1604,11 @@ void V20Modbus_GetStatus(MotorStatus *status)
     const bool communication_recent =
         d.last_rx_success_us > 0 &&
         now_us - d.last_rx_success_us < (int64_t)MOTOR_STATUS_TIMEOUT_MS * US_PER_MS;
-    const bool communication_ok = d.uart_ok && communication_recent && !d.transport_error;
+    /* A tolerated transport error keeps the link healthy only inside the
+     * communication-loss window; it never masks a latched fault. */
+    const bool tolerating = d.comm_loss_tolerating && comm_loss_window_open(now_us);
+    const bool communication_ok =
+        d.uart_ok && communication_recent && (!d.transport_error || tolerating);
     const bool healthy =
         communication_ok && d.drive_fault_free && d.reference_config_valid && !d.latched_fault;
     const uint64_t age_us = d.last_rx_success_us > 0 ? (uint64_t)(now_us - d.last_rx_success_us)

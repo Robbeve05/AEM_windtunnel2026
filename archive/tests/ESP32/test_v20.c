@@ -446,21 +446,33 @@ static void test_transaction_timing_and_uart_errors(void)
     pump(&r, 7);
     m = status();
     assert(m.timeouts == 1 && m.transaction.write_unconfirmed && m.transaction.rx_bytes == 3);
-    assert(m.transaction.result == V20_COMM_TIMEOUT && !m.communication_ok && m.run_locked);
-    /* Repeated lost RUN echoes on the same driver instance. Each recovery
-     * requires an explicit recheck and arm through the existing test fixture. */
+    /* Inside V20_COMM_LOSS_TIMEOUT_MS one lost echo is tolerated, never ACKed. */
+    assert(m.transaction.result == V20_COMM_TIMEOUT && m.communication_ok && !m.run_locked);
+    assert(!m.control_word_acknowledged_valid && m.recovery.transport_errors_tolerated == 1);
+    /* Repeated lost RUN echoes with a dead link latch once the window expires.
+     * Each recovery requires an explicit recheck and arm. */
     for (unsigned episode = 0; episode < 32; ++episode)
     {
-        recover();
+        if (episode)
+            recover();
+        else
+            fake.fail_read = true;
         before = fake.run_commands;
-        while (fake.run_commands == before)
+        if (episode)
+        {
+            while (fake.run_commands == before)
+                step(&r, true, true);
+            fake.fail_read = true;
+        }
+        const int64_t lost_us = now_us;
+        for (unsigned n = 0; n < 80 && !status().run_locked; ++n)
             step(&r, true, true);
-        fake.rx_size = fake.rx_offset = 0;
-        unsigned timeouts = status().timeouts;
-        pump(&r, 8);
         m = status();
-        assert(m.timeouts == timeouts + 1 && m.transaction.result == V20_COMM_TIMEOUT);
-        assert(m.transaction.write_unconfirmed && m.transaction.rx_bytes == 0 && m.run_locked);
+        fake.fail_read = false;
+        assert(m.run_locked && !m.communication_ok && m.final_comm_errors > 0);
+        assert(now_us - lost_us <= (int64_t)(V20_COMM_LOSS_TIMEOUT_MS + V20_COMMAND_PERIOD_MS +
+                                             V20_RESPONSE_TIMEOUT_MS) *
+                                     1000);
     }
     const int uart_error_events[] = {UART_FIFO_OVF, UART_BUFFER_FULL, UART_PARITY_ERR,
                                      UART_FRAME_ERR};
@@ -477,10 +489,17 @@ static void test_transaction_timing_and_uart_errors(void)
         m = status();
         assert(m.transaction.result == V20_COMM_UART_RX_FAILED &&
                m.transaction.uart_error_flags == (1u << i));
-        assert(m.transaction.write_unconfirmed && !m.communication_ok && m.run_locked);
+        /* Tolerated inside the window: the next cyclic write re-sends RUN. */
+        assert(m.transaction.write_unconfirmed && m.communication_ok && !m.run_locked);
+        assert(!m.control_word_acknowledged_valid);
+        before = fake.run_commands;
+        for (unsigned n = 0; n < 40 && !status().control_word_acknowledged_valid; ++n)
+            step(&r, true, true);
+        assert(fake.run_commands > before && status().control_word_acknowledged_valid);
+        assert(status().control_word_acknowledged == 0x047f && !status().run_locked);
     }
     puts("PASS measured enqueue/70ms response, unchanged 80ms window, partial ACK timeout and UART "
-         "errors fail closed");
+         "errors tolerated inside the comm-loss window, dead link latches at its end");
 }
 
 static void test_constant_process_data(void)
@@ -527,7 +546,10 @@ static void test_constant_process_data(void)
     fake.rx_size = fake.rx_offset = 0;
     pump(&r, 8);
     assert(status().timeouts == 1 && status().valid_writes == confirmed);
-    assert(!status().run_authorized && status().run_locked);
+    /* Tolerated inside the comm-loss window (or verified by readback), but the
+     * write itself is never counted as acknowledged. */
+    assert(!status().run_locked && status().communication_ok);
+    assert(!status().control_word_acknowledged_valid);
     memcpy(fake.rx, delayed, delayed_size);
     fake.rx_size = delayed_size;
     fake.rx_offset = 0;
@@ -591,9 +613,23 @@ static void test_errors(void)
         assert(V20Modbus_Arm());
         fake.damage = damage;
         pump(&r, 24);
-        assert(!status().ok && status().errors > 0 && !V20Modbus_Arm());
+        const MotorStatus m = status();
+        assert(m.errors > 0);
         if (damage == 1 || damage == 8)
-            assert(status().timeouts > 0);
+            assert(m.timeouts > 0);
+        /* One bad reply: transport errors are tolerated inside the comm-loss
+         * window and the run continues; exceptions and protocol mismatches
+         * still latch at once. */
+        const bool transport =
+            m.last_error == V20_COMM_TIMEOUT || m.last_error == V20_COMM_CRC_ERROR ||
+            m.last_error == V20_COMM_UART_RX_FAILED || m.last_error == V20_COMM_INVALID_FRAME;
+        if (transport)
+        {
+            assert(m.recovery.transport_errors_tolerated > 0 || m.recovered_transactions > 0);
+            assert(m.ok && !m.run_locked && m.run_authorized);
+            continue;
+        }
+        assert(!m.ok && !V20Modbus_Arm());
         recover();
     }
     for (int failure = 0; failure < 3; failure++)
@@ -604,7 +640,8 @@ static void test_errors(void)
         fake.fail_flush = failure == 0;
         fake.fail_write = failure == 1;
         fake.fail_read = failure == 2;
-        pump(&r, 24);
+        /* Persistent failure: latched no later than the comm-loss window. */
+        pump(&r, (V20_COMM_LOSS_TIMEOUT_MS + V20_COMMAND_PERIOD_MS) * 1000u / CONTROL_PERIOD_US);
         assert(!status().ok && status().errors > 0 && !V20Modbus_Arm());
         fake.fail_flush = fake.fail_write = fake.fail_read = false;
         recover();

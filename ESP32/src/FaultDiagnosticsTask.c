@@ -153,14 +153,17 @@ static void PrintFaultEvidence(const FaultRecord *record)
         printf("FAULT_MODBUS_TIMING enqueue_us=%lu max_service_gap_us=%lu"
                " deadline_late_us=%lu uart_flags=0x%lx discarded_before_tx=%lu"
                " retries=%lu recovered=%lu final_errors=%lu"
-               " last_success_age_ms=%lu write_deadline_misses=%lu\n",
+               " last_success_age_ms=%lu write_deadline_misses=%lu tolerated=%lu"
+               " comm_loss_timeout_ms=%u\n",
                (unsigned long)t->enqueue_us, (unsigned long)t->max_service_gap_us,
                (unsigned long)t->deadline_lateness_us, (unsigned long)t->uart_error_flags,
                (unsigned long)t->discarded_before_tx, (unsigned long)f->motor.retries,
                (unsigned long)f->motor.recovered_transactions,
                (unsigned long)f->motor.final_comm_errors,
                (unsigned long)f->motor.last_success_age_ms,
-               (unsigned long)f->motor.bus.write_deadline_misses);
+               (unsigned long)f->motor.bus.write_deadline_misses,
+               (unsigned long)f->motor.recovery.transport_errors_tolerated,
+               (unsigned)V20_COMM_LOSS_TIMEOUT_MS);
         printf("FAULT_MODBUS_TASK service_max_us=%lu gap_max_us=%lu jitter_max_us=%lu"
                " first_rx_us=%lu write_late_max_us=%lu blockers=0x%lx"
                " busy_delays=%lu recovery_delays=%lu silence_delays=%lu\n",
