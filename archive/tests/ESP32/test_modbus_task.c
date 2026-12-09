@@ -309,13 +309,16 @@ static void test_timeout_resolution_and_budget(void)
         assert(fake.run_commands == writes);
     }
     assert(task_status().recovery.write_readback_recovered == 1);
-    /* Scheduling jitter remains observable and contributes strict misses. */
+    /* Scheduling jitter remains observable as lateness. Misses count only
+     * beyond V20_WRITE_MISS_TOLERANCE_US (see test_v20_recovery). */
     owner_boot();
     owner_start();
     for (unsigned n = 0; n < 1000; n++)
         owner_tick(n % 2 ? 1200 : 800, n % 10 == 0, true);
     assert(task_status().bus.task_jitter_max_us == 200);
-    assert(task_status().bus.write_deadline_misses > 0);
+    assert(task_status().bus.max_write_lateness_us > 0);
+    assert((task_status().bus.max_write_lateness_us > V20_WRITE_MISS_TOLERANCE_US) ==
+           (task_status().bus.write_deadline_misses > 0));
     /* Driver execution budget is unchanged and now independently enforced. */
     fake.enqueue_delay_us = 6000;
     writes = fake.run_commands;

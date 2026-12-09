@@ -196,17 +196,19 @@ static void PrintLiveStatus(bool *initialized, MachineState *last_state, Operati
         if (completed != reported_recoveries)
         {
             reported_recoveries = completed;
-            printf("MODBUS_RECOVERY operation=WRITE_CONTROL reason=TIMEOUT readback=%s"
+            printf("MODBUS_RECOVERY operation=WRITE_CONTROL reason=%s readback=%s"
                    " failure_reason=%s status_word=0x%04x actual_hz=%.2f elapsed_ms=%lu"
-                   " watchdog_budget_ms=%lu write_ack_timeouts=%lu write_readback_attempts=%lu"
+                   " watchdog_budget_ms=%lu write_ack_timeouts=%lu write_ack_corrupted=%lu"
+                   " write_readback_attempts=%lu"
                    " write_readback_recovered=%lu write_readback_failed=%lu"
                    " tx_bytes=%u expected_rx=%u\n",
+                   V20Modbus_ErrorName((V20CommError)r->original_write.result),
                    r->failure_reason && strcmp(r->failure_reason, "NONE") == 0 ? "SUCCESS"
                                                                                : "FAILED",
                    r->failure_reason ? r->failure_reason : "UNKNOWN", (unsigned)r->status_word,
                    (double)r->actual_hz, (unsigned long)r->elapsed_ms,
                    (unsigned long)r->watchdog_budget_ms, (unsigned long)r->write_ack_timeouts,
-                   (unsigned long)r->write_readback_attempts,
+                   (unsigned long)r->write_ack_corrupted, (unsigned long)r->write_readback_attempts,
                    (unsigned long)r->write_readback_recovered,
                    (unsigned long)r->write_readback_failed, (unsigned)r->original_write.tx_bytes,
                    (unsigned)r->original_write.expected_rx_bytes);

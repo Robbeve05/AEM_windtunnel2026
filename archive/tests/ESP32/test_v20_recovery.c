@@ -325,6 +325,111 @@ static MotorRequest lost_heartbeat(void)
     return r;
 }
 
+/* Garble exactly one established RUN write reply: 1 = CRC error, 2 = UART
+ * parity error with the reply bytes left in the RX buffer. */
+static MotorRequest corrupted_heartbeat(unsigned kind)
+{
+    boot();
+    MotorRequest r = request(true, 30);
+    assert(V20Modbus_Arm());
+    fake.status = 0x0237;
+    pump(&r, 35);
+    assert(status().operation_enabled && status().run_authorized);
+    unsigned runs = fake.run_commands;
+    while (fake.run_commands == runs)
+        step(&r, true, true);
+    if (kind == 1)
+        fake.rx[fake.rx_size - 1] ^= 1;
+    else
+        injected_uart_event = UART_PARITY_ERR;
+    for (unsigned n = 0; n < 12 && !status().write_verification_pending; ++n)
+        step(&r, true, true);
+    assert(status().write_verification_pending && !status().run_locked);
+    assert(status().recovery.write_ack_corrupted == 1 && status().recovery.write_ack_timeouts == 0);
+    assert(status().recovery.original_write.result ==
+           (kind == 1 ? V20_COMM_CRC_ERROR : V20_COMM_UART_RX_FAILED));
+    return r;
+}
+
+static void test_corrupted_write_ack_readback(void)
+{
+    for (unsigned kind = 1; kind <= 2; ++kind)
+        for (unsigned fail = 0; fail < 2; ++fail)
+        {
+            MotorRequest r = corrupted_heartbeat(kind);
+            unsigned runs = fake.run_commands, reads = fake.reads;
+            fake.damage = fail ? 1 : 0; /* Lose the readback reply too. */
+            for (unsigned n = 0; n < 45 && status().write_verification_pending; ++n)
+            {
+                step(&r, true, true);
+                assert(fake.run_commands == runs); /* RUN is never replayed blindly. */
+            }
+            MotorStatus after = status();
+            assert(!after.write_verification_pending && fake.reads == reads + 1);
+            /* Leftover bytes of the garbled reply were drained, never decoded. */
+            assert(kind == 1 || after.late_replies >= 1);
+            if (!fail)
+            {
+                assert(after.communication_ok && !after.run_locked && after.final_comm_errors == 0);
+                assert(after.recovery.write_readback_recovered == 1);
+                pump(&r, 30);
+                assert(fake.run_commands > runs && !status().run_locked); /* Run continues. */
+            }
+            else
+            {
+                assert(after.run_locked && after.final_comm_errors == 1 && !V20Modbus_Arm());
+                assert(after.recovery.write_readback_failed == 1);
+                pump(&r, 80);
+                assert(fake.run_commands == runs && fake.stw == 0x047e); /* OFF1, no RUN. */
+            }
+        }
+}
+
+/* A write counts as a deadline miss only beyond V20_WRITE_MISS_TOLERANCE_US;
+ * the lateness itself stays visible to the microsecond. */
+static void test_write_miss_tolerance(void)
+{
+    for (unsigned late_ms = 1; late_ms <= 3; late_ms += 2)
+    {
+        boot();
+        MotorRequest r = request(true, 30);
+        assert(V20Modbus_Arm());
+        fake.status = 0x0237;
+        pump(&r, 35);
+        const uint32_t misses_before = status().bus.write_deadline_misses;
+        unsigned over = 0, exact = 0;
+        for (unsigned cycle = 0; cycle < 20; ++cycle)
+        {
+            unsigned runs = fake.run_commands;
+            while (fake.run_commands == runs)
+            {
+                step(&r, true, true);
+                if (fake.run_commands != runs &&
+                    status().bus.write_lateness_us > V20_WRITE_MISS_TOLERANCE_US)
+                    over++;
+            }
+            pump(&r, 9); /* Next write is due 10 ms after this point. */
+            runs = fake.run_commands;
+            now_us += (int64_t)late_ms * 1000;
+            step(&r, true, true);
+            if (fake.run_commands != runs)
+            {
+                const uint32_t lateness = status().bus.write_lateness_us;
+                exact += lateness == late_ms * 1000u;
+                over += lateness > V20_WRITE_MISS_TOLERANCE_US;
+            }
+        }
+        const MotorStatus m = status();
+        assert(exact > 0 && !m.run_locked);
+        assert(m.bus.write_deadline_misses - misses_before == over);
+        if (late_ms == 1)
+            assert(m.bus.max_write_lateness_us >= 1000u);
+        else
+            assert(over >= exact);
+    }
+    puts("PASS 1 ms write lateness is not a miss, 3 ms is");
+}
+
 static void test_heartbeat_readback(void)
 {
     for (unsigned damage = 0; damage <= 3; ++damage)
@@ -530,6 +635,8 @@ int main(void)
     test_verification_state_machine();
     test_heartbeat_entry_budget_and_stale_status();
     test_heartbeat_readback();
+    test_corrupted_write_ack_readback();
+    test_write_miss_tolerance();
     test_readback_full_response_window();
     test_repeated_ambiguity_requires_new_ack();
     test_heartbeat_cancellation();

@@ -58,6 +58,8 @@ _Static_assert(V20_REFERENCE_HZ == 50.0f && MANUAL_MAX_HZ <= 50.0f,
 #define V20_MAX_FRAME 32u
 _Static_assert(V20_RESPONSE_TIMEOUT_MS <= 100u, "Response timeout must fit P2014=500 ms");
 _Static_assert(V20_EXPECTED_WATCHDOG_PARAMETER_MS > 50u, "Recovery requires watchdog margins");
+_Static_assert(V20_WRITE_MISS_TOLERANCE_US < V20_COMMAND_PERIOD_MS * 1000u,
+               "Write-miss tolerance must stay below one command period");
 #define US_PER_MS 1000LL
 #define V20_TX_BUFFER 256
 #define V20_RX_BUFFER 256
@@ -525,9 +527,19 @@ static void fail_transaction(V20CommError error, int64_t now_us, uint16_t actual
         d.invalid_frames++;
     if (error == V20_COMM_TIMEOUT)
         d.timeouts++;
-    if (d.active_operation == V20_OP_WRITE_CONTROL && error == V20_COMM_TIMEOUT)
+    /* A lost (timeout) or garbled (CRC/parity/framing) RUN write reply leaves
+     * the write ambiguous in the same way: verify it with one bounded status
+     * readback instead of latching at once. The leftover bytes of a garbled
+     * reply are consumed by the late-reply quarantine below, and every TX
+     * flushes the RX buffer, so they cannot be parsed as the readback reply. */
+    const bool ambiguous_write_reply = error == V20_COMM_TIMEOUT || error == V20_COMM_CRC_ERROR ||
+                                       error == V20_COMM_UART_RX_FAILED;
+    if (d.active_operation == V20_OP_WRITE_CONTROL && ambiguous_write_reply)
     {
-        d.recovery.write_ack_timeouts++;
+        if (error == V20_COMM_TIMEOUT)
+            d.recovery.write_ack_timeouts++;
+        else
+            d.recovery.write_ack_corrupted++;
         if (d.active_heartbeat_confirmed && d.service_recovery_permission &&
             d.active_stw == V20_WORD_RUN && d.last_run_command &&
             d.control_word_acknowledged == d.active_stw && d.acknowledged_hsw == d.active_hsw &&
@@ -786,9 +798,10 @@ static bool send_operation(V20Operation operation, bool run, float percent, int6
                     d.bus.write_cycle_us > period ? d.bus.write_cycle_us - period : 0;
                 if (d.bus.write_lateness_us > d.bus.max_write_lateness_us)
                     d.bus.max_write_lateness_us = d.bus.write_lateness_us;
-                /* Preserve strict historical semantics: even 1 us late counts.
-                 * Extra counters explain severity and accumulated bus blockers. */
-                if (d.bus.write_cycle_us > period)
+                /* Count a miss only beyond tick quantisation; the lateness
+                 * fields still record every microsecond. Extra counters
+                 * explain severity and accumulated bus blockers. */
+                if (d.bus.write_lateness_us > V20_WRITE_MISS_TOLERANCE_US)
                     d.bus.write_deadline_misses++;
                 if (d.bus.write_lateness_us > MODBUS_TASK_PERIOD_MS * 1000u)
                     d.bus.write_late_over_tick++;

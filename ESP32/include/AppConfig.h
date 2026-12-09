@@ -132,6 +132,16 @@
 #define V20_COMMAND_PERIOD_MS 100
 #endif
 
+#ifndef V20_WRITE_MISS_TOLERANCE_US
+// [us, diagnostic only] Lateness of a running process-data write, beyond
+// V20_COMMAND_PERIOD_MS, before it counts in write_deadline_misses. Covers the
+// 1 ms ModbusTask tick quantisation plus waiting for one in-flight frame; far
+// below the V20 P2014 telegram watchdog (500 ms). Affects no decision: only
+// the diagnostic counter. write_late_us/write_late_max_us still show every
+// microsecond of lateness.
+#define V20_WRITE_MISS_TOLERANCE_US 2000u
+#endif
+
 #ifndef V20_STOP_HEARTBEAT_MS
 // [ms, safety-critical] Stopped command heartbeat interval; increasing reduces
 // watchdog margin.

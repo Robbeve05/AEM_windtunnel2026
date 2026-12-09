@@ -236,10 +236,20 @@ No physical TX-completion blocking wait or serial output was added to either
 time-critical task. The buffered UART queues at most one 13-byte request;
 receive/event processing is bounded and non-blocking.
 
-`write_deadline_misses` retains its original strict meaning: each acknowledged
-RUN-history write with an enqueue-to-enqueue interval greater than
-`V20_COMMAND_PERIOD_MS * 1000`, even by one microsecond, increments it once.
-It is not a timeout count or a count of lost writes. Small service quantization,
+`write_deadline_misses` counts each RUN-history write whose enqueue-to-enqueue
+interval exceeds `V20_COMMAND_PERIOD_MS * 1000` by more than
+`V20_WRITE_MISS_TOLERANCE_US` (2 ms: the 1 ms service tick plus one in-flight
+frame, far below the 500 ms P2014 watchdog). Before 2026-12-09 even one
+microsecond counted. `write_late_us`/`write_late_max_us` still report every
+microsecond. The counter is diagnostic only: no state, fault or permissive
+decision reads it. It is not a timeout count or a count of lost writes.
+
+A RUN write reply that is lost (timeout) or garbled (CRC, parity or framing
+error) is handled the same way: when the run is established and the watchdog
+budget allows, one bounded status readback verifies the drive is still
+operating, without replaying RUN. Only a failed readback latches 0202.
+`write_ack_timeouts` and `write_ack_corrupted` count the two causes;
+`MODBUS_RECOVERY reason=` names the original error. Small service quantization,
 enqueue delays, a pending read/write, RTU silence or recovery can all contribute.
 New diagnostics expose last/max write lateness, lateness over one service tick,
 and per-write accumulated blockers: bit 0 read, bit 1 write, bit 2 recovery,
