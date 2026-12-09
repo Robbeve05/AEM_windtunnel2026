@@ -12,6 +12,7 @@ from .fault_codes import parse_fault_record
 
 logger = logging.getLogger(__name__)
 MAX_FRAME_BYTES = 12288  # Matches the existing ESP32 STATUS transmit buffer.
+STATUS_REJECT_REASONS_LOGGED = 32  # Distinct STATUS rejection reasons logged per connection object.
 
 STATES = {"INIT", "WAIT", "READY", "RUNNING", "STOP", "FAULT", "STOPPED_PREPARE", "STARTING"}
 FLOATS = {
@@ -399,55 +400,69 @@ def _enum_name(value, choices):
 
 
 def parse_status(line):
-    if not line.startswith("STATUS ") or len(line) > MAX_FRAME_BYTES:
-        return None
+    """Return the parsed STATUS frame, or None when the frame is rejected."""
+    return parse_status_checked(line)[0]
+
+
+def parse_status_checked(line):
+    """Parse a STATUS frame; return (fields, None) or (None, rejection reason).
+
+    The reason names the first failed check, for diagnostics only; a rejected
+    frame is never partially used.
+    """
+    if not line.startswith("STATUS "):
+        return None, "not a STATUS frame"
+    if len(line) > MAX_FRAME_BYTES:
+        return None, f"frame longer than {MAX_FRAME_BYTES} bytes"
     out = {}
     for token in line[7:].split():
         if "=" not in token:
-            return None
+            return None, f"token without '=': {token[:40]}"
         key, val = token.split("=", 1)
-        if not key or not val or key in out:
-            return None
+        if not key or not val:
+            return None, f"empty key or value: {token[:40]}"
+        if key in out:
+            return None, f"duplicate key {key}"
         try:
             if re.fullmatch(r"i2c_[0-7][0-9a-f]", key):
                 numbers = [int(v) for v in val.split(',')]
                 if len(numbers) != len(I2C_FIELDS):
-                    return None
+                    return None, f"wrong field count in {key}"
                 val = dict(zip(I2C_FIELDS, numbers))
             elif key in FLOATS or re.fullmatch(r"p(?:[0-9]|1[0-5])", key):
                 val = float(val)
                 if not math.isfinite(val):
-                    return None
+                    return None, f"non-finite value {key}={token.split('=', 1)[1][:20]}"
             elif key in INTS or re.fullmatch(r"tap_age(?:[0-9]|1[0-5])_ms", key):
                 val = int(val)
         except ValueError:
-            return None
+            return None, f"invalid number {token[:40]}"
         out[key] = val
     if any(re.fullmatch(r"i2c_[0-7][0-9a-f]", k) for k in out) and out.get('i2c_diag_v') != 1:
-        return None
+        return None, "i2c fields without i2c_diag_v=1"
     if out.get("mode") not in {"AUTO", "MANUAL"}:
-        return None
-    if out.get("state") not in STATES or "fault" not in out:
-        return None
-    if (
-        not {
-            "pv",
-            "sp",
-            "manual_hz",
-            "applied_hz",
-            "actual_hz",
-            "sensor_ok",
-            "motor_ok",
-            "estop_pressed",
-            "reset_required",
-        }
-        <= out.keys()
-    ):
-        return None
+        return None, f"invalid mode {out.get('mode')}"
+    if out.get("state") not in STATES:
+        return None, f"invalid state {out.get('state')}"
+    if "fault" not in out:
+        return None, "missing key fault"
+    required = {
+        "pv",
+        "sp",
+        "manual_hz",
+        "applied_hz",
+        "actual_hz",
+        "sensor_ok",
+        "motor_ok",
+        "estop_pressed",
+        "reset_required",
+    }
+    if not required <= out.keys():
+        return None, "missing key " + ",".join(sorted(required - out.keys()))
     flags = {"led_green", "led_yellow", "led_red"}
     if flags & out.keys() and (not flags <= out.keys() or any(out[k] not in (0, 1) for k in flags)):
-        return None
-    return out
+        return None, "invalid LED flags"
+    return out, None
 
 
 def parse_first_fault(line):
@@ -542,6 +557,7 @@ class ESP32Client:
         self._first_fault = None
         self._fault_history = []
         self._stopped = False
+        self._status_reject_reasons = set()
 
     @property
     def fresh(self):
@@ -661,7 +677,13 @@ class ESP32Client:
             except UnicodeDecodeError:
                 continue
             if text.startswith("STATUS "):
-                data = parse_status(text)
+                data, reason = parse_status_checked(text)
+                if reason and reason not in self._status_reject_reasons:
+                    # Once per distinct reason: a firmware/HMI key mismatch
+                    # otherwise shows only as "no fresh status".
+                    if len(self._status_reject_reasons) < STATUS_REJECT_REASONS_LOGGED:
+                        self._status_reject_reasons.add(reason)
+                        logger.warning("ESP32 STATUS rejected: %s", reason)
                 if data:
                     if self._last == 0:
                         logger.info(

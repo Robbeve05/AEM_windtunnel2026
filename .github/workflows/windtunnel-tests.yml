@@ -50,6 +50,7 @@ jobs:
         run: |
           python test_source_layout.py -v
           python test_acquisition_layout.py -v
+          python test_status_keys.py -v
       - name: Install Ruff
         run: python -m pip install ruff
       - name: Ruff lint of the HMI (advisory, see CODING_STANDARD.md section 15)

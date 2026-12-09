@@ -483,7 +483,7 @@ void PiCommunicationTask(void *argument)
                 if (length > 0 && length < (int)sizeof(buffer) - 256)
                     length += snprintf(
                         buffer + length, sizeof(buffer) - length,
-                        " output_i2c_result=%s output_i2c_raw_error=%d output_ack_valid=%d"
+                        " output_i2c_result=%s output_i2c_raw_error=%d output_write_ack_valid=%d"
                         " output_requested_image=%u output_confirmed_image=%u "
                         "output_transaction_us=%lu",
                         I2CBus_ResultName(output_failure->valid ? output_failure->bus_result
