@@ -133,7 +133,7 @@ void ModbusTask_GetStatus(MotorStatus *status)
     if (!available || (uint32_t)(esp_timer_get_time() / 1000) - status->bus.task_published_ms >=
                           CONTROL_CLOCK_TIMEOUT_MS)
     {
-        status->communication_ok = status->ok = status->ready = status->run_authorized = false;
+        status->communication_ok = status->link_ok = status->ok = status->ready = status->run_authorized = false;
         status->run_locked = true;
         status->write_verification_pending = false;
     }

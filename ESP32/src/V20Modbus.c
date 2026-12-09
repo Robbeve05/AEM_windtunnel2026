@@ -1539,6 +1539,7 @@ void V20Modbus_GetStatus(MotorStatus *status)
         .response_received = communication_recent,
         .status_healthy = d.drive_fault_free && recent,
         .communication_ok = communication_ok,
+        .link_ok = communication_ok,
         .drive_fault_free = d.drive_fault_free && recent,
         .operational_ready = d.drive_ready && recent && d.reference_config_valid &&
                              (!V20_WATCHDOG_REGISTER_MAPPING_CONFIRMED || d.watchdog_config_valid),

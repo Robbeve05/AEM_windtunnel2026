@@ -323,6 +323,10 @@ static void test_timeout_resolution_and_budget(void)
         owner_pump(1);
     assert(task_status().modbus_timing_fault && task_status().run_locked);
     assert(task_status().bus.task_overruns > 0);
+    /* The latch gates communication_ok, but the raw link stays visible so a
+     * timing fault is not misread as a V20 communication failure. */
+    assert(!task_status().communication_ok && task_status().link_ok);
+    assert(task_status().errors == 0 && task_status().timeouts == 0);
     fake.enqueue_delay_us = 0;
     latest.run = false;
     latest.output = 0;

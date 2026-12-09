@@ -79,6 +79,13 @@ void Ethernet_Init(void)
     eth_w5500_config_t chip = ETH_W5500_DEFAULT_CONFIG(SPI2_HOST, &device);
     chip.int_gpio_num = ETH_INT_PIN;
     eth_mac_config_t macconfig = ETH_MAC_DEFAULT_CONFIG();
+    /* Pin the W5500 receive task (priority 15) to the calling core. This
+     * function runs in PiCommunicationTask, pinned to core 0, so network
+     * traffic can no longer preempt ModbusTask or ControlTask on core 1. */
+    macconfig.flags |= ETH_MAC_FLAG_PIN_TO_CORE;
+    if (xPortGetCoreID() != 0)
+        ESP_LOGE("Ethernet", "Ethernet_Init on core %d; W5500 task not on core 0",
+                 (int)xPortGetCoreID());
     eth_phy_config_t phyconfig = ETH_PHY_DEFAULT_CONFIG();
     phyconfig.reset_gpio_num = ETH_RESET_PIN;
     phyconfig.phy_addr = 1;
