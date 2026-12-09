@@ -479,6 +479,7 @@ No safety behaviour may change without explicit approval. These items are for Ro
 ### SA-03 Items that need hardware validation regardless of software changes
 
 - Relay 11K3 contact state is not read back; the DO "acknowledgement" is an I2C write ACK only (documented in the code).
+- **Safety change, owner decision 2026-12-09:** the DO acknowledgement interlock (fault 0303) is disabled with `OUTPUT_ACK_INTERLOCK_ENABLED 0` because shared-I2C interference caused nuisance trips while RUNNING. A failed DO expander is no longer detected by software; software may believe DO1 is off while relay 11K3 still enables the V20, and only the hardware E-stop chain protects then. DO writes, the immediate DO1 de-energise, the first-initialization requirement and the output diagnostics are unchanged. Root-cause the I2C interference (wiring, shielding, pull-ups) and re-enable the interlock afterwards. Details: `docs/FAULT_INTERLOCK_DIAGNOSTICS.md`.
 - OFF2 through DO1 is not a certified STO; the hardwired E-stop remains authoritative.
 - Input polarities are "provisional observed".
 - V20 watchdog parameter P2014 mapping to register 40001 is unconfirmed (`V20_WATCHDOG_REGISTER_MAPPING_CONFIRMED 0`).

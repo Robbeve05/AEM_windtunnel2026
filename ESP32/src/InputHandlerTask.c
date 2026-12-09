@@ -129,6 +129,9 @@ void InputHandlerTask(void *argument)
     TickType_t wake = xTaskGetTickCount();
     bool initialized = false;
     bool init_failure_reported = false;
+#if !OUTPUT_ACK_INTERLOCK_ENABLED
+    bool previous_output_written = true;
+#endif
     uint32_t last_init_retry_ms = 0;
     for (;;)
     {
@@ -157,8 +160,27 @@ void InputHandlerTask(void *argument)
             last_init_retry_ms = s.tick_ms;
             (void)I2CBus_Init();
         }
-        /* Changed images write immediately; unchanged images use an ACK heartbeat. */
-        s.outputs_ok = DigitalOutputs_Set(enable, indicators);
+        /* Changed images write immediately; unchanged images use an ACK heartbeat.
+         * The write, including an immediate DO1 de-energise, always happens. */
+        const bool output_written = DigitalOutputs_Set(enable, indicators);
+#if OUTPUT_ACK_INTERLOCK_ENABLED
+        s.outputs_ok = output_written;
+#else
+        /* Owner decision 2026-12-09: a missing output ACK no longer makes the
+         * safety snapshot unhealthy (no 0303). Only the first successful
+         * output initialization is still required. The failure stays visible
+         * as a warning and in the output diagnostics. */
+        s.outputs_ok = initialized || output_written;
+        if (initialized && output_written != previous_output_written)
+        {
+            if (output_written)
+                ESP_LOGW("InputHandler", "Output ACK restored");
+            else
+                ESP_LOGW("InputHandler",
+                         "Output ACK missing; interlock disabled (OUTPUT_ACK_INTERLOCK_ENABLED 0)");
+        }
+        previous_output_written = output_written;
+#endif
         s.snapshot_sequence = previous.snapshot_sequence + 1u;
         xQueueOverwrite(safety_status, &s);
         SafetyIO_PublishButtonEvents(&s, &previous);
@@ -167,7 +189,7 @@ void InputHandlerTask(void *argument)
         {
             /* Only a successful first output initialization pass publishes readiness.
              */
-            if (s.outputs_ok)
+            if (output_written)
             {
                 initialized = true;
                 ESP_LOGD("InputHandler",

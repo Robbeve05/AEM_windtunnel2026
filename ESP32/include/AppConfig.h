@@ -451,6 +451,21 @@
 // [ms, safety-critical] An output ACK older than this is unhealthy.
 #define OUTPUT_ACK_TIMEOUT_MS 100u
 
+// [0/1, safety-critical] Output acknowledgement interlock (fault 0303,
+// DIGITAL_OUTPUT_UNHEALTHY). DISABLED by owner decision 2026-12-09: shared-I2C
+// interference (NACK/bus busy while RUNNING) caused nuisance trips.
+// With 0, a failed or unacknowledged DO write no longer marks the safety
+// snapshot unhealthy, so it does not trip FAULT, block READY/START or stop
+// the V20. RISK: software no longer detects a failed DO expander; it may
+// believe DO1 is off while relay 11K3 still enables the V20, and only the
+// hardware E-stop chain protects then. Unchanged with 0: every DO write and
+// the immediate DO1 de-energise, the first-initialization requirement, and
+// all output diagnostics (write errors, ACK fields, OUTPUT_ACK_MISSING).
+// Set to 1 to restore the interlock.
+#ifndef OUTPUT_ACK_INTERLOCK_ENABLED
+#define OUTPUT_ACK_INTERLOCK_ENABLED 0
+#endif
+
 // [ms, safety-critical] Re-acknowledge unchanged output images before the
 // 100 ms unhealthy threshold to leave room for task and I2C response latency.
 #define OUTPUT_ACK_HEARTBEAT_MS 60u

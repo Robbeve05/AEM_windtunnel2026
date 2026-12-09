@@ -52,6 +52,7 @@ $cases = @(
     @{ Name = 'v20_fault_ack'; Sources = @('tests\test_v20_recovery.c', 'src\V20Modbus.c', 'src\V20Simulation.c', 'src\StateMachine.c'); Flags = '/DV20_RUN_COMMISSIONED=1 /DV20_FAULT_ACK_VERIFIED=1' },
     @{ Name = 'v20_simulation'; Sources = @('tests\test_v20_simulation.c', 'src\V20Modbus.c', 'src\V20Simulation.c', 'src\StateMachine.c'); Flags = '/DSIMULATION_MODE=1 /DV20_FAULT_ACK_VERIFIED=1' },
     @{ Name = 'startup'; Sources = @('tests\test_startup.c', 'src\StatusIndicators.c', 'src\StateMachine.c'); Flags = '/DSIMULATION_MODE=1' },
+    @{ Name = 'startup_output_ack_interlock'; Sources = @('tests\test_startup.c', 'src\StatusIndicators.c', 'src\StateMachine.c'); Flags = '/DSIMULATION_MODE=1 /DOUTPUT_ACK_INTERLOCK_ENABLED=1' },
     @{ Name = 'manual_pitot_policy'; Sources = @('tests\test_manual_pitot_policy.c', 'src\StateMachine.c', 'tests\host\safety_sim.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DMOTOR_MODEL_TORQUE_TO_V20_ENABLED=1 /DCONTROL_TYPE=0' },
     @{ Name = 'control_pitot'; Sources = @('tests\test_control_pitot.c', 'src\PressureSensors.c', 'src\StateMachine.c', 'tests\host\safety_sim.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DHOST_PITOT_INTEGRATION /DMOTOR_MODEL_TORQUE_TO_V20_ENABLED=1 /DCONTROL_TYPE=0' },
     @{ Name = 'control'; Sources = @('tests\test_control.c', 'src\StateMachine.c', 'src\SafetyIO.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DCONTROL_TYPE=0' },
@@ -64,7 +65,7 @@ if ($Case.Count) {
 }
 $failed = @()
 foreach ($testCase in $cases) {
-    if ($testCase.Name -in @('control','control_frequency','control_pitot','manual_pitot_policy','startup','startup_heartbeat_large','fault_recorder','fault_console','safety_handoff')) {
+    if ($testCase.Name -in @('control','control_frequency','control_pitot','manual_pitot_policy','startup','startup_output_ack_interlock','startup_heartbeat_large','fault_recorder','fault_console','safety_handoff')) {
         $testCase.Sources += @('src\FaultCodes.c', 'src\FaultRecorder.c')
     }
     $sources = ($testCase.Sources | ForEach-Object {

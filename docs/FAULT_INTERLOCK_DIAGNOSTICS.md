@@ -12,11 +12,24 @@ remain unchanged.
 | --- | --- | --- |
 | 0 | SAFETY_SNAPSHOT_INVALID | Invalid safety snapshot outside INIT |
 | 1 | SAFETY_SNAPSHOT_STALE | Valid safety snapshot with age >= INPUT_TIMEOUT_MS outside INIT |
-| 2 | DIGITAL_OUTPUT_UNHEALTHY | outputs_ok false outside INIT |
+| 2 | DIGITAL_OUTPUT_UNHEALTHY | outputs_ok false outside INIT. DISABLED by default since 2026-12-09, see below |
 | 3 | SAFETY_NOT_COMMISSIONED | Combined safety check fails in READY/STARTING/RUNNING/STOP/STOPPED_PREPARE after earlier fault checks |
 | 4 | SAFETY_RELAY_UNHEALTHY | Reserved; never attributed as an interlock by current branches |
 | 5 | VFD_FEEDBACK_UNHEALTHY | Reserved; never attributed as an interlock by current branches |
 | 6 | CONTACTOR_FEEDBACK_UNHEALTHY | Reserved; never attributed as an interlock by current branches |
+
+**Output acknowledgement interlock disabled (owner decision 2026-12-09).**
+`OUTPUT_ACK_INTERLOCK_ENABLED 0` in `AppConfig.h`: after the first successful
+output initialization, `InputHandlerTask` publishes `outputs_ok` true even when a
+DO write is not acknowledged (I2C NACK or bus busy). Fault 0303 is therefore no
+longer raised and no longer blocks READY/START or the V20 run permissive in
+ModbusTask. Reason: shared-I2C interference while RUNNING caused nuisance 0303
+trips. Risk: software no longer detects a failed DO expander and may believe DO1
+is off while relay 11K3 still enables the V20; only the hardware E-stop chain
+protects then. Unchanged: every DO write including the immediate DO1
+de-energise, the first-initialization requirement, and all output diagnostics
+(write errors, ACK fields, OUTPUT_ACK_MISSING events, an `Output ACK missing`
+warning). The code 0303 stays registered. Set the switch to 1 to restore it.
 
 E-stop returns with EMERGENCY_STOP first. Fresh failed relay feedback faults with
 SAFETY_FEEDBACK before the interlock branch. VFD and contactor inputs retain VFD
