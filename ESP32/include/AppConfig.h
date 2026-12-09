@@ -619,6 +619,13 @@
 // the drive as stopped; independent of STOP_CONFIRM_HZ.
 #define CALIBRATION_STOPPED_HZ 0.2f
 
+#ifndef TASK_CPU_DIAGNOSTICS_ENABLED
+// [bool, adjustable] Print one TASK_CPU line per task with the 5 s LIVE
+// report (CPU share per core, priority, stack). Diagnostic only; set 0 to
+// silence once the core-1 scheduling investigation is closed.
+#define TASK_CPU_DIAGNOSTICS_ENABLED 1
+#endif
+
 // HMI transport, telemetry and heartbeat policy. Remote START is prohibited;
 // starting requires the physical button. The prohibition check is in
 // section 18.

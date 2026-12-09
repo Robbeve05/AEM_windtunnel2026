@@ -131,6 +131,10 @@ typedef struct
     bool write_verification_pending, modbus_timing_fault;
     ModbusRecoveryDiagnostics recovery;
     bool ready, ok, initialized, response_received, status_healthy, communication_ok;
+    /* Raw V20 link health from the driver, before ModbusTask applies its
+     * execution/command fault gating to communication_ok. Diagnostic only;
+     * never used for a machine decision. */
+    bool link_ok;
     bool drive_fault_free, operational_ready, run_authorized;
     bool ready_to_switch_on, ready_to_operate, operation_enabled, off2_active, off3_active;
     bool switch_on_inhibited, control_word_requested_valid, control_word_acknowledged_valid;

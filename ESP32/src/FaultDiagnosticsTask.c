@@ -45,6 +45,7 @@ static void PrintLiveStatus(bool *initialized, MachineState *last_state, Operati
                             FaultReason *last_fault, TickType_t *last_periodic_tick);
 static const char *CodeDescription(uint16_t code);
 static void Command(const char *command);
+static void PrintTaskCpu(void);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Module-specific functionality
@@ -230,17 +231,19 @@ static void PrintLiveStatus(bool *initialized, MachineState *last_state, Operati
     memset(&motor, 0, sizeof(motor));
     (void)xQueuePeek(motor_status, &motor, 0);
     printf("LIVE state=%s mode=%s pi=%u sensor=%u safety=%u relay=%u outputs=%u"
-           " v20_status=0x%04x v20_comm=%u hz_cmd=%.2f hz_actual=%.2f"
+           " v20_status=0x%04x v20_comm=%u v20_link=%u modbus_timing_fault=%u"
+           " hz_cmd=%.2f hz_actual=%.2f"
            " mb_errors=%lu mb_timeouts=%lu mb_retries=%lu mb_final=%lu uart_flags=0x%lx"
            " ctrl_us=%lu jitter_us=%lu missed=%lu\n",
            StateMachine_Name(state.state), state.mode == MODE_MANUAL ? "MANUAL" : "AUTO",
            (unsigned)state.pi_ok, (unsigned)state.sensor_ok, (unsigned)state.safety.valid,
            (unsigned)state.safety.relay_ok, (unsigned)state.safety.outputs_ok,
-           (unsigned)motor.status, (unsigned)motor.communication_ok, (double)state.applied_hz,
-           (double)motor.actual_hz, (unsigned long)motor.errors, (unsigned long)motor.timeouts,
-           (unsigned long)motor.retries, (unsigned long)motor.final_comm_errors,
-           (unsigned long)motor.bus.uart_error_flags, (unsigned long)state.execution_us,
-           (unsigned long)state.max_jitter_us, (unsigned long)state.missed_deadlines);
+           (unsigned)motor.status, (unsigned)motor.communication_ok, (unsigned)motor.link_ok,
+           (unsigned)motor.modbus_timing_fault, (double)state.applied_hz, (double)motor.actual_hz,
+           (unsigned long)motor.errors, (unsigned long)motor.timeouts, (unsigned long)motor.retries,
+           (unsigned long)motor.final_comm_errors, (unsigned long)motor.bus.uart_error_flags,
+           (unsigned long)state.execution_us, (unsigned long)state.max_jitter_us,
+           (unsigned long)state.missed_deadlines);
     static PitotSample pitot;
     if (xQueuePeek(pitot_samples, &pitot, 0) == pdTRUE)
     {
@@ -289,6 +292,62 @@ static void PrintLiveStatus(bool *initialized, MachineState *last_state, Operati
         (unsigned long)motor.bus.write_late_over_tick, (unsigned long)motor.bus.last_write_blockers,
         (unsigned long)motor.bus.write_busy_delays, (unsigned long)motor.bus.write_recovery_delays,
         (unsigned long)motor.bus.write_silence_delays);
+    PrintTaskCpu();
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PrintTaskCpu()
+
+/*
+ * Prints CPU time per task over the last LIVE interval, so a task that takes
+ * core 1 away from ModbusTask/ControlTask can be identified on the bench.
+ * Runs at priority 1 every 5 s; static buffers, no allocation.
+ */
+static void PrintTaskCpu(void)
+{
+#if TASK_CPU_DIAGNOSTICS_ENABLED && (configUSE_TRACE_FACILITY == 1) &&                             \
+    (configGENERATE_RUN_TIME_STATS == 1) && (configTASKLIST_INCLUDE_COREID == 1)
+    enum
+    {
+        TASK_CPU_MAX_TASKS = 32
+    };
+    static TaskStatus_t tasks[TASK_CPU_MAX_TASKS];
+    static struct
+    {
+        TaskHandle_t handle;
+        configRUN_TIME_COUNTER_TYPE runtime;
+    } previous[TASK_CPU_MAX_TASKS];
+    static unsigned previous_count;
+    static configRUN_TIME_COUNTER_TYPE previous_total;
+    configRUN_TIME_COUNTER_TYPE total = 0;
+    const UBaseType_t count = uxTaskGetSystemState(tasks, TASK_CPU_MAX_TASKS, &total);
+    if (count == 0)
+        return;
+    const configRUN_TIME_COUNTER_TYPE window = total - previous_total;
+    for (UBaseType_t i = 0; i < count && window > 0 && previous_count > 0; ++i)
+    {
+        configRUN_TIME_COUNTER_TYPE before = tasks[i].ulRunTimeCounter;
+        for (unsigned j = 0; j < previous_count; ++j)
+            if (previous[j].handle == tasks[i].xHandle)
+            {
+                before = previous[j].runtime;
+                break;
+            }
+        /* Per-core share in permille of one core over the interval. */
+        const uint64_t used = (uint64_t)(tasks[i].ulRunTimeCounter - before);
+        printf("TASK_CPU task=%s core=%d prio=%u cpu_permille=%lu stack_free_bytes=%lu\n",
+               tasks[i].pcTaskName, tasks[i].xCoreID == tskNO_AFFINITY ? -1 : (int)tasks[i].xCoreID,
+               (unsigned)tasks[i].uxCurrentPriority, (unsigned long)(used * 1000u / window),
+               (unsigned long)tasks[i].usStackHighWaterMark);
+    }
+    previous_count = count;
+    for (UBaseType_t i = 0; i < count; ++i)
+    {
+        previous[i].handle = tasks[i].xHandle;
+        previous[i].runtime = tasks[i].ulRunTimeCounter;
+    }
+    previous_total = total;
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -114,6 +114,26 @@ def health_tone(value: str) -> Tone:
     return Tone.INACTIVE
 
 
+# Firmware reject reasons that only say "no usable held value"; the latest
+# acquisition result (e.g. I2C_NACK) is then the more specific cause.
+PITOT_GENERIC_REJECTS = {"NO_MEASUREMENT", "EXPIRED"}
+
+
+def pitot_reject_reason(diagnostics: dict) -> str | None:
+    """Return the firmware's reason the Pitot value is not usable, or None.
+
+    Uses the wire keys pitot_reject_reason and pitot_acquisition_result as
+    sent by the ESP32; returns None when no reason is reported.
+    """
+    reject = diagnostics.get("pitot_reject_reason")
+    result = diagnostics.get("pitot_acquisition_result")
+    if not reject or reject == "NONE":
+        return None
+    if reject in PITOT_GENERIC_REJECTS and result and result not in {"OK", "NONE", "CALIBRATING"}:
+        return str(result)
+    return str(reject)
+
+
 class OperatorNumericInput(QLineEdit):
     """Plain native text input, independent of QAbstractSpinBox text painting.
 
@@ -268,7 +288,10 @@ class FlowChart(QWidget):
         newest = self.points[-1]["t"]
         span = self.y_max - self.y_min
         painter.save()
-        painter.setClipRect(rect)
+        # Clip with room for the pen: a value at y_min (a stationary fan reads
+        # ~0 m/s) lies on the baseline and must not be half cut off.
+        pen_room = math.ceil(max(graph.line_width_primary, graph.line_width_secondary))
+        painter.setClipRect(rect.adjusted(0, -pen_room, pen_room, pen_room))
         for key, color_index, dashed in self.series:
             color = colors.graph_reference if color_index == "reference" else colors.graph_series[color_index]
             pen = QPen(QColor(color), graph.line_width_secondary if dashed else graph.line_width_primary)
@@ -277,18 +300,20 @@ class FlowChart(QWidget):
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
-            previous = None
-            for item in self.points:
+            run = []
+            for item in self.points + [{"t": newest}]:  # Sentinel closes the last run.
                 value = item.get(key)
                 if value is None:
-                    previous = None
+                    if len(run) == 1:
+                        painter.drawPoint(run[0])  # Isolated sample between gaps: a dot, not nothing.
+                    run = []
                     continue
                 x = rect.left() + rect.width() * max(0.0, min(1.0, 1 - (newest - item["t"]) / FLOW_HISTORY_S))
                 y = rect.bottom() - rect.height() * max(0.0, min(1.0, (float(value) - self.y_min) / span))
                 current = QPointF(x, y)
-                if previous is not None:
-                    painter.drawLine(previous, current)
-                previous = current
+                if run:
+                    painter.drawLine(run[-1], current)
+                run.append(current)
         painter.restore()
 
 
@@ -1822,7 +1847,11 @@ class HMIWindow(QMainWindow):
         # Last values stay visible but dimmed when the feed is not fresh.
         for label in (self.airspeed, self.dynamic, self.temperature, self.reynolds_metric, self.side_speed):
             set_dynamic_property(label, "stale", not live)
-        if not live:
+        reject = pitot_reject_reason(data.get("pitot_diagnostics") or {})
+        if not live and online and not drive.get("sensor_ok") and reject:
+            # Feed is up but the ESP32 rejects the Pitot value: say why.
+            self.airspeed_note.setText(f"Pitot invalid · {reject}")
+        elif not live:
             self.airspeed_note.setText("STALE · last received value" if sample_timestamp else "No Pitot data")
         elif online and drive.get("mode") == "MANUAL":
             self.airspeed_note.setText(f"Manual {self._fixed(drive.get('manual_hz'), 1)} Hz · no airspeed setpoint")
@@ -1932,25 +1961,32 @@ class HMIWindow(QMainWindow):
         if new:
             self.pitot_last_seq = sequence
             self.pitot_last_progress = now
+        # Transport freshness: STATUS frames arrive and the acquisition counter
+        # (one step per attempt) advances.
         fresh = bool(
             diagnostics
             and data.get("pitot_transport_fresh")
-            and diagnostics.get("pitot_age_ms", math.inf) < PITOT_FRESH_AGE_MS
             and now - self.pitot_last_progress < PITOT_PROGRESS_TIMEOUT_S
         )
-        valid = fresh and diagnostics.get("pitot_read_ok") == 1
+        # Displayed validity follows the firmware's accepted (held) measurement,
+        # not the latest read attempt: one busy/NACK read keeps the last good
+        # value until it expires, exactly like the controller's health rule.
+        held_valid = diagnostics.get("pitot_valid") == 1 and (
+            diagnostics.get("pitot_age_ms", math.inf) < PITOT_FRESH_AGE_MS
+        )
+        reject = pitot_reject_reason(diagnostics)
+        calibrating = not diagnostics.get("pitot_calibrated")
+        valid = fresh and (held_valid or (calibrating and diagnostics.get("pitot_read_ok") == 1))
         if not diagnostics:
             state = "NO ESP32 DIAGNOSTICS"
         elif not fresh:
             state = "STALE"
-        elif not valid:
-            state = "INVALID I2C / STATUS"
-        elif not diagnostics.get("pitot_calibrated"):
+        elif calibrating:
             state = "CALIBRATING"
-        elif diagnostics.get("pitot_valid"):
+        elif held_valid:
             state = "LIVE"
         else:
-            state = "INVALID"
+            state = f"INVALID · {reject}" if reject else "INVALID"
         if new and valid:
             values = [
                 diagnostics.get(key)
