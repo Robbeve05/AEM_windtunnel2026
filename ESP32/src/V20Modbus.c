@@ -569,16 +569,19 @@ static void fail_transaction(V20CommError error, int64_t now_us, uint16_t actual
 {
     const bool verifying = d.heartbeat_verification;
     /* Inside the communication-loss window a transport error is tolerated
-     * rather than latched. Never for OFF1/fault-ACK writes, nor for a RUN
-     * write once a stop is requested: those keep today's latch and bounded
-     * OFF1 retries. Exceptions and register mismatches are never transport. */
+     * rather than latched: reads, a RUN write, and a plain OFF1 write (owner
+     * decision 2026-12-09). RUN is re-sent only while RUN is still demanded
+     * (armed, no stop, no latch); after a stop request the next write is
+     * OFF1. Never a fault-ACK write. Exceptions and register mismatches are
+     * never transport errors. */
     const bool transport_failure = error == V20_COMM_TIMEOUT || error == V20_COMM_CRC_ERROR ||
                                    error == V20_COMM_UART_RX_FAILED ||
                                    error == V20_COMM_INVALID_FRAME;
-    const bool tolerable =
-        transport_failure && comm_loss_window_open(now_us) &&
-        (d.active_operation != V20_OP_WRITE_CONTROL ||
-         (d.active_stw == V20_WORD_RUN && d.demand_run && d.armed && !d.pending_stop));
+    const bool run_write =
+        d.active_stw == V20_WORD_RUN && ((d.demand_run && d.armed) || d.pending_stop);
+    const bool off1_write = d.active_stw == V20_WORD_OFF1 && d.fault_ack_phase == 0;
+    const bool tolerable = transport_failure && comm_loss_window_open(now_us) &&
+                           (d.active_operation != V20_OP_WRITE_CONTROL || run_write || off1_write);
     finish_transaction(error, now_us);
     if (verifying)
     {
@@ -666,6 +669,13 @@ static void fail_transaction(V20CommError error, int64_t now_us, uint16_t actual
          * acknowledged. V20Modbus_Service latches once the window expires. */
         d.recovery.transport_errors_tolerated++;
         d.comm_loss_tolerating = true;
+        /* A lost write reply during a stop: send OFF1 as soon as the
+         * late-reply quarantine ends. The quarantine stays: an FC16 echo
+         * carries no STW, so a late RUN echo would otherwise be accepted as
+         * the OFF1 acknowledgement. Fresh attempts per tolerated failure;
+         * the window bounds them, after which the latch path takes over. */
+        if (d.active_operation == V20_OP_WRITE_CONTROL && d.pending_stop)
+            d.stop_attempts = 0;
         d.retry_operation = V20_OP_NONE;
         d.retry_attempt = 0;
         d.transport_error = true;

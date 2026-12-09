@@ -260,10 +260,15 @@ re-sends the current absolute STW/HSW, unconfirmed until acknowledged; this
 also covers the first RUN write and setpoint changes, which the readback
 cannot verify. Once the window expires the driver latches exactly as before
 (run lock, bounded OFF1 retries, 0202), checked every 1 ms service call.
-Never tolerated: OFF1/fault-ACK writes, a RUN write once a stop is requested,
+A lost or garbled reply to an OFF1 write, or to a RUN write still in flight
+when a stop was requested, is tolerated the same way (owner decision
+2026-12-09, bench F#6 during ramp-down): OFF1 is re-sent as soon as the
+160 ms late-reply quarantine ends, with fresh bounded attempts, and RUN is
+never sent while a stop is pending or latched. The quarantine is kept on
+purpose: an FC16 echo carries no STW, so a late RUN echo could otherwise be
+accepted as the OFF1 acknowledgement. Never tolerated: fault-ACK writes,
 Modbus exceptions and register/configuration mismatches. A stop request
-inside the window sends OFF1 as soon as the 160 ms late-reply quarantine
-allows, as before. Each failure costs its detection time plus that
+inside the window sends OFF1 as soon as the quarantine allows, as before. Each failure costs its detection time plus that
 quarantine, so two consecutive timeouts (about 2 x 240 ms) can already use
 up the window; garbled replies are detected faster. At equal values the V20
 may raise its own F72 at about the same moment. `tolerated=` in

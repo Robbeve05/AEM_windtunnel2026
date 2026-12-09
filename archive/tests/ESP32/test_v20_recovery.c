@@ -571,6 +571,88 @@ static void test_comm_loss_window(void)
          "immediate");
 }
 
+/* Owner decision 2026-12-09: a lost OFF1 reply during a stop is tolerated
+ * inside the comm-loss window; OFF1 is re-sent, never RUN. */
+static void test_off1_loss_during_stop(void)
+{
+    /* Lost OFF1 reply while ramping down (bench F#6): no 0202, OFF1 re-sent
+     * and acknowledged, the stop completes. */
+    MotorRequest r = established_run();
+    fake.actual = 8192;
+    const unsigned runs = fake.run_commands;
+    const int64_t stop_us = now_us;
+    V20Modbus_Disarm();
+    r.run = false;
+    r.permissive = true;
+    unsigned commands = fake.commands;
+    while (fake.commands == commands)
+        step(&r, true, true);
+    assert(fake.stw == 0x047e);
+    fake.rx_size = fake.rx_offset = 0;
+    pump(&r, 10);
+    MotorStatus m = status();
+    assert(!m.run_locked && m.communication_ok && m.recovery.transport_errors_tolerated == 1);
+    commands = fake.commands;
+    for (unsigned n = 0; n < 40 && !status().control_word_acknowledged_valid; ++n)
+        step(&r, true, true);
+    assert(fake.commands > commands && fake.stw == 0x047e);
+    assert(status().control_word_acknowledged_valid && status().control_word_acknowledged == 0x047e);
+    fake.actual = 0;
+    fake.status = 0x0231; /* Ramp-down finished: ready, not operating. */
+    for (unsigned n = 0; n < 40 && !V20Modbus_StopConfirmed(stop_us, .1f); ++n)
+        step(&r, true, true);
+    assert(V20Modbus_StopConfirmed(stop_us, .1f) && !status().run_locked);
+    assert(fake.run_commands == runs);
+
+    /* Dead link during STOP: OFF1 keeps being re-sent, 0202 latches at the
+     * window, and RUN is never sent. */
+    r = established_run();
+    fake.actual = 8192;
+    const unsigned dead_runs = fake.run_commands;
+    V20Modbus_Disarm();
+    r.run = false;
+    r.permissive = true;
+    fake.fail_read = true;
+    const unsigned dead_commands = fake.commands;
+    for (unsigned n = 0; n < 100 && !status().run_locked; ++n)
+    {
+        step(&r, true, true);
+        assert(fake.run_commands == dead_runs && (fake.commands == dead_commands ||
+                                                  fake.stw == 0x047e));
+        if (status().last_success_age_ms < V20_COMM_LOSS_TIMEOUT_MS)
+            assert(!status().run_locked && status().communication_ok);
+    }
+    m = status();
+    assert(m.run_locked && m.final_comm_errors == 1);
+    assert(m.last_success_age_ms >= V20_COMM_LOSS_TIMEOUT_MS &&
+           m.last_success_age_ms <=
+               V20_COMM_LOSS_TIMEOUT_MS + V20_COMMAND_PERIOD_MS + V20_RESPONSE_TIMEOUT_MS);
+    assert(fake.commands >= dead_commands + 2); /* OFF1 re-sent inside the window. */
+    const unsigned at_lock = fake.commands;
+    pump(&r, 40);
+    assert(fake.commands > at_lock && fake.stw == 0x047e && fake.run_commands == dead_runs);
+    assert(!V20Modbus_Arm());
+    fake.fail_read = false;
+
+    /* E-stop (safety loss) during a tolerated OFF1 loss: OFF1 only. */
+    r = established_run();
+    const unsigned estop_runs = fake.run_commands;
+    V20Modbus_Disarm();
+    r.run = false;
+    commands = fake.commands;
+    while (fake.commands == commands)
+        step(&r, true, true);
+    fake.rx_size = fake.rx_offset = 0;
+    for (unsigned n = 0; n < 30; ++n)
+    {
+        step(&r, true, false);
+        assert(fake.run_commands == estop_runs && fake.stw == 0x047e);
+    }
+    assert(!status().run_authorized);
+    puts("PASS lost OFF1 reply tolerated and re-sent during stop; dead link latches at 500 ms; "
+         "no RUN; E-stop OFF1 only");
+}
+
 static void test_heartbeat_readback(void)
 {
     for (unsigned damage = 0; damage <= 3; ++damage)
@@ -807,6 +889,7 @@ int main(void)
     test_heartbeat_readback();
     test_corrupted_write_ack_readback();
     test_comm_loss_window();
+    test_off1_loss_during_stop();
     test_write_miss_tolerance();
     test_readback_full_response_window();
     test_repeated_ambiguity_requires_new_ack();
