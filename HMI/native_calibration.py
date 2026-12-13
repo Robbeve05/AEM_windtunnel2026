@@ -55,6 +55,14 @@ SCHEDULE_COLUMNS = (
     "Schedule",
 )
 RUN_ID = re.compile(r"^[0-9]{8}T[0-9]{6}-[0-9a-f]{8}$")
+# ESP32 run_phase values (RunPhase in TaskMessages.h) and their operator text.
+RUN_PHASE_TEXT = {
+    "STOPPED": "STOPPED",
+    "STARTING_RUN_ACK": "STARTING (waiting for V20 RUN)",
+    "STARTING_RAMP": "STARTING (V20 ramp to minimum running frequency)",
+    "RUNNING": "RUNNING (10–50 Hz)",
+    "STOPPING": "STOPPING (controlled V20 ramp-down)",
+}
 
 
 def number(value, places=2):
@@ -881,9 +889,19 @@ class CalibrationPanel(QWidget):
                 f"scheduling point {number(esp.get('sched_airspeed_mps'), 2)} m/s\n"
                 f"Kp = {number(esp.get('kp_hz_per_mps'), 4)} Hz/(m/s) · "
                 f"Ki = {number(esp.get('ki_hz_per_m'), 4)} Hz/m · Ti = {number(esp.get('ti_s'), 3)} s\n"
+                f"Run phase: {RUN_PHASE_TEXT.get(esp.get('run_phase'), 'UNKNOWN')} · "
+                f"setpoint requested {number(esp.get('sp'), 2)} m/s → effective "
+                f"{number(esp.get('sp_effective'), 2)} m/s"
+                f"{' (LIMITED to calibrated range)' if esp.get('sp_limited') == 1 else ''} · "
+                f"measured {number(esp.get('pv'), 2)} m/s\n"
                 f"Feedforward {number(esp.get('ff_hz'), 2)} Hz + PI {number(esp.get('pi_hz'), 2)} Hz → "
-                f"applied {number(esp.get('applied_hz'), 2)} Hz · actual V20 {number(esp.get('actual_hz'), 2)} Hz\n"
-                f"Integration held (anti-windup): {'YES' if esp.get('aw_held') == 1 else 'NO'} · "
+                f"unrestricted {number(esp.get('unlimited_hz'), 2)} Hz → "
+                f"limited {number(esp.get('applied_hz'), 2)} Hz "
+                f"(band {number(esp.get('freq_min_hz'), 1)}–{number(esp.get('freq_max_hz'), 1)} Hz) · "
+                f"actual V20 {number(esp.get('actual_hz'), 2)} Hz\n"
+                f"PI active: {'YES' if esp.get('pi_active') == 1 else 'NO'} · "
+                f"integration held (anti-windup): {'YES' if esp.get('aw_held') == 1 else 'NO'} · "
+                f"tracking anti-windup: {'ACTIVE' if esp.get('aw_tracking') == 1 else 'INACTIVE'} · "
                 f"command saturated: {'YES' if esp.get('cmd_saturated') == 1 else 'NO'}"
             )
         state = status.get("state", "IDLE")

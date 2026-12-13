@@ -235,7 +235,8 @@ class TCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.client.command("MODE AUTO"), "OK QUEUED")
         for command in ("MODE MANUAL", "FREQ 0", "FREQ 50", "FREQ 40", "STOP", "PID 1 0 0", "FILTER 1"):
             self.assertEqual(await self.client.command(command), "OK QUEUED")
-        self.assertEqual(await self.client.command("FREQ 5.000"), "OK QUEUED")
+        self.assertEqual(await self.client.command("FREQ 10.000"), "OK QUEUED")
+        self.assertEqual(await self.client.command("FREQ 30.000"), "OK QUEUED")
         self.assertEqual(await self.client.command("SETPOINT 12.000"), "OK QUEUED")
         for command in (
             "CAL_INFO",
@@ -256,6 +257,8 @@ class TCPTests(unittest.IsolatedAsyncioTestCase):
             "SETPOINT nan",
             "FREQ 50.1",
             "FREQ 55",
+            "FREQ 5",  # inside the forbidden continuous band (0, 10) Hz
+            "FREQ 9.999",
             "FREQ -1",
             "FREQ inf",
             "FREQ nan",

@@ -530,16 +530,42 @@ class NativeHMITests(unittest.TestCase):
                         actual_hz=20.4,
                         aw_held=0,
                         cmd_saturated=0,
+                        run_phase="RUNNING",
+                        sp=5.0,
+                        sp_effective=12.0,
+                        sp_limited=1,
+                        pv=11.9,
+                        unlimited_hz=20.5,
+                        freq_min_hz=10.0,
+                        freq_max_hz=50.0,
+                        pi_active=1,
+                        aw_tracking=1,
                     ),
                 )
             )
             live = panel.controller_label.text()
+            self.assertIn("Run phase: RUNNING (10–50 Hz)", live)
+            self.assertIn("requested 5.00 m/s → effective 12.00 m/s (LIMITED to calibrated range)", live)
+            self.assertIn("unrestricted 20.50 Hz → limited 20.50 Hz (band 10.0–50.0 Hz)", live)
+            self.assertIn("PI active: YES", live)
+            self.assertIn("tracking anti-windup: ACTIVE", live)
             self.assertIn("commissioned: NO", live)
             self.assertIn("Kp = 1.2900 Hz/(m/s)", live)
             self.assertIn("IN RANGE", live)
             self.assertIn("scheduling point 14.00 m/s", live)
             panel.render(dict(state="IDLE", esp32=dict(connected=False, stale=True)))
             self.assertIn("controller state unknown", panel.controller_label.text())
+            window.close()
+
+    def test_start_and_stop_phase_named_in_words(self):
+        with patch.object(HMIWindow, "_get", lambda *args, **kwargs: None):
+            window = HMIWindow()
+            window._render_machine_state(False, "STARTING", "NONE", False, "STARTING_RAMP")
+            self.assertIn("STARTING (V20 ramp to minimum running frequency)", window.tunnel_state_detail.text())
+            window._render_machine_state(False, "STOP", "NONE", False, "STOPPING")
+            self.assertIn("STOPPING (controlled V20 ramp-down)", window.tunnel_state_detail.text())
+            window._render_machine_state(False, "READY", "NONE", False, "STOPPED")
+            self.assertIn("State: READY", window.tunnel_state_detail.text())
             window.close()
 
     def test_status_display_and_point_plot(self):

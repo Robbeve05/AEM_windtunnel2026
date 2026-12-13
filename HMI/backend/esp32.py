@@ -8,6 +8,7 @@ import re
 import time
 from urllib.parse import unquote
 
+from .fan_calibration import MIN_RUNNING_FREQUENCY_HZ
 from .fault_codes import parse_fault_record
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,12 @@ FLOATS = {
     "kp_hz_per_mps",
     "ki_hz_per_m",
     "ti_s",
+    # State-dependent frequency limits: effective (limited) airspeed setpoint,
+    # unrestricted command and the band the machine state applies.
+    "sp_effective",
+    "unlimited_hz",
+    "freq_min_hz",
+    "freq_max_hz",
 }
 INTS = {
     "diag_v20_run_locked",
@@ -58,6 +65,9 @@ INTS = {
     "sched_active",
     "sched_in_range",
     "aw_held",
+    "aw_tracking",
+    "pi_active",
+    "sp_limited",
     "cmd_saturated",
     "sample_ms",
     "outputs_ok",
@@ -646,8 +656,13 @@ class ESP32Client:
         if command in ("PING", "STOP") or command in ("MODE AUTO", "MODE MANUAL"):
             pass
         elif re.fullmatch(r"FREQ [0-9]+(?:\.[0-9]{1,3})?", command):
-            if float(command.split()[1]) > self.max_frequency_hz:
+            hz = float(command.split()[1])
+            if hz > self.max_frequency_hz:
                 raise ValueError(f"Frequency exceeds {self.max_frequency_hz:g} Hz maximum")
+            # Mirrors the ESP32 PiProtocol rule: FREQ 0 means "lowest running
+            # frequency"; a value inside (0, 10) Hz is refused, not raised.
+            if 0 < hz < MIN_RUNNING_FREQUENCY_HZ:
+                raise ValueError(f"Frequency below the {MIN_RUNNING_FREQUENCY_HZ:g} Hz minimum running frequency")
         elif re.fullmatch(r"SETPOINT [0-9]+(?:\.[0-9]{1,3})?", command):
             if float(command.split()[1]) > self.max_airspeed_ms:
                 raise ValueError(f"Airspeed exceeds {self.max_airspeed_ms:g} m/s maximum")

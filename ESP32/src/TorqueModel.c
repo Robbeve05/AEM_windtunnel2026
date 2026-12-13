@@ -154,7 +154,9 @@ bool TorqueModel_Inverse(const TorqueModel *m, const TorqueModelRequest *r, Torq
             return false;
     if (m->inertia_kgm2 <= 0 || m->slip_gain_nm_per_rad_s <= 0 || m->pole_pairs <= 0 ||
         m->nominal_air_omega_gain <= 0 || m->max_command_hz <= 0 ||
-        m->load_coeff_nm_per_rad_s2 < 0 || r->rotor_rad_s < 0)
+        !isfinite(m->min_command_hz) || m->min_command_hz < 0 ||
+        m->min_command_hz > m->max_command_hz || m->load_coeff_nm_per_rad_s2 < 0 ||
+        r->rotor_rad_s < 0)
         return false;
     const float ff = m->inertia_kgm2 * r->reference_accel_ms2 / m->nominal_air_omega_gain;
     const float load = m->load_coeff_nm_per_rad_s2 * r->rotor_rad_s * fabsf(r->rotor_rad_s);
@@ -163,14 +165,14 @@ bool TorqueModel_Inverse(const TorqueModel *m, const TorqueModelRequest *r, Torq
         (r->rotor_rad_s + torque / m->slip_gain_nm_per_rad_s) * m->pole_pairs / (2.0f * PI_F);
     if (!isfinite(frequency) || !isfinite(torque))
         return false;
-    const bool saturated = frequency < 0.0f || frequency > m->max_command_hz;
-    const float limited = fminf(m->max_command_hz, fmaxf(0.0f, frequency));
+    const float limited = fminf(m->max_command_hz, fmaxf(m->min_command_hz, frequency));
     *out = (TorqueModelResult){.feedforward_torque_nm = ff,
                                .load_torque_nm = load,
                                .total_torque_nm = torque,
                                .frequency_hz = limited,
                                .requested_frequency_hz = frequency,
-                               .saturated = saturated};
+                               .min_frequency_hz = m->min_command_hz,
+                               .saturated = limited != frequency};
     return true;
 }
 
@@ -200,7 +202,7 @@ bool TorqueModel_Command(const TorqueModel *m, float reference, float measuremen
         if (!isfinite(hz))
             return false;
         out->requested_frequency_hz = hz;
-        out->frequency_hz = fminf(m->max_command_hz, fmaxf(0, hz));
+        out->frequency_hz = fminf(m->max_command_hz, fmaxf(m->min_command_hz, hz));
         out->saturated = hz != out->frequency_hz;
     }
     return true;
@@ -218,7 +220,7 @@ bool TorqueModel_RejectIntegration(const TorqueModelResult *out, float max_hz, f
             (out->requested_frequency_hz > max_hz ||
              (fresh && isfinite(actual_hz) && out->frequency_hz > actual_hz + 0.2f))) ||
            (increment < 0 &&
-            (out->requested_frequency_hz < 0 ||
+            (out->requested_frequency_hz < out->min_frequency_hz ||
              (fresh && isfinite(actual_hz) && out->frequency_hz < actual_hz - 0.2f)));
 }
 

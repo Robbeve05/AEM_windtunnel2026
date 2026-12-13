@@ -92,7 +92,12 @@ bool PiProtocol_Parse(const char *s, PiCommand *out)
             ++p;
         if (*p)
             return false;
-        if ((c.type == CMD_FREQ && c.values[0] > MANUAL_MAX_HZ) ||
+        /* FREQ 0 keeps its meaning "lowest running frequency"; a value inside
+         * (0, FREQUENCY_MIN_RUNNING_HZ) is a request for continuous operation
+         * in the forbidden band and is rejected rather than silently raised. */
+        if ((c.type == CMD_FREQ &&
+             (c.values[0] > MANUAL_MAX_HZ ||
+              (c.values[0] > FREQUENCY_STOP_HZ && c.values[0] < FREQUENCY_MIN_RUNNING_HZ))) ||
             (c.type == CMD_SETPOINT && c.values[0] > MAX_SETPOINT) ||
             (c.type == CMD_FILTER && (c.values[0] < 0.1f || c.values[0] > 10.0f)))
             return false;

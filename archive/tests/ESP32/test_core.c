@@ -1,3 +1,4 @@
+#include "AppConfig.h"
 #include "PiProtocol.h"
 #include <assert.h>
 #include <stdio.h>
@@ -13,6 +14,14 @@ int main(void)
     assert(PiProtocol_Parse("MODE AUTO", &c) && c.type == CMD_MODE && c.values[0] == MODE_AUTO);
     assert(PiProtocol_Parse("MODE MANUAL", &c) && c.type == CMD_MODE && c.values[0] == MODE_MANUAL);
     assert(PiProtocol_Parse("FREQ 50", &c) && c.type == CMD_FREQ && c.values[0] == 50);
+    /* Continuous running is only allowed in 10..50 Hz: FREQ 0 keeps its
+     * meaning (lowest running frequency); (0, 10) and > 50 are rejected. */
+    assert(PiProtocol_Parse("FREQ 0", &c) && c.values[0] == 0);
+    assert(PiProtocol_Parse("FREQ 10", &c) && c.values[0] == FREQUENCY_MIN_RUNNING_HZ);
+    assert(PiProtocol_Parse("FREQ 30.000", &c) && c.values[0] == 30);
+    assert(!PiProtocol_Parse("FREQ 5", &c));
+    assert(!PiProtocol_Parse("FREQ 9.999", &c));
+    assert(!PiProtocol_Parse("FREQ 0.001", &c));
     const char *frequency_bad[] = {"FREQ 50.1",  "FREQ 50.00000001",  "FREQ 55",
                                    "FREQ -1",    "FREQ nan",          "FREQ inf",
                                    "FREQ 1e999", "MODE MANUAL extra", "MODE BAD"};

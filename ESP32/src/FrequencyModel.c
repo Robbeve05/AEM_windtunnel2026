@@ -170,6 +170,35 @@ bool FrequencyModel_Feedforward(const FrequencySchedule *s, float v, float *hz)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// FrequencyModel_AirspeedAt()
+
+bool FrequencyModel_AirspeedAt(const FrequencySchedule *s, float hz, float *v)
+{
+    if (!s || !v || !s->valid || s->point_count < 2 || !isfinite(hz) || hz < 0)
+    {
+        return false;
+    }
+    /* Both point arrays are strictly increasing (validated at build time). */
+    const float *x = s->point_airspeed_mps;
+    const float *y = s->point_frequency_hz;
+    if (hz < y[0])
+    {
+        *v = x[0] * hz / y[0];
+        return true;
+    }
+    for (unsigned i = 1; i < s->point_count; i++)
+    {
+        if (hz < y[i])
+        {
+            *v = x[i - 1] + (hz - y[i - 1]) * (x[i] - x[i - 1]) / (y[i] - y[i - 1]);
+            return true;
+        }
+    }
+    *v = x[s->point_count - 1];
+    return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // FrequencyModel_Gains()
 
 bool FrequencyModel_Gains(const FrequencySchedule *s, float v, FrequencyGains *out)
@@ -219,20 +248,29 @@ bool FrequencyModel_Gains(const FrequencySchedule *s, float v, FrequencyGains *o
 
 float FrequencyModel_LimitTarget(const FrequencySchedule *s, float target)
 {
-    if (!s || !s->valid || !isfinite(target) || target <= 0)
+    if (!s || !s->valid)
     {
         return 0;
     }
-    return fminf(s->max_airspeed_mps, fmaxf(s->min_airspeed_mps, target));
+    /* RUNNING never holds a command below FREQUENCY_MIN_RUNNING_HZ, so a
+     * steady AUTO target below the identified range (including 0, "no
+     * request") is raised to its lower end; stopping is a physical STOP. */
+    if (!isfinite(target) || target < s->min_airspeed_mps)
+    {
+        return s->min_airspeed_mps;
+    }
+    return fminf(s->max_airspeed_mps, target);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // FrequencyModel_Command()
 
-bool FrequencyModel_Command(float max_hz, float base, float correction, FrequencyModelOutput *out)
+bool FrequencyModel_Command(float min_hz, float max_hz, float base, float correction,
+                            FrequencyModelOutput *out)
 {
-    if (!out || !isfinite(base) || base < 0 || !isfinite(max_hz) || max_hz <= 0 ||
-        base > max_hz || !isfinite(correction))
+    if (!out || !isfinite(base) || base < 0 || !isfinite(min_hz) || min_hz < 0 ||
+        !isfinite(max_hz) || max_hz <= 0 || min_hz > max_hz || base > max_hz ||
+        !isfinite(correction))
     {
         return false;
     }
@@ -241,10 +279,12 @@ bool FrequencyModel_Command(float max_hz, float base, float correction, Frequenc
     {
         return false;
     }
-    const float limited = fminf(max_hz, fmaxf(0, raw));
+    const float limited = fminf(max_hz, fmaxf(min_hz, raw));
     *out = (FrequencyModelOutput){.feedforward_hz = base,
                                   .requested_frequency_hz = raw,
                                   .frequency_hz = limited,
+                                  .min_hz = min_hz,
+                                  .max_hz = max_hz,
                                   .saturated = raw != limited};
     return true;
 }
@@ -252,23 +292,49 @@ bool FrequencyModel_Command(float max_hz, float base, float correction, Frequenc
 ///////////////////////////////////////////////////////////////////////////////
 // FrequencyModel_RejectIntegration()
 
-/* Rejects an increment that drives further into saturation or further away
- * from the frequency the V20 actually runs (ramp, latency, P1080/P1082). */
-bool FrequencyModel_RejectIntegration(const FrequencyModelOutput *out, float max_hz,
-                                      float increment, bool fresh, float actual_hz)
+/* Rejects an increment that drives further into saturation (either limit of
+ * the command) or further away from the frequency the V20 actually runs
+ * (ramp, latency, P1080/P1082). */
+bool FrequencyModel_RejectIntegration(const FrequencyModelOutput *out, float increment, bool fresh,
+                                      float actual_hz)
 {
     if (!out || !isfinite(increment))
     {
         return false;
     }
     return (increment > 0 &&
-            (out->requested_frequency_hz > max_hz ||
+            (out->requested_frequency_hz > out->max_hz ||
              (fresh && isfinite(actual_hz) &&
               out->frequency_hz > actual_hz + AUTO_TRACKING_TOLERANCE_HZ))) ||
            (increment < 0 &&
-            (out->requested_frequency_hz < 0 ||
+            (out->requested_frequency_hz < out->min_hz ||
              (fresh && isfinite(actual_hz) &&
               out->frequency_hz < actual_hz - AUTO_TRACKING_TOLERANCE_HZ)));
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// FrequencyModel_TrackingError()
+
+/*
+ * Back-calculation tracking error f_track - f_unlimited in Hz, where f_track
+ * is the actual V20 frequency when that feedback is fresh and valid, and
+ * otherwise the limited command (saturation only). Only the part beyond
+ * AUTO_TRACKING_TOLERANCE_HZ counts, so normal operation is unaffected.
+ */
+float FrequencyModel_TrackingError(const FrequencyModelOutput *out, bool fresh, float actual_hz)
+{
+    if (!out)
+    {
+        return 0;
+    }
+    const bool use_actual = fresh && isfinite(actual_hz) && actual_hz >= 0;
+    const float tracked = use_actual ? actual_hz : out->frequency_hz;
+    const float error = tracked - out->requested_frequency_hz;
+    if (!isfinite(error) || fabsf(error) <= AUTO_TRACKING_TOLERANCE_HZ)
+    {
+        return 0;
+    }
+    return error > 0 ? error - AUTO_TRACKING_TOLERANCE_HZ : error + AUTO_TRACKING_TOLERANCE_HZ;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -283,13 +349,35 @@ void FrequencyModel_ResetController(FrequencyController *c)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// FrequencyModel_InitializeCorrection()
+
+bool FrequencyModel_InitializeCorrection(FrequencyController *c, const FrequencySchedule *s,
+                                         float reference_mps, float command_hz)
+{
+    float feedforward_hz;
+    if (!c || !isfinite(command_hz) || command_hz < 0 ||
+        !FrequencyModel_Feedforward(s, reference_mps, &feedforward_hz))
+    {
+        return false;
+    }
+    /* The correction makes feedforward + correction equal the frequency the
+     * start phase commanded, so the first controlled command continues it. */
+    *c = (FrequencyController){.engaged = false,
+                               .reference_valid = true,
+                               .correction_hz = command_hz - feedforward_hz,
+                               .previous_reference_mps = reference_mps};
+    return isfinite(c->correction_hz);
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // FrequencyModel_Step()
 
 bool FrequencyModel_Step(FrequencyController *c, PidController *pid, const FrequencySchedule *s,
-                         float r, float y, bool fresh, float actual_hz, FrequencyStepOutput *out)
+                         float min_hz, float max_hz, float r, float y, bool fresh, float actual_hz,
+                         FrequencyStepOutput *out)
 {
     if (!c || !pid || !s || !out || !s->valid || !isfinite(r) || r < 0 || !isfinite(y) || y < 0 ||
-        !isfinite(c->correction_hz))
+        !isfinite(c->correction_hz) || !isfinite(max_hz) || max_hz > s->max_hz)
     {
         return false;
     }
@@ -322,19 +410,33 @@ bool FrequencyModel_Step(FrequencyController *c, PidController *pid, const Frequ
         }
         PidControllerOutput pi;
         if (!PidController_Step(pid, r, y, &pi) ||
-            !FrequencyModel_Command(s->max_hz, feedforward_hz, pi.value, &result.command))
+            !FrequencyModel_Command(min_hz, max_hz, feedforward_hz, pi.value, &result.command))
         {
             return false;
         }
-        if (FrequencyModel_RejectIntegration(&result.command, s->max_hz, pi.integral_increment,
-                                             fresh, actual_hz))
+        if (FrequencyModel_RejectIntegration(&result.command, pi.integral_increment, fresh,
+                                             actual_hz))
         {
             if (!PidController_RejectLatestIntegration(pid, &pi) ||
-                !FrequencyModel_Command(s->max_hz, feedforward_hz, pi.value, &result.command))
+                !FrequencyModel_Command(min_hz, max_hz, feedforward_hz, pi.value,
+                                        &result.command))
             {
                 return false;
             }
             result.integration_held = true;
+        }
+        /* Back-calculation tracking, dI/dt = Ki e + Kt (f_track - f_unlimited),
+         * Kt = 1 / (AUTO_TRACKING_TIME_FACTOR Ti); acts on the next step. */
+        result.tracking_error_hz = FrequencyModel_TrackingError(&result.command, fresh, actual_hz);
+        if (result.tracking_error_hz != 0)
+        {
+            if (!PidController_TrackIntegral(
+                    pid, result.tracking_error_hz,
+                    1.0f / (AUTO_TRACKING_TIME_FACTOR * result.gains.ti_s)))
+            {
+                return false;
+            }
+            result.tracking_active = true;
         }
         c->engaged = true;
         c->correction_hz = pi.value;
@@ -355,7 +457,8 @@ bool FrequencyModel_Step(FrequencyController *c, PidController *pid, const Frequ
         {
             c->correction_hz *= r / c->previous_reference_mps;
         }
-        if (!FrequencyModel_Command(s->max_hz, feedforward_hz, c->correction_hz, &result.command))
+        if (!FrequencyModel_Command(min_hz, max_hz, feedforward_hz, c->correction_hz,
+                                    &result.command))
         {
             return false;
         }

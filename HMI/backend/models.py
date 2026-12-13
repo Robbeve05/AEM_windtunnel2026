@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from backend.fan_calibration import CalibrationConfig
+from backend.fan_calibration import MIN_RUNNING_FREQUENCY_HZ, CalibrationConfig
 
 # Independent validated ESP32 firmware/protocol ceilings; the JSON configuration
 # may only LOWER these limits. Raising them needs coordinated firmware validation.
@@ -28,7 +28,10 @@ class Config(BaseModel):
     # Display-only plot range; NEVER changes the ESP32/controller setpoint cap.
     # Default permits an existing Pi config to load after a software upgrade.
     graph_max_airspeed_ms: float = Field(default=50.0, ge=40.0, le=120.0, allow_inf_nan=False)
-    min_manual_frequency_hz: float = Field(ge=0, lt=FIRMWARE_MAX_FREQUENCY_HZ, allow_inf_nan=False)
+    # The ESP32 never runs continuously below its minimum running frequency.
+    min_manual_frequency_hz: float = Field(
+        ge=MIN_RUNNING_FREQUENCY_HZ, lt=FIRMWARE_MAX_FREQUENCY_HZ, allow_inf_nan=False
+    )
     max_manual_frequency_hz: float = Field(gt=0, le=FIRMWARE_MAX_FREQUENCY_HZ, allow_inf_nan=False)
     default_recording_rate_hz: int = Field(ge=1, le=100)
     flow_statistics_window_s: float = Field(default=5.0, ge=1, le=60, allow_inf_nan=False)

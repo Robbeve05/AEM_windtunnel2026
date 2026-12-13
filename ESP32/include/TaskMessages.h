@@ -190,7 +190,8 @@ typedef struct
     bool active;           /* Scheduled frequency control computed this cycle. */
     bool in_range;         /* Reference inside the identified range: PI feedback on. */
     bool integration_held; /* Anti-windup rejected this cycle's integration. */
-    bool saturated;        /* Command limited to 0 Hz or MANUAL_MAX_HZ. */
+    bool tracking_active;  /* Back-calculation tracking changed the integral. */
+    bool saturated;        /* Command limited to the state's frequency band. */
     float scheduling_airspeed_mps; /* Shaped reference used for scheduling. */
     float feedforward_hz;
     float correction_hz;  /* PI correction (or faded held value), Hz. */
@@ -198,6 +199,16 @@ typedef struct
     float ki_hz_per_m;    /* Active Ki, zero out of range. */
     float ti_s;           /* Active Ti, zero out of range. */
 } FrequencyControlStatus;
+
+/* Start and stop progress for the HMI (derived from the machine state). */
+typedef enum
+{
+    RUN_PHASE_STOPPED = 0,
+    RUN_PHASE_STARTING_RUN_ACK, /* STARTING: waiting for the V20 RUN acknowledgement. */
+    RUN_PHASE_STARTING_RAMP,    /* STARTING: V20 ramps to the minimum running frequency. */
+    RUN_PHASE_RUNNING,
+    RUN_PHASE_STOPPING /* STOP: V20 OFF1 ramp to standstill. */
+} RunPhase;
 
 #define FAULT_HISTORY_SIZE 8u
 typedef struct
@@ -263,8 +274,13 @@ typedef struct
 typedef struct
 {
     float setpoint, measurement, output, control_setpoint;
+    float effective_setpoint; /* Steady AUTO target after range limiting. */
+    bool setpoint_limited;    /* effective_setpoint differs from setpoint. */
     OperatingMode mode;
     float manual_hz, applied_hz;
+    float unlimited_hz;                     /* Controller output before the state band. */
+    float frequency_min_hz, frequency_max_hz; /* Band permitted by the current state. */
+    RunPhase run_phase;
     bool running, sensor_ok, motor_ok, pi_ok, reset_required;
     MachineState state, fault_from;
     FaultReason fault, last_fault;

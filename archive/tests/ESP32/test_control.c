@@ -497,7 +497,29 @@ static void test_start_configuration(void)
            request.output == 0); /* First RUN is a zero reference. */
     c.motor.operation_enabled = true;
     c.motor.status = 0xeb37;
+    c.motor.tick = c.now_tick;
     drive.operation_enabled = true;
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    /* RUN acknowledged: still STARTING until the V20 actually reaches the
+     * minimum running frequency on its own ramp (P1120). */
+    assert(c.machine.state == STATE_STARTING && c.inputs.start_confirmed);
+    Control_UpdateController(&c);
+    Control_PublishStatus(&c);
+    xQueuePeek(motor_requests, &request, 0);
+    assert(request.run && request.output == 100.0f * FREQUENCY_STARTUP_HZ / V20_REFERENCE_HZ);
+    assert(c.status.run_phase == RUN_PHASE_STARTING_RAMP && c.status.frequency_min_hz == 10 &&
+           c.status.frequency_max_hz == 10);
+    c.motor.actual_hz = 5; /* accelerating */
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_STARTING && !c.inputs.running_frequency_reached);
+    c.motor.actual_hz = FREQUENCY_MIN_RUNNING_HZ - STARTUP_FREQUENCY_TOLERANCE_HZ;
+    c.motor.tick = c.now_tick - MOTOR_STATUS_TIMEOUT_MS; /* stale feedback is not accepted */
+    Control_CheckSafety(&c);
+    Control_UpdateStateMachine(&c);
+    assert(c.machine.state == STATE_STARTING && !c.inputs.running_frequency_reached);
+    c.motor.tick = c.now_tick;
     Control_CheckSafety(&c);
     Control_UpdateStateMachine(&c);
     assert(c.machine.state == STATE_RUNNING);
@@ -910,6 +932,8 @@ int main(void)
     assert(!c.status.running && ((MotorRequest *)q[2].data)->run && c.status.output == 0);
     drive.operation_enabled = true;
     c.motor = drive;
+    c.motor.actual_hz = FREQUENCY_MIN_RUNNING_HZ; /* V20 ramp reached the running band */
+    c.motor.tick = c.now_tick;
     Control_CheckSafety(&c);
     Control_UpdateStateMachine(&c);
     assert(c.machine.state == STATE_RUNNING && arms == 1);
@@ -1195,6 +1219,26 @@ int main(void)
         previous_hz = c.status.applied_hz;
         assert(c.frequency_curve.target == 50); /* Latest request deferred. */
     }
+    /* MANUAL uses the same RUNNING band as AUTO: 0 Hz runs at the minimum
+     * (stopping is STOP), a value above the maximum is clamped. */
+    for (int n = 0; n < 2000 && c.frequency_curve.target != FREQUENCY_MIN_RUNNING_HZ; n++)
+        Control_UpdateController(&c);
+    assert(c.frequency_curve.target == FREQUENCY_MIN_RUNNING_HZ && c.status.unlimited_hz == 0);
+    for (int n = 0; n < 2000; n++)
+    {
+        Control_UpdateController(&c);
+        assert(c.status.applied_hz >= FREQUENCY_MIN_RUNNING_HZ - 0.00001f &&
+               c.status.applied_hz <= FREQUENCY_MAX_RUNNING_HZ);
+    }
+    assert(fabsf(c.status.applied_hz - FREQUENCY_MIN_RUNNING_HZ) < 0.001f);
+    c.status.manual_hz = 55; /* not reachable through PiProtocol; defence in depth */
+    for (int n = 0; n < 4000; n++)
+    {
+        Control_UpdateController(&c);
+        assert(c.status.applied_hz <= FREQUENCY_MAX_RUNNING_HZ);
+    }
+    assert(c.frequency_curve.target == FREQUENCY_MAX_RUNNING_HZ);
+    previous_hz = c.status.applied_hz;
     StateMachine_Fault(&c.machine, FAULT_EMERGENCY_STOP, c.now_ms);
     Control_UpdateController(&c);
     Control_PublishStatus(&c);
@@ -1214,10 +1258,16 @@ int main(void)
     c.status.setpoint = 10;
     Control_UpdateController(&c);
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
-    /* Target 10 m/s is limited to the identified 15..25 m/s range; the
-     * reference starts at 0 m/s, below the range: feedforward only. */
+    /* Target 10 m/s is limited to the identified 15..25 m/s range and
+     * reported as limited; the reference starts at the steady airspeed of
+     * FREQUENCY_STARTUP_HZ, below the range: feedforward only, and the first
+     * command continues the start frequency (bumpless). */
     assert(c.curve_running && !c.frequency_running && c.status.frequency_control.active &&
            !c.status.frequency_control.in_range && c.curve.target == 15.0);
+    assert(c.status.effective_setpoint == 15.0f && c.status.setpoint_limited);
+    assert(fabsf(c.status.applied_hz - FREQUENCY_STARTUP_HZ) < 0.01f);
+    assert(c.status.frequency_min_hz == FREQUENCY_MIN_RUNNING_HZ &&
+           c.status.frequency_max_hz == FREQUENCY_MAX_RUNNING_HZ);
     for (int n = 0; n < 1500; n++)
     {
         c.sample.value = c.status.control_setpoint; /* ideal tracking */

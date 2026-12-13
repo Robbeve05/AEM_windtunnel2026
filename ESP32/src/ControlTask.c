@@ -166,6 +166,8 @@ static void Control_BeginCycle(ControlContext *ctx, uint32_t notifications);
 static void Control_RecordEvent(ControlContext *ctx);
 static void Control_CaptureFault(ControlContext *ctx, MachineState previous, const char *source);
 static void Control_Fault(ControlContext *ctx, FaultReason fault, const char *source);
+static bool Control_MotorFeedbackFresh(const ControlContext *ctx);
+static FrequencyLimits Control_FrequencyLimits(const ControlContext *ctx);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Initialization
@@ -741,7 +743,10 @@ static void Control_CheckSafety(ControlContext *ctx)
         .timing_fault = ctx->latched_timing_fault,
         .stop_confirmed = stop_confirmed,
         .stopped_prepared = ModbusTask_StopConfirmed(entered_us, STOP_CONFIRM_HZ),
-        .start_confirmed = ModbusTask_StartConfirmed(entered_us)};
+        .start_confirmed = ModbusTask_StartConfirmed(entered_us),
+        .running_frequency_reached =
+            Control_MotorFeedbackFresh(ctx) &&
+            ctx->motor.actual_hz >= FREQUENCY_MIN_RUNNING_HZ - STARTUP_FREQUENCY_TOLERANCE_HZ};
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -814,6 +819,21 @@ static void Control_UpdateController(ControlContext *ctx)
 {
     ctx->status.output = 0.0f;
     ctx->status.frequency_control = (FrequencyControlStatus){0};
+    /* The state decides the permitted command band; controllers only compute
+     * within it. STARTING commands FREQUENCY_STARTUP_HZ once the V20
+     * acknowledged RUN and lets the V20 ramp; no controller runs then. */
+    const FrequencyLimits limits = Control_FrequencyLimits(ctx);
+    ctx->status.frequency_min_hz = limits.min_hz;
+    ctx->status.frequency_max_hz = limits.max_hz;
+    ctx->status.unlimited_hz = 0.0f;
+    ctx->status.effective_setpoint = ctx->status.setpoint;
+    ctx->status.setpoint_limited = false;
+    if (ctx->machine.state == STATE_STARTING && !ctx->stop)
+    {
+        ctx->status.unlimited_hz = limits.min_hz;
+        ctx->status.applied_hz = limits.min_hz;
+        ctx->status.output = 100.0f * limits.min_hz / V20_REFERENCE_HZ;
+    }
     if (ctx->machine.state == STATE_RUNNING && !ctx->stop && !ctx->status.sensor_ok &&
         StateMachine_PitotRequired(ctx->status.mode == MODE_MANUAL))
     {
@@ -838,9 +858,14 @@ static void Control_UpdateController(ControlContext *ctx)
                                        MANUAL_MAX_ACCEL_HZ_PER_S2);
                 ctx->frequency_curve.max_third_derivative = MANUAL_MAX_JERK_HZ_PER_S3;
             }
+            /* Same band as AUTO: a request below the running minimum
+             * (including 0) runs at the minimum; stopping is STOP. */
+            const float manual_target =
+                StateMachine_LimitFrequency(&limits, ctx->status.manual_hz);
+            ctx->status.unlimited_hz = ctx->status.manual_hz;
             if (!ctx->frequency_running ||
-                !SetpointCurve_Step(&ctx->frequency_curve, ctx->status.manual_hz,
-                                    CONTROL_CLOCK_PERIOD_S, &ctx->status.applied_hz))
+                !SetpointCurve_Step(&ctx->frequency_curve, manual_target, CONTROL_CLOCK_PERIOD_S,
+                                    &ctx->status.applied_hz))
             {
                 Control_Fault(ctx, FAULT_MODBUS, "control");
                 ModbusTask_Disarm();
@@ -850,28 +875,44 @@ static void Control_UpdateController(ControlContext *ctx)
         }
         else if (ctx->status.mode == MODE_AUTO && ctx->status.sensor_ok)
         {
+            bool handover = false;
+            float curve_start_mps = ctx->sample.value;
+#if CONTROL_TYPE == CONTROL_FREQUENCY_PI
+            /* RUNNING is entered at FREQUENCY_STARTUP_HZ while the airspeed
+             * may still lag behind it. The reference starts at the steady
+             * airspeed of that frequency, so the hand-over needs no
+             * correction offset that the PI would later have to unwind. */
+            if (!ctx->curve_running &&
+                !FrequencyModel_AirspeedAt(&ctx->schedule, FREQUENCY_STARTUP_HZ, &curve_start_mps))
+            {
+                curve_start_mps = ctx->sample.value;
+            }
+#endif
             if (!ctx->curve_running)
+            {
                 ctx->curve_running =
-                    SetpointCurve_Init(&ctx->curve, ctx->sample.value, SETPOINT_TRANSITION_TIME_S,
+                    SetpointCurve_Init(&ctx->curve, curve_start_mps, SETPOINT_TRANSITION_TIME_S,
                                        SETPOINT_MAX_ACCELERATION_MPS2, SETPOINT_MAX_JERK_MPS3);
+                handover = ctx->curve_running;
+            }
             if (ctx->curve_running && ctx->curve.elapsed == 0.0)
-                ctx->previous_ff_setpoint = ctx->sample.value;
+                ctx->previous_ff_setpoint = curve_start_mps;
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
             /* Steady targets only inside the identified range (or 0). */
             const float target = FrequencyModel_LimitTarget(&ctx->schedule, ctx->status.setpoint);
+            ctx->status.effective_setpoint = target;
+            ctx->status.setpoint_limited = target != ctx->status.setpoint;
 #else
             const float target = ctx->status.setpoint;
+            (void)handover;
 #endif
             bool valid = ctx->curve_running &&
                          SetpointCurve_Step(&ctx->curve, target, CONTROL_CLOCK_PERIOD_S,
                                             &ctx->status.control_setpoint);
-            const bool fresh_feedback =
-                ctx->motor.ok && ctx->motor.status_valid && isfinite(ctx->motor.actual_hz) &&
-                ctx->motor.actual_hz >= 0 && ctx->motor.actual_hz <= MANUAL_MAX_HZ &&
-                (TickType_t)(ctx->now_tick - ctx->motor.tick) <
-                    pdMS_TO_TICKS(MOTOR_STATUS_TIMEOUT_MS);
+            const bool fresh_feedback = Control_MotorFeedbackFresh(ctx);
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
             PidControllerOutput correction = {0};
+            ctx->torque_model.min_command_hz = limits.min_hz;
             valid = valid && ctx->torque_model_ready &&
                     (SIMULATION_MODE || MOTOR_MODEL_TORQUE_TO_V20_ENABLED);
             valid = valid && isfinite(ctx->sample.value) && ctx->sample.value >= 0.0f &&
@@ -898,25 +939,33 @@ static void Control_UpdateController(ControlContext *ctx)
                 }
                 if (valid)
                 {
+                    ctx->status.unlimited_hz = result.requested_frequency_hz;
                     ctx->status.applied_hz = result.frequency_hz;
                     ctx->status.output = 100 * result.frequency_hz / V20_REFERENCE_HZ;
                 }
             }
 #elif CONTROL_TYPE == CONTROL_FREQUENCY_PI
             FrequencyStepOutput result = {0};
+            /* Bumpless hand-over from STARTING: continue its command. */
+            if (handover)
+                valid = valid && FrequencyModel_InitializeCorrection(
+                                     &ctx->frequency_controller, &ctx->schedule,
+                                     curve_start_mps, FREQUENCY_STARTUP_HZ);
             valid = valid && ctx->frequency_controller_ready && Control_FrequencyPermitted(ctx) &&
                     FrequencyModel_Step(&ctx->frequency_controller, &ctx->controller,
-                                        &ctx->schedule, ctx->status.control_setpoint,
-                                        ctx->sample.value, fresh_feedback, ctx->motor.actual_hz,
-                                        &result);
+                                        &ctx->schedule, limits.min_hz, limits.max_hz,
+                                        ctx->status.control_setpoint, ctx->sample.value,
+                                        fresh_feedback, ctx->motor.actual_hz, &result);
             if (valid)
             {
+                ctx->status.unlimited_hz = result.command.requested_frequency_hz;
                 ctx->status.applied_hz = result.command.frequency_hz;
                 ctx->status.output = 100 * result.command.frequency_hz / V20_REFERENCE_HZ;
                 ctx->status.frequency_control = (FrequencyControlStatus){
                     .active = true,
                     .in_range = result.in_range,
                     .integration_held = result.integration_held,
+                    .tracking_active = result.tracking_active,
                     .saturated = result.command.saturated,
                     .scheduling_airspeed_mps = result.scheduling_airspeed_mps,
                     .feedforward_hz = result.command.feedforward_hz,
@@ -937,12 +986,18 @@ static void Control_UpdateController(ControlContext *ctx)
     }
     if (ctx->machine.state != STATE_RUNNING)
     {
+        /* No controller state outside RUNNING (no integration while
+         * starting, stopping, stopped or in FAULT). STARTING keeps the start
+         * command set above. */
         ctx->frequency_running = false;
-        ctx->status.applied_hz = 0;
+        if (ctx->machine.state != STATE_STARTING || ctx->stop)
+        {
+            ctx->status.applied_hz = 0;
+            ctx->status.output = 0.0f;
+        }
         ctx->curve_running = false;
         ctx->previous_ff_setpoint = ctx->sample.value;
         ctx->status.control_setpoint = ctx->sample.value;
-        ctx->status.output = 0.0f;
         PidController_Reset(&ctx->controller);
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
         FrequencyModel_ResetController(&ctx->frequency_controller);
@@ -1198,6 +1253,26 @@ static void Control_Fault(ControlContext *ctx, FaultReason fault, const char *so
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// Control_MotorFeedbackFresh()
+
+/* Fresh, valid and plausible actual V20 frequency. Invalid or stale feedback
+ * is never used for start decisions or anti-windup tracking. */
+static bool Control_MotorFeedbackFresh(const ControlContext *ctx)
+{
+    return ctx->motor.ok && ctx->motor.status_valid && isfinite(ctx->motor.actual_hz) &&
+           ctx->motor.actual_hz >= 0 && ctx->motor.actual_hz <= MANUAL_MAX_HZ &&
+           (TickType_t)(ctx->now_tick - ctx->motor.tick) < pdMS_TO_TICKS(MOTOR_STATUS_TIMEOUT_MS);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Control_FrequencyLimits()
+
+static FrequencyLimits Control_FrequencyLimits(const ControlContext *ctx)
+{
+    return StateMachine_FrequencyLimits(ctx->machine.state, ctx->inputs.start_confirmed);
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // Control_PublishStatus()
 
 /*
@@ -1291,11 +1366,19 @@ static void Control_PublishStatus(ControlContext *ctx)
     diag->do1_requested = outputs.vfd_requested;
     diag->do1_acknowledged = outputs.vfd_acknowledged;
     diag->do1_ack_valid = outputs.confirmed_valid;
-    if (!ctx->status.running)
+    /* Final actuator bound: only RUNNING and STARTING may command a
+     * frequency, never above the band of the current state. */
+    const FrequencyLimits limits = Control_FrequencyLimits(ctx);
+    if (ctx->machine.state != STATE_RUNNING && ctx->machine.state != STATE_STARTING)
         ctx->status.output = 0.0f;
-
     ctx->status.output =
-        fminf(100.0f * MANUAL_MAX_HZ / V20_REFERENCE_HZ, fmaxf(0.0f, ctx->status.output));
+        fminf(100.0f * limits.max_hz / V20_REFERENCE_HZ, fmaxf(0.0f, ctx->status.output));
+    ctx->status.run_phase =
+        ctx->machine.state == STATE_RUNNING ? RUN_PHASE_RUNNING
+        : ctx->machine.state == STATE_STOP  ? RUN_PHASE_STOPPING
+        : ctx->machine.state != STATE_STARTING ? RUN_PHASE_STOPPED
+        : ctx->inputs.start_confirmed           ? RUN_PHASE_STARTING_RAMP
+                                                : RUN_PHASE_STARTING_RUN_ACK;
     if (ctx->status.mode == MODE_AUTO)
         ctx->status.applied_hz = ctx->status.output * V20_REFERENCE_HZ / 100.0f;
     const MotorRequest command = {.output = ctx->status.output,

@@ -89,7 +89,10 @@ typedef struct
 
 typedef struct
 {
-    float feedforward_hz, requested_frequency_hz, frequency_hz;
+    float feedforward_hz;
+    float requested_frequency_hz; /* Unlimited: feedforward + correction. */
+    float frequency_hz;           /* Limited to [min_hz, max_hz]. */
+    float min_hz, max_hz;         /* Band applied (state-dependent). */
     bool saturated;
 } FrequencyModelOutput;
 
@@ -109,7 +112,9 @@ typedef struct
     float correction_hz;
     FrequencyGains gains; /* Zero when out of range. */
     bool in_range;
-    bool integration_held; /* Anti-windup rejected this step's integration. */
+    bool integration_held;   /* Anti-windup rejected this step's integration. */
+    bool tracking_active;    /* Back-calculation changed the integral. */
+    float tracking_error_hz; /* f_track - f_unlimited beyond the tolerance. */
 } FrequencyStepOutput;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -124,20 +129,34 @@ FrequencyScheduleResult FrequencyModel_BuildSchedule(const FanCalibrationData *,
 /* Static inverse characteristic. Below the first point blends from 0 Hz,
  * above the last point holds the last point. */
 bool FrequencyModel_Feedforward(const FrequencySchedule *, float airspeed_mps, float *hz);
+/* Exact inverse of FrequencyModel_Feedforward on [0, last point]: the steady
+ * airspeed the static characteristic assigns to a frequency. Above the last
+ * point it returns the last point's airspeed. */
+bool FrequencyModel_AirspeedAt(const FrequencySchedule *, float hz, float *airspeed_mps);
 /* Linear interpolation of Kp and Ki between operating points. False outside
  * the validated range: gains are never extrapolated. */
 bool FrequencyModel_Gains(const FrequencySchedule *, float airspeed_mps, FrequencyGains *out);
-/* Limits an AUTO target to 0 or to the validated range. */
+/* Limits a steady AUTO target to the validated range; a target below it
+ * (including 0) gives the lower end, so RUNNING never idles below the
+ * minimum running frequency. */
 float FrequencyModel_LimitTarget(const FrequencySchedule *, float target_mps);
-bool FrequencyModel_Command(float max_hz, float base_hz, float correction_hz,
+/* f_unlimited = base + correction, limited to [min_hz, max_hz]. */
+bool FrequencyModel_Command(float min_hz, float max_hz, float base_hz, float correction_hz,
                             FrequencyModelOutput *);
-bool FrequencyModel_RejectIntegration(const FrequencyModelOutput *, float max_hz, float increment,
+bool FrequencyModel_RejectIntegration(const FrequencyModelOutput *, float increment,
                                       bool feedback_fresh, float actual_hz);
+float FrequencyModel_TrackingError(const FrequencyModelOutput *, bool feedback_fresh,
+                                   float actual_hz);
 void FrequencyModel_ResetController(FrequencyController *);
+/* Bumpless hand-over from the start phase: the held correction makes the
+ * first command equal command_hz at reference_mps. */
+bool FrequencyModel_InitializeCorrection(FrequencyController *, const FrequencySchedule *,
+                                         float reference_mps, float command_hz);
 /* One control cycle: feedforward + scheduled PI correction with bumpless
- * engagement, monotone fade-out below the range, saturation and actuator
+ * engagement, monotone fade-out below the range, command limited to the
+ * state's [min_hz, max_hz], conditional-integration and back-calculation
  * tracking anti-windup. reference_mps is the shaped reference (scheduling
  * variable), measurement_mps the filtered Pitot airspeed. */
 bool FrequencyModel_Step(FrequencyController *, PidController *, const FrequencySchedule *,
-                         float reference_mps, float measurement_mps, bool feedback_fresh,
-                         float actual_hz, FrequencyStepOutput *out);
+                         float min_hz, float max_hz, float reference_mps, float measurement_mps,
+                         bool feedback_fresh, float actual_hz, FrequencyStepOutput *out);

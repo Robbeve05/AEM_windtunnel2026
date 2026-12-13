@@ -22,6 +22,7 @@
 #include "../../../ESP32/src/FanCalibration.c"
 #include "FrequencyModel.h"
 #include "SetpointCurve.h"
+#include "AppConfig.h"
 
 /* FanCalibration.c NVS/RTOS dependencies are unused here (pure functions). */
 int nvs_flash_init(void)
@@ -195,7 +196,7 @@ static void test_build_and_validation(void)
     PidController pid = {0};
     FrequencyController c = {0};
     FrequencyStepOutput o;
-    assert(!FrequencyModel_Step(&c, &pid, &s, 10, 10, true, 10, &o));
+    assert(!FrequencyModel_Step(&c, &pid, &s, 0, MAX_HZ, 10, 10, true, 10, &o));
     puts("PASS schedule build: missing, static-only, CRC-corrupted, non-monotonic, missing "
          "parameter and over-limit configurations rejected");
 }
@@ -265,7 +266,11 @@ static void test_gains(void)
         previous = g;
     }
     /* Target limiting: 0 stays 0, everything else inside the validated range. */
-    assert(FrequencyModel_LimitTarget(&schedule, 0) == 0);
+    /* Below the calibrated range, including 0 and non-finite requests, the
+     * effective setpoint is the lowest calibrated operating point: continuous
+     * running below it (and below FREQUENCY_MIN_RUNNING_HZ) is not allowed. */
+    assert(FrequencyModel_LimitTarget(&schedule, 0) == schedule.min_airspeed_mps);
+    assert(FrequencyModel_LimitTarget(&schedule, NAN) == schedule.min_airspeed_mps);
     assert(FrequencyModel_LimitTarget(&schedule, 1) == schedule.min_airspeed_mps);
     assert(FrequencyModel_LimitTarget(&schedule, 40) == schedule.max_airspeed_mps);
     assert(FrequencyModel_LimitTarget(&schedule, 20) == 20);
@@ -343,12 +348,18 @@ static void test_varying_gain_tustin(void)
          "mode/sample changes, legacy reset, bumpless SetIntegral");
 }
 
+/* [Hz] Command limits passed to FrequencyModel_Step. The model-level tests use
+ * the full actuator range [0, MAX_HZ]; the RUNNING-limit tests narrow them to
+ * [FREQUENCY_MIN_RUNNING_HZ, FREQUENCY_MAX_RUNNING_HZ] as ControlTask does. */
+static float step_min_hz = 0, step_max_hz = MAX_HZ;
+
 /* Drives FrequencyModel_Step with a given reference and measurement. */
 static FrequencyStepOutput step(FrequencyController *c, PidController *pid, float r, float y,
                                 bool fresh, float actual_hz)
 {
     FrequencyStepOutput o;
-    assert(FrequencyModel_Step(c, pid, &schedule, r, y, fresh, actual_hz, &o));
+    assert(FrequencyModel_Step(c, pid, &schedule, step_min_hz, step_max_hz, r, y, fresh, actual_hz,
+                               &o));
     return o;
 }
 
@@ -459,10 +470,15 @@ static void test_saturation_and_tracking(void)
     assert(o.integration_held && o.command.frequency_hz > MAX_HZ - 0.5f &&
            o.command.frequency_hz <= MAX_HZ);
     assert(pid.integral == frozen_integral);
-    /* A proportional excursion beyond the limit is clipped to exactly 50 Hz. */
+    assert(!o.tracking_active); /* inside the tracking deadband */
+    /* A proportional excursion beyond the limit is clipped to exactly 50 Hz;
+     * the positive increment is rejected and back-calculation tracking
+     * (Kt = 1/(AUTO_TRACKING_TIME_FACTOR Ti)) bleeds the integral towards the
+     * limit instead of letting it grow. */
     o = step(&c, &pid, r, 0.3f * r, true, MAX_HZ);
     assert(o.command.saturated && o.command.frequency_hz == MAX_HZ && o.integration_held);
-    assert(pid.integral == frozen_integral);
+    assert(o.tracking_active && o.tracking_error_hz < 0);
+    assert(pid.integral < frozen_integral);
     /* Recovery: once the airspeed is reached the command leaves saturation
      * within a few steps instead of unwinding a large integral. */
     int steps = 0;
@@ -494,9 +510,9 @@ static void test_saturation_and_tracking(void)
     assert(!o.integration_held);
     /* Sensor failure: non-finite or negative measurement is refused. */
     FrequencyStepOutput dummy;
-    assert(!FrequencyModel_Step(&c, &pid, &schedule, mid, NAN, true, 10, &dummy));
-    assert(!FrequencyModel_Step(&c, &pid, &schedule, mid, -1, true, 10, &dummy));
-    assert(!FrequencyModel_Step(&c, &pid, &schedule, INFINITY, 10, true, 10, &dummy));
+    assert(!FrequencyModel_Step(&c, &pid, &schedule, 0, MAX_HZ, mid, NAN, true, 10, &dummy));
+    assert(!FrequencyModel_Step(&c, &pid, &schedule, 0, MAX_HZ, mid, -1, true, 10, &dummy));
+    assert(!FrequencyModel_Step(&c, &pid, &schedule, 0, MAX_HZ, INFINITY, 10, true, 10, &dummy));
     puts("PASS frequency saturation, anti-windup and fast recovery, V20 tracking-delay "
          "integration rejection, invalid Pitot values refused");
 }
@@ -582,12 +598,91 @@ static void test_closed_loop_regression(void)
     assert(r.max_overshoot_mps < 0.75); /* baseline 0.53 m/s on the 20->33 m/s step */
     assert(r.max_command_step_hz < 0.5);
     assert(r.integration_held_steps > 0); /* The V20 lag is really exercised. */
-    /* Ramp to zero ends at 0 Hz with no correction left. */
+    /* A request of 0 m/s while running settles at the lowest calibrated
+     * operating point (continuous running below it is not allowed). */
     const float down[] = {15, 0};
     const RegressionResult z = closed_loop(down, 2, 30.0);
-    assert(z.max_command_step_hz < 0.5);
+    assert(z.max_command_step_hz < 0.5 && z.max_error_steady_mps < 0.1);
     puts("PASS closed-loop numerical regression on a synthetic nonlinear plant with V20 ramp "
          "and communication delays");
+}
+
+/* STARTING -> RUNNING handover and RUNNING limits on the synthetic plant: the
+ * drive accelerates to FREQUENCY_STARTUP_HZ on its own ramp, the correction is
+ * initialised so the first controlled command continues that frequency
+ * (bumpless), and every RUNNING command stays inside
+ * [FREQUENCY_MIN_RUNNING_HZ, FREQUENCY_MAX_RUNNING_HZ]. */
+static void test_running_limits_and_startup_handover(void)
+{
+    build();
+    PidController pid = {0};
+    FrequencyController c;
+    FrequencyModel_ResetController(&c);
+    const double ramp_hz_per_s = 5.0; /* V20Simulation default (P1120 unknown) */
+    double airspeed = 0, v20_hz = 0, reported_hz = 0;
+    int k = 0;
+    /* STARTING: the state machine commands FREQUENCY_STARTUP_HZ, no PI. */
+    while (!(reported_hz >= FREQUENCY_MIN_RUNNING_HZ - STARTUP_FREQUENCY_TOLERANCE_HZ))
+    {
+        v20_hz += fmax(-ramp_hz_per_s * TS, fmin(ramp_hz_per_s * TS, FREQUENCY_STARTUP_HZ - v20_hz));
+        if (k % 10 == 5)
+            reported_hz = v20_hz;
+        airspeed += (plant_static_mps(v20_hz) - airspeed) * (1 - exp(-TS / plant_tau_s(airspeed)));
+        assert(++k < (int)(STARTUP_FREQUENCY_TIMEOUT_MS / 1000.0f / TS));
+    }
+    /* Handover at RUNNING entry. */
+    step_min_hz = FREQUENCY_MIN_RUNNING_HZ;
+    step_max_hz = FREQUENCY_MAX_RUNNING_HZ;
+    /* As ControlTask: the reference starts at the steady airspeed of the start
+     * frequency, while the measured airspeed still lags behind it. */
+    float start_mps;
+    assert(FrequencyModel_AirspeedAt(&schedule, FREQUENCY_STARTUP_HZ, &start_mps));
+    float start_ff_hz;
+    assert(FrequencyModel_Feedforward(&schedule, start_mps, &start_ff_hz));
+    near(start_ff_hz, FREQUENCY_STARTUP_HZ, 1e-4f); /* exact inverse */
+    assert(airspeed < start_mps);                     /* the lag is really exercised */
+    assert(FrequencyModel_InitializeCorrection(&c, &schedule, start_mps, FREQUENCY_STARTUP_HZ));
+    near(c.correction_hz, 0, 1e-4f);
+    SetpointCurve curve;
+    assert(SetpointCurve_Init(&curve, start_mps, 5.0f, 2.0f, 2.0f));
+    FrequencyStepOutput o = step(&c, &pid, start_mps, (float)airspeed, true, (float)reported_hz);
+    near(o.command.frequency_hz, FREQUENCY_STARTUP_HZ, 0.01f);
+    /* Requests: 20 m/s, 2 m/s (below range, limited to the lowest calibrated
+     * point), 60 m/s (above range, limited to the highest), back to 20. */
+    const float targets[] = {20, 2, 60, 20};
+    double previous = o.command.frequency_hz, max_step = 0, max_overshoot = 0;
+    for (unsigned t = 0; t < 4; t++)
+    {
+        const float target = FrequencyModel_LimitTarget(&schedule, targets[t]);
+        assert(target >= schedule.min_airspeed_mps && target <= schedule.max_airspeed_mps);
+        for (int n = 0; n < 4000; n++, k++)
+        {
+            float reference;
+            assert(SetpointCurve_Step(&curve, target, TS, &reference));
+            o = step(&c, &pid, reference, (float)airspeed, true, (float)reported_hz);
+            assert(o.command.frequency_hz >= FREQUENCY_MIN_RUNNING_HZ &&
+                   o.command.frequency_hz <= FREQUENCY_MAX_RUNNING_HZ);
+            max_step = fmax(max_step, fabs(o.command.frequency_hz - previous));
+            previous = o.command.frequency_hz;
+            v20_hz += fmax(-ramp_hz_per_s * TS,
+                           fmin(ramp_hz_per_s * TS, o.command.frequency_hz - v20_hz));
+            if (k % 10 == 5)
+                reported_hz = v20_hz;
+            airspeed +=
+                (plant_static_mps(v20_hz) - airspeed) * (1 - exp(-TS / plant_tau_s(airspeed)));
+            if (t == 0 || t == 2) /* rising transitions */
+                max_overshoot = fmax(max_overshoot, airspeed - target);
+        }
+        assert(fabs(airspeed - target) < 0.1);
+    }
+    printf("Start handover: largest command step %.4f Hz, overshoot %.4f m/s\n", max_step,
+           max_overshoot);
+    assert(max_step < 0.5);
+    assert(max_overshoot < 0.75); /* acceleration-ramp anti-windup */
+    step_min_hz = 0;
+    step_max_hz = MAX_HZ;
+    puts("PASS bumpless STARTING->RUNNING handover at the startup frequency, RUNNING limits "
+         "10-50 Hz, below/above-range requests limited, ramp-lag anti-windup");
 }
 
 int main(void)
@@ -601,6 +696,7 @@ int main(void)
     test_engage_and_fade();
     test_saturation_and_tracking();
     test_closed_loop_regression();
+    test_running_limits_and_startup_handover();
     puts("PASS gain-scheduled frequency PI suite (synthetic data only)");
     return 0;
 }

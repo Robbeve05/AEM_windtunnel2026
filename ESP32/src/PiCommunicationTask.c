@@ -62,9 +62,20 @@ static PiHeartbeat connection;
 static void disconnect_client(void);
 static void reply(const char *text);
 static void process(const char *line);
+static const char *run_phase_name(RunPhase phase);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Module-specific functionality
+
+///////////////////////////////////////////////////////////////////////////////
+// run_phase_name()
+
+static const char *run_phase_name(RunPhase phase)
+{
+    static const char *const names[] = {"STOPPED", "STARTING_RUN_ACK", "STARTING_RAMP",
+                                        "RUNNING", "STOPPING"};
+    return (unsigned)phase < sizeof(names) / sizeof(names[0]) ? names[phase] : "UNKNOWN";
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // disconnect_client()
@@ -521,7 +532,7 @@ void PiCommunicationTask(void *argument)
                                        AIR_DENSITY, cal.valid, cal.valid, cal.points,
                                        (unsigned long)cal.crc, cal.version,
                                        cal.valid ? "CALIBRATED" : "DEFAULT");
-                if (length > 0 && length < (int)sizeof(buffer) - 512)
+                if (length > 0 && length < (int)sizeof(buffer) - 768)
                 {
                     /* Stored configuration and the ESP32's own active
                      * frequency-control operating point (HMI shows these,
@@ -533,7 +544,9 @@ void PiCommunicationTask(void *argument)
                         " cal_range_max_mps=%.3f cal_commissioned=%d cal_schedule_valid=%d"
                         " sched_active=%d sched_in_range=%d sched_airspeed_mps=%.3f"
                         " ff_hz=%.3f pi_hz=%.3f kp_hz_per_mps=%.5f ki_hz_per_m=%.5f ti_s=%.4f"
-                        " aw_held=%d cmd_saturated=%d sample_ms=%lu",
+                        " aw_held=%d cmd_saturated=%d sample_ms=%lu aw_tracking=%d"
+                        " pi_active=%d sp_effective=%.3f sp_limited=%d unlimited_hz=%.3f"
+                        " freq_min_hz=%.3f freq_max_hz=%.3f run_phase=%s",
                         cal.models, (unsigned long)cal.lambda_ms,
                         (double)cal.range_min_mmps / 1000.0, (double)cal.range_max_mmps / 1000.0,
                         cal.commissioned, cal.schedule_valid,
@@ -541,7 +554,11 @@ void PiCommunicationTask(void *argument)
                         (double)fc->feedforward_hz, (double)fc->correction_hz,
                         (double)fc->kp_hz_per_mps, (double)fc->ki_hz_per_m, (double)fc->ti_s,
                         fc->integration_held, fc->saturated,
-                        (unsigned long)((uint32_t)sample.tick * portTICK_PERIOD_MS));
+                        (unsigned long)((uint32_t)sample.tick * portTICK_PERIOD_MS),
+                        fc->tracking_active, fc->active && fc->in_range,
+                        (double)t.effective_setpoint, t.setpoint_limited,
+                        (double)t.unlimited_hz, (double)t.frequency_min_hz,
+                        (double)t.frequency_max_hz, run_phase_name(t.run_phase));
                 }
                 if (length > 0 && length < (int)sizeof(buffer) - 192)
                     length += snprintf(buffer + length, sizeof(buffer) - length,

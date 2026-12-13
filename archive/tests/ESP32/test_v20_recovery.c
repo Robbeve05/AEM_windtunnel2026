@@ -222,7 +222,19 @@ static void test_state_phases(void)
     i.start_confirmed = true;
     i.drive_operation_enabled = true;
     StateMachine_Step(&m, &i);
+    /* RUN acknowledged at 0 Hz: STARTING ramps to the startup frequency. */
+    assert(m.state == STATE_STARTING);
+    FrequencyLimits limits = StateMachine_FrequencyLimits(m.state, i.start_confirmed);
+    assert(limits.min_hz == FREQUENCY_STARTUP_HZ && limits.max_hz == FREQUENCY_STARTUP_HZ);
+    i.running_frequency_reached = true;
+    StateMachine_Step(&m, &i);
     assert(m.state == STATE_RUNNING);
+    limits = StateMachine_FrequencyLimits(m.state, true);
+    assert(limits.min_hz == FREQUENCY_MIN_RUNNING_HZ && limits.max_hz == FREQUENCY_MAX_RUNNING_HZ);
+    assert(StateMachine_LimitFrequency(&limits, 5) == FREQUENCY_MIN_RUNNING_HZ);
+    assert(StateMachine_LimitFrequency(&limits, 30) == 30);
+    assert(StateMachine_LimitFrequency(&limits, 55) == FREQUENCY_MAX_RUNNING_HZ);
+    assert(StateMachine_LimitFrequency(&limits, NAN) == FREQUENCY_MIN_RUNNING_HZ);
     i.drive_operation_enabled = false;
     StateMachine_Step(&m, &i);
     assert(m.fault == FAULT_DRIVE_INHIBIT);
@@ -235,6 +247,49 @@ static void test_state_phases(void)
     i.safety.tick_ms = i.now_ms;
     StateMachine_Step(&m, &i);
     assert(m.fault == FAULT_START_TIMEOUT);
+    /* RUN acknowledged but the V20 never reaches the running minimum (ramp
+     * too slow, stall, stale feedback): the existing start-timeout fault. */
+    i = inputs();
+    m = (StateMachine){.state = STATE_READY};
+    i.start = true;
+    StateMachine_Step(&m, &i);
+    i.start = false;
+    i.start_confirmed = i.drive_operation_enabled = true;
+    i.now_ms += STARTUP_FREQUENCY_TIMEOUT_MS - 1;
+    i.safety.tick_ms = i.now_ms;
+    StateMachine_Step(&m, &i);
+    assert(m.state == STATE_STARTING && m.fault == FAULT_NONE);
+    i.now_ms += 1;
+    i.safety.tick_ms = i.now_ms;
+    StateMachine_Step(&m, &i);
+    assert(m.state == STATE_FAULT && m.fault == FAULT_START_TIMEOUT && !m.permissive);
+    /* Every state other than RUNNING and confirmed STARTING commands 0 Hz. */
+    for (MachineState s = STATE_INIT; s <= STATE_STARTING; s++)
+    {
+        const FrequencyLimits l = StateMachine_FrequencyLimits(s, true);
+        if (s == STATE_RUNNING || s == STATE_STARTING)
+            continue;
+        assert(l.min_hz == FREQUENCY_STOP_HZ && l.max_hz == FREQUENCY_STOP_HZ);
+    }
+    limits = StateMachine_FrequencyLimits(STATE_STARTING, false);
+    assert(limits.max_hz == FREQUENCY_STOP_HZ); /* zero reference until RUN acknowledged */
+    /* E-stop during STARTING (both phases): immediate FAULT, no RUNNING. */
+    for (int phase = 0; phase < 2; phase++)
+    {
+        i = inputs();
+        m = (StateMachine){.state = STATE_STARTING, .entered_ms = i.now_ms};
+        i.start_confirmed = phase == 1;
+        i.safety.estop_pressed = true;
+        StateMachine_Step(&m, &i);
+        assert(m.state == STATE_FAULT && m.fault == FAULT_EMERGENCY_STOP);
+    }
+    /* E-stop during RUNNING. */
+    i = inputs();
+    m = (StateMachine){.state = STATE_RUNNING, .entered_ms = i.now_ms};
+    i.start_confirmed = i.drive_operation_enabled = i.running_frequency_reached = true;
+    i.safety.estop_pressed = true;
+    StateMachine_Step(&m, &i);
+    assert(m.state == STATE_FAULT && m.fault == FAULT_EMERGENCY_STOP);
     i = inputs();
     m = (StateMachine){.state = STATE_STARTING};
     i.stop = true;

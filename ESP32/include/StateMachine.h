@@ -123,11 +123,21 @@ typedef struct
     bool v20_modbus_initialized, v20_run_commissioned;
     bool v20_diagnostics_complete, v20_configuration_valid;
     bool stop_confirmed, stopped_prepared, start_confirmed, drive_run_locked;
+    /* Fresh, valid actual V20 frequency has reached the minimum running
+     * frequency (within STARTUP_FREQUENCY_TOLERANCE_HZ). */
+    bool running_frequency_reached;
     bool drive_operation_enabled, stop_command_acknowledged;
     bool drive_write_verification_pending;
     bool start_configuration_invalid;
     FaultReason urgent_fault, timing_fault;
 } MachineInputs;
+
+/* Frequency command band the current state permits, in Hz. A band of
+ * [0, 0] means the stopped command. */
+typedef struct
+{
+    float min_hz, max_hz;
+} FrequencyLimits;
 
 typedef struct
 {
@@ -159,6 +169,14 @@ const char *FaultReason_Name(FaultReason fault);
  * 32 bits). Correct across the 2^32 ms (49.7 day) wrap of entered_ms for state
  * dwell times below 2^32 ms. Equals entered_ms * 1000 before the first wrap. */
 int64_t StateMachine_EnteredUs(const StateMachine *m, int64_t now_us);
+
+/* Permitted frequency command for a state (single source for MANUAL, AUTO and
+ * calibration): RUNNING [FREQUENCY_MIN_RUNNING_HZ, FREQUENCY_MAX_RUNNING_HZ];
+ * STARTING after the V20 acknowledged RUN exactly FREQUENCY_STARTUP_HZ;
+ * every other state, and STARTING before that acknowledgement, 0 Hz. */
+FrequencyLimits StateMachine_FrequencyLimits(MachineState state, bool start_confirmed);
+/* Clamps hz into the band; a non-finite value gives the lower limit. */
+float StateMachine_LimitFrequency(const FrequencyLimits *limits, float hz);
 
 /* Shared policy; never changes the reported sensor health or suppresses explicit faults. */
 bool StateMachine_PitotRequired(bool manual_mode);

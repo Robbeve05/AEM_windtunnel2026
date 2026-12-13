@@ -126,9 +126,9 @@ stateDiagram-v2
     STOPPED_PREPARE --> FAULT: 5 s timeout (DRIVE_INHIBIT)
     READY --> STARTING: fresh physical START, configuration valid
     READY --> FAULT: START with invalid configuration
-    STARTING --> RUNNING: V20 RUN acknowledged, operation enabled
+    STARTING --> RUNNING: RUN acknowledged and fresh actual >= 9.8 Hz
     STARTING --> STOP: STOP or stop circuit open
-    STARTING --> FAULT: 5 s timeout (START_TIMEOUT)
+    STARTING --> FAULT: 5 s without RUN ack or 20 s total (START_TIMEOUT)
     RUNNING --> STOP: STOP or stop circuit open
     STOP --> READY: V20 stop confirmed, below 0.1 Hz
     STOP --> FAULT: 30 s timeout (VFD)

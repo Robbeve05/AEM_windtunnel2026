@@ -35,6 +35,9 @@
 #include "AppConfig.h"
 #include "FanCalibration.h"
 
+_Static_assert(FAN_CAL_MIN_UPLOAD_FREQUENCY_MHZ == FREQUENCY_MIN_RUNNING_HZ * 1000.0f,
+               "Calibration upload floor must equal the minimum running frequency");
+
 ///////////////////////////////////////////////////////////////////////////////
 // File-local data structures
 
@@ -654,7 +657,7 @@ bool FanCalibration_HandleCommand(const char *cmd, bool ready, bool stopped, cha
     else if (!strncmp(cmd, "CAL_POINT", 9) && numbers(cmd + 9, v, 3))
     {
         if (uploading && v[0] < staging.count && !(received & (1u << v[0])) && v[1] > 0 &&
-            v[1] <= FAN_CAL_MAX_VELOCITY_MMPS && v[2] > 0 && v[2] <= FAN_CAL_MAX_FREQUENCY_MHZ)
+            v[1] <= FAN_CAL_MAX_VELOCITY_MMPS && v[2] >= FAN_CAL_MIN_UPLOAD_FREQUENCY_MHZ && v[2] <= FAN_CAL_MAX_FREQUENCY_MHZ)
         {
             staging.point[v[0]] = (FanCalibrationPoint){v[1], v[2]};
             received |= 1u << v[0];

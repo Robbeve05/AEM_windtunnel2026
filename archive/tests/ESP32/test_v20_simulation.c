@@ -3,6 +3,11 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include "StateMachine.h"
+
+/* [Hz] RUNNING request of this scenario: the minimum running frequency, so the
+ * existing 3.5 s stop window still covers the simulated 5 Hz/s ramp-down. */
+#define RUNNING_REQUEST_HZ FREQUENCY_MIN_RUNNING_HZ
 
 static int64_t clock_us = 1000000;
 static float plant_output;
@@ -58,7 +63,10 @@ static void cycle(StateMachine *m, bool reset, bool start, bool stop)
         .stop = stop,
         .stopped_prepared = V20Modbus_StopConfirmed((int64_t)m->entered_ms * 1000, .1f),
         .stop_confirmed = V20Modbus_StopConfirmed((int64_t)m->entered_ms * 1000, .1f),
-        .start_confirmed = V20Modbus_StartConfirmed((int64_t)m->entered_ms * 1000)};
+        .start_confirmed = V20Modbus_StartConfirmed((int64_t)m->entered_ms * 1000),
+        .running_frequency_reached = s.status_valid && isfinite(s.actual_hz) &&
+                                     s.actual_hz >= FREQUENCY_MIN_RUNNING_HZ -
+                                                        STARTUP_FREQUENCY_TOLERANCE_HZ};
     MachineState before = m->state;
     StateMachine_Step(m, &i);
     if (m->recovery_requested)
@@ -73,11 +81,15 @@ static void cycle(StateMachine *m, bool reset, bool start, bool stop)
     if ((before == STATE_RUNNING || before == STATE_STARTING) && m->state != STATE_RUNNING &&
         m->state != STATE_STARTING)
         V20Modbus_Disarm();
+    /* As ControlTask: 0 Hz until RUN is acknowledged, then the startup
+     * frequency, then the requested RUNNING frequency inside 10..50 Hz. */
+    const FrequencyLimits limits = StateMachine_FrequencyLimits(m->state, i.start_confirmed);
+    const float limited_hz = StateMachine_LimitFrequency(&limits, RUNNING_REQUEST_HZ);
     MotorRequest r = {.tick = xTaskGetTickCount(),
                       .epoch = m->epoch,
                       .permissive = m->permissive,
                       .run = m->state == STATE_STARTING || m->state == STATE_RUNNING,
-                      .output = m->state == STATE_RUNNING ? 20.0f : 0.0f};
+                      .output = 100.0f * limited_hz / V20_REFERENCE_HZ};
     V20Modbus_Service(&r, true);
 }
 
@@ -104,8 +116,18 @@ int main(void)
     assert(m.state == STATE_READY); /* RESET/relay restoration never starts. */
     cycle(&m, false, true, false);
     assert(m.state == STATE_STARTING);
-    pump_machine(&m, 100);
+    /* RUN acknowledged, the simulated V20 ramps (5 Hz/s) towards the startup
+     * frequency; RUNNING only once the actual frequency reaches it. */
+    unsigned starting_cycles = 0;
+    while (m.state == STATE_STARTING && starting_cycles < 1000)
+    {
+        assert(snapshot().actual_hz <= FREQUENCY_STARTUP_HZ + 0.01f);
+        cycle(&m, false, false, false);
+        starting_cycles++;
+    }
+    assert(starting_cycles > 150); /* about 2 s at 5 Hz/s: the ramp was really exercised */
     assert(m.state == STATE_RUNNING && snapshot().operation_enabled);
+    assert(snapshot().actual_hz >= FREQUENCY_MIN_RUNNING_HZ - STARTUP_FREQUENCY_TOLERANCE_HZ);
     assert(plant_output > 0);
     cycle(&m, false, false, true);
     pump_machine(&m, 350);

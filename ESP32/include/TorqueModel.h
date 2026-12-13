@@ -36,6 +36,9 @@ typedef struct
     float inertia_kgm2, slip_gain_nm_per_rad_s, load_coeff_nm_per_rad_s2;
     float pole_pairs, nominal_air_omega_gain;
     float max_command_hz;
+    /* State-dependent lower command limit (FREQUENCY_MIN_RUNNING_HZ while
+     * RUNNING), set by ControlTask each cycle; 0 keeps the former [0, max]. */
+    float min_command_hz;
 } TorqueModel;
 typedef struct
 {
@@ -45,10 +48,12 @@ typedef struct
 {
     float feedforward_torque_nm, load_torque_nm, total_torque_nm, frequency_hz;
     float requested_frequency_hz;
+    float min_frequency_hz; /* Lower limit applied to frequency_hz. */
     bool saturated;
 } TorqueModelResult;
 /* Uses Tmotor=Ks*(2*pi*f/p-omega), Tload=b*omega*abs(omega).
- * Local approximation, not a calibrated V20 torque loop. Clips Hz to [0,max].
+ * Local approximation, not a calibrated V20 torque loop. Clips Hz to
+ * [min_command_hz, max_command_hz].
  */
 
 ///////////////////////////////////////////////////////////////////////////////

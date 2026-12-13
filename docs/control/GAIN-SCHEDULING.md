@@ -79,12 +79,19 @@ The owner chose **"Feedforward only below range"**.
 - Steady AUTO targets are 0 or lie inside `[range_min, range_max]`.
   `PiCommunicationTask` rejects a SETPOINT outside the range with
   `ERR SCHEDULE_RANGE`, and `ControlTask` limits the target again with
-  `FrequencyModel_LimitTarget()`.
-- While the reference passes below `range_min` (start-up from 0 and stopping
-  to 0), there is no PI feedback and no integration. The command is the
-  feedforward plus the last PI correction, which fades monotonically with the
-  reference (`correction × r / r_previous`, only while `r` decreases) and is
-  exactly 0 at 0 m/s.
+  `FrequencyModel_LimitTarget()`. Since the frequency-limits change a target
+  of 0 (or a non-finite one) maps to `range_min`: the fan never runs
+  continuously below the calibrated range or below 10 Hz. The HMI sees the
+  result as `sp_effective` and `sp_limited`. See
+  [FREQUENCY-LIMITS.md](FREQUENCY-LIMITS.md).
+- While the reference is below `range_min` there is no PI feedback and no
+  integration. The command is the feedforward plus the last PI correction,
+  which fades monotonically with the reference (`correction × r / r_previous`,
+  only while `r` decreases). In RUNNING the result is clamped to 10–50 Hz.
+  RUNNING now starts at 10 Hz: the reference starts at the steady airspeed of
+  10 Hz and the correction is initialised so the first command is 10 Hz
+  (bumpless). Stopping is the V20 OFF1 ramp after STOP, not a controlled ramp
+  to 0 m/s.
 - When the reference enters the range, PI engages bumplessly: the integral is
   set so that `Kp e + I` equals the held correction.
 - Above the range nothing extrapolates; targets are limited to `range_max`.
@@ -243,8 +250,8 @@ frequency, range state, anti-windup and saturation.
 
 | Item | Finding and handling |
 | --- | --- |
-| V20 minimum frequency (P1080) | Not verified on this drive. Firmware has no minimum; the HMI manual minimum is 10 Hz. If P1080 > command, the V20 runs faster than commanded: the tracking anti-windup stops the integral from winding further down. The calibration start frequency must be ≥ P1080, otherwise the static characteristic is wrong below P1080. **Verify P1080 before commissioning.** |
-| 50 Hz maximum | Unchanged hard clamp of the final command; integration into saturation is rejected. |
+| V20 minimum frequency (P1080) | Not verified on this drive. Firmware RUNNING band is 10–50 Hz (`FREQUENCY_MIN_RUNNING_HZ`); P1080 must be ≤ 10 Hz. If P1080 > command, the V20 runs faster than commanded: conditional integration and back-calculation tracking keep the integral consistent. The calibration start frequency must be ≥ P1080. **Verify P1080 before commissioning.** |
+| 10 Hz minimum, 50 Hz maximum | State-dependent band from `StateMachine_FrequencyLimits()`; the final command is clamped once; integration into saturation is rejected and back-calculation tracking bleeds the integral back (`aw_tracking`). |
 | Range ends | Targets limited to the identified range; feedforward only below it with a fading correction; no extrapolation of gains. |
 | Invalid or corrupt data | ESP32 validates every field and the CRC; invalid data gives `GAIN_SCHEDULE_INVALID` and AUTO frequency cannot start. Interrupted updates recover to an uncommissioned configuration. |
 | Uncommissioned data | AUTO frequency blocked with `GAIN_SCHEDULE_NOT_COMMISSIONED`, except in an explicit `FREQUENCY_SCHEDULE_COMMISSIONING_BUILD=1` firmware or `SIMULATION_MODE`. |
@@ -269,8 +276,9 @@ with the safety chain commissioned and a person at the physical STOP.
    appears during V20 ramps.
 5. A ramp through the whole range. Check the command has no visible jumps at
    the operating points (gain changes).
-6. Start-up from 0 and stop to 0. Check the feedforward-only phase below the
-   range and a smooth engagement.
+6. Start-up from 0 and stop to 0. Check STARTING ramps to 10 Hz, RUNNING
+   starts without a command jump, the feedforward-only phase below the range
+   and a smooth engagement.
 7. A disturbance (for example a test-section change) at mid range. Check that
    scheduling on the reference stays acceptable.
 8. Saturation: a target that needs about 50 Hz. Check the clamp and quick
@@ -298,6 +306,11 @@ Synthetic closed loop (plant v = 0.9 f − 0.004 f², τ = 30/(v + 5) s,
 L = 0.25 s, λ = 1 s, V20 ramp 10 Hz/s, 100 ms command and status latency,
 measurement noise): steady error 0.003 m/s, overshoot 0.53 m/s on a 20 → 33
 m/s change, largest command step 0.093 Hz per cycle.
+
+The frequency-limits change (see [FREQUENCY-LIMITS.md](FREQUENCY-LIMITS.md))
+added back-calculation tracking; the same closed loop now gives steady error
+0.003 m/s, overshoot 0.51 m/s, largest command step 0.093 Hz. The engage/fade
+figure is unchanged (0.044 Hz).
 
 Not run here: the PlatformIO ESP32 build and the Windows host runner. Neither
 replaces the hardware commissioning above.

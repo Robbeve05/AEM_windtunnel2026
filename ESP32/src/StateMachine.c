@@ -12,6 +12,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 // System includes
 
+#include <math.h>
 #include <stddef.h>
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -35,6 +36,41 @@ static void interlock_fault(StateMachine *m, const MachineInputs *i, uint32_t re
 bool StateMachine_PitotRequired(bool manual_mode)
 {
     return !manual_mode;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// StateMachine_FrequencyLimits()
+
+_Static_assert(STARTUP_FREQUENCY_TIMEOUT_MS >= V20_START_TIMEOUT_MS,
+               "The start ramp timeout includes the RUN acknowledgement time");
+
+FrequencyLimits StateMachine_FrequencyLimits(MachineState state, bool start_confirmed)
+{
+    if (state == STATE_RUNNING)
+    {
+        return (FrequencyLimits){FREQUENCY_MIN_RUNNING_HZ, FREQUENCY_MAX_RUNNING_HZ};
+    }
+    if (state == STATE_STARTING && start_confirmed)
+    {
+        return (FrequencyLimits){FREQUENCY_STARTUP_HZ, FREQUENCY_STARTUP_HZ};
+    }
+    return (FrequencyLimits){FREQUENCY_STOP_HZ, FREQUENCY_STOP_HZ};
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// StateMachine_LimitFrequency()
+
+float StateMachine_LimitFrequency(const FrequencyLimits *limits, float hz)
+{
+    if (!limits)
+    {
+        return FREQUENCY_STOP_HZ;
+    }
+    if (!isfinite(hz))
+    {
+        return limits->min_hz;
+    }
+    return fminf(limits->max_hz, fmaxf(limits->min_hz, hz));
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -403,11 +439,16 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
         }
         break;
     case STATE_STARTING:
+        /* Two phases: the V20 acknowledges RUN at 0 Hz (unchanged handshake,
+         * V20_START_TIMEOUT_MS), then ramps to FREQUENCY_STARTUP_HZ with its own
+         * ramp. Actual frequencies below the running minimum are normal here.
+         * RUNNING (and PI control) starts only at the running minimum. */
         if (i->stop || !i->safety.stop_ok)
             transition(m, STATE_STOP, i->now_ms);
-        else if (i->start_confirmed)
+        else if (i->start_confirmed && i->running_frequency_reached)
             transition(m, STATE_RUNNING, i->now_ms);
-        else if (i->now_ms - m->entered_ms >= V20_START_TIMEOUT_MS)
+        else if ((!i->start_confirmed && i->now_ms - m->entered_ms >= V20_START_TIMEOUT_MS) ||
+                 i->now_ms - m->entered_ms >= STARTUP_FREQUENCY_TIMEOUT_MS)
             StateMachine_Fault(m, FAULT_START_TIMEOUT, i->now_ms);
         break;
     case STATE_RUNNING:

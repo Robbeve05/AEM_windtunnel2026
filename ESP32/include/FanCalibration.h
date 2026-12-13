@@ -34,6 +34,11 @@
 /* [mm/s], [mHz] Wire and storage limits of one static point. */
 #define FAN_CAL_MAX_VELOCITY_MMPS 100000u
 #define FAN_CAL_MAX_FREQUENCY_MHZ 50000u
+/* [mHz] Lowest frequency a new CAL_POINT upload may carry: the minimum
+ * continuous running frequency (FREQUENCY_MIN_RUNNING_HZ). Tables already in
+ * NVS are still validated against the storage limits above, so an older
+ * commissioning record is not invalidated by this upload rule. */
+#define FAN_CAL_MIN_UPLOAD_FREQUENCY_MHZ 10000u
 
 ///////////////////////////////////////////////////////////////////////////////
 // Public data structures

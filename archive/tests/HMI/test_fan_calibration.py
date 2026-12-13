@@ -88,9 +88,24 @@ class DataTests(unittest.TestCase):
         for velocities in ([1], [1, 1], [2, 1]):
             with self.assertRaises(ValueError):
                 fc.lookup_points([dict(mean_pv=v, target_hz=10 + i * 5) for i, v in enumerate(velocities)])
-        for kwargs in ({'step_hz': 0}, {'end_hz': 55}, {'average_s': 4}, {'end_hz': 11}, {'start_hz': float('nan')}):
+        for kwargs in (
+            {'step_hz': 0},
+            {'end_hz': 55},
+            {'average_s': 4},
+            {'end_hz': 11},
+            {'start_hz': float('nan')},
+            {'start_hz': 5},  # below the minimum continuous running frequency
+        ):
             with self.assertRaises(ValueError):
                 fc.CalibrationConfig(**kwargs)
+        # No static point below the minimum running frequency (the firmware
+        # refuses such a CAL_POINT).
+        with self.assertRaises(ValueError):
+            fc.lookup_points([dict(mean_pv=5, target_hz=9.999), dict(mean_pv=10, target_hz=15)])
+        self.assertEqual(
+            fc.lookup_points([dict(mean_pv=5, target_hz=10), dict(mean_pv=10, target_hz=15)]),
+            [(5000, 10000), (10000, 15000)],
+        )
 
 
 class SequenceTests(unittest.IsolatedAsyncioTestCase):
@@ -149,9 +164,12 @@ class SequenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(p['samples'] <= 102 for p in self.cal.points))
         self.assertEqual(
             [c for c in self.esp.commands if c.startswith('FREQ ')],
-            ['FREQ 0'] + [f'FREQ {f:.3f}' for f in range(10, 51, 5)] + ['FREQ 0'],
+            ['FREQ 0'] + [f'FREQ {f:.3f}' for f in range(10, 51, 5)] + ['FREQ 10.000'],
         )
-        self.esp.frame['state'] = 'READY'
+        # The ramp-down ends at the minimum running frequency; the V20 OFF1
+        # ramp to 0 Hz follows the operator's physical STOP.
+        self.assertEqual(self.esp.frame['applied_hz'], fc.MIN_RUNNING_FREQUENCY_HZ)
+        self.esp.frame.update(state='READY', actual_hz=0.0, applied_hz=0.0)
         await self.tick()
         await self.cal.task
         self.assertEqual(self.cal.state, 'COMPLETED', self.cal.message)

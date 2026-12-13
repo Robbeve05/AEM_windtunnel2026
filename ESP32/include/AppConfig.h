@@ -212,7 +212,42 @@
 ///////////////////////////////////////////////////////////////////////////////
 // 05. MANUAL FREQUENCY CONTROL
 
-#define MANUAL_MAX_HZ 50.0f
+// State-dependent V20 frequency limits, used by MANUAL, AUTO and calibration
+// alike (StateMachine_FrequencyLimits() is the single source). 0 Hz is the
+// stopped command. Actual V20 frequencies between 0 Hz and
+// FREQUENCY_MIN_RUNNING_HZ are passed only during the V20's own start and stop
+// ramps (P1120/P1121); a RUNNING command is always within
+// [FREQUENCY_MIN_RUNNING_HZ, FREQUENCY_MAX_RUNNING_HZ].
+// [Hz, fixed] Stopped command.
+#define FREQUENCY_STOP_HZ 0.0f
+// [Hz, safety-critical] Lowest continuous running command. Owner requirement
+// (2026-12-13); independent of, and not a replacement for, V20 P1080.
+#define FREQUENCY_MIN_RUNNING_HZ 10.0f
+// [Hz, safety-critical] Highest command; raising it requires validated motor
+// and fan operating limits.
+#define FREQUENCY_MAX_RUNNING_HZ 50.0f
+// [Hz, adjustable] Command during STARTING once the V20 acknowledged RUN; the
+// V20 ramps to it with its internal ramp (no software start ramp).
+#define FREQUENCY_STARTUP_HZ FREQUENCY_MIN_RUNNING_HZ
+// [Hz, adjustable] RUNNING is entered once the fresh actual V20 frequency is
+// at least FREQUENCY_MIN_RUNNING_HZ minus this tolerance (V20 resolution and
+// rounding).
+#define STARTUP_FREQUENCY_TOLERANCE_HZ 0.2f
+// [ms, safety-critical] Longest STARTING phase (RUN acknowledgement plus the
+// V20 ramp to FREQUENCY_STARTUP_HZ); exceeding it raises FAULT_START_TIMEOUT.
+// 20 s covers P1120 up to 100 s at P1082 = 50 Hz. Confirm against the real
+// P1120 during commissioning.
+#define STARTUP_FREQUENCY_TIMEOUT_MS 20000u
+
+_Static_assert(FREQUENCY_STOP_HZ == 0.0f && FREQUENCY_MIN_RUNNING_HZ > FREQUENCY_STOP_HZ &&
+                   FREQUENCY_MIN_RUNNING_HZ < FREQUENCY_MAX_RUNNING_HZ &&
+                   FREQUENCY_STARTUP_HZ >= FREQUENCY_MIN_RUNNING_HZ &&
+                   FREQUENCY_STARTUP_HZ <= FREQUENCY_MAX_RUNNING_HZ,
+               "Inconsistent frequency limits");
+
+// [Hz, safety-critical] Largest MANUAL request and validity bound of reported
+// frequencies; the same value as FREQUENCY_MAX_RUNNING_HZ.
+#define MANUAL_MAX_HZ FREQUENCY_MAX_RUNNING_HZ
 
 // [s] Minimum duration of each manual quintic segment; derivative limits may
 // extend it. Independent of AUTO and of the drive's P1120/P1121 ramps.
@@ -324,6 +359,12 @@
 // rejected. Value unchanged from the former literal 0.2f (SOFTWARE_REVIEW
 // S-12d); independent of STOP_CONFIRM_HZ and CALIBRATION_STOPPED_HZ.
 #define AUTO_TRACKING_TOLERANCE_HZ 0.2f
+
+// [-, adjustable] Back-calculation tracking time Tt = factor x Ti of the
+// active scheduled gains (Kt = 1/Tt). Only the part of
+// (actual V20 Hz - unlimited command) beyond AUTO_TRACKING_TOLERANCE_HZ is fed
+// back, so tracking acts only on saturation and V20 ramp lag.
+#define AUTO_TRACKING_TIME_FACTOR 1.0f
 
 // [m/s, safety-critical] Maximum requested airspeed; raising it requires
 // validated tunnel operating limits.

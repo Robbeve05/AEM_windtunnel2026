@@ -54,7 +54,7 @@ With valid fan calibration, the measured stationary map already contains station
 f_{requested}=f_{cal}(v_{ref})+\frac{p}{2\pi k_s}(u_{PID}+T_{acc}).
 \]
 
-Do not add fan load again. Below the first calibration point, the established physical stationary fallback blends into the first measured endpoint; above the final point the lookup clamps. Diagnostics retain modeled acceleration/load/total torque and requested/limited frequency, including in calibrated operation. They describe the model, not measured motor torque. Frequency limits use the configured motor maximum, currently 50 Hz.
+Do not add fan load again. Below the first calibration point, the established physical stationary fallback blends into the first measured endpoint; above the final point the lookup clamps. Diagnostics retain modeled acceleration/load/total torque and requested/limited frequency, including in calibrated operation. They describe the model, not measured motor torque. Frequency limits are the state-dependent band of [FREQUENCY-LIMITS.md](FREQUENCY-LIMITS.md): 10–50 Hz in RUNNING (`TorqueModel.min_command_hz` and `max_command_hz`).
 
 ## Frequency plant and design
 

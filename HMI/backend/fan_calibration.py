@@ -16,9 +16,14 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, model_validator
 
+# [Hz] Mirrors the ESP32 FREQUENCY_MIN_RUNNING_HZ (AppConfig.h). Continuous
+# running, and therefore every calibration point, is only allowed in 10–50 Hz;
+# 0–10 Hz is only passed through while the drive starts or stops.
+MIN_RUNNING_FREQUENCY_HZ = 10.0
+
 
 class CalibrationConfig(BaseModel):
-    start_hz: float = Field(default=10, ge=0.001, le=50, allow_inf_nan=False)
+    start_hz: float = Field(default=10, ge=MIN_RUNNING_FREQUENCY_HZ, le=50, allow_inf_nan=False)
     end_hz: float = Field(default=50, gt=0, le=50, allow_inf_nan=False)
     step_hz: float = Field(default=5, ge=0.001, le=50, allow_inf_nan=False)
     average_s: float = Field(default=5, ge=5, le=60, allow_inf_nan=False)
@@ -55,7 +60,7 @@ def lookup_points(points):
     if not 2 <= len(result) <= 32:
         raise ValueError('Invalid point count')
     for i, (v, f) in enumerate(result):
-        if not 0 < v <= 100000 or not 0 < f <= 50000:
+        if not 0 < v <= 100000 or not round(MIN_RUNNING_FREQUENCY_HZ * 1000) <= f <= 50000:
             raise ValueError('Invalid lookup units')
         if i and (v <= result[i - 1][0] or f <= result[i - 1][1]):
             raise ValueError('Characteristic must be strictly increasing')
@@ -353,9 +358,12 @@ class FanCharacteristicCalibrator:
                     point['mean_' + key] = statistics.fmean(s[key] for t, s in measure)
                 self.points.append(point)
                 self.state = 'NEXT_POINT'
+            # Ramp down to the lowest running frequency only: the firmware
+            # never runs continuously below it, and the final ramp to 0 Hz is
+            # the V20 OFF1 ramp after the operator's physical STOP.
             self.state = 'RAMP_DOWN'
-            self.target = 0
-            await self.client.command('FREQ 0')
+            self.target = MIN_RUNNING_FREQUENCY_HZ
+            await self.client.command(f'FREQ {self.target:.3f}')
             deadline = time.monotonic() + self.config.ramp_timeout_s
             while True:
                 t, s = await self._next()

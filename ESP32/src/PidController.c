@@ -193,3 +193,20 @@ bool PidController_RejectLatestIntegration(PidController *c, PidControllerOutput
     out->value = value;
     return true;
 }
+
+///////////////////////////////////////////////////////////////////////////////
+// PidController_TrackIntegral()
+
+bool PidController_TrackIntegral(PidController *c, float tracking_error, float gain_per_s)
+{
+    if (!c || !c->valid || c->parameters.mode < PID_CONTROLLER_PI || !isfinite(tracking_error) ||
+        !isfinite(gain_per_s) || gain_per_s < 0)
+        return false;
+    const float integral = c->integral + c->parameters.sample_s * gain_per_s * tracking_error;
+    if (!isfinite(integral))
+        return false;
+    c->integral = integral;
+    c->integral_before_step = integral;
+    c->integration_pending = false;
+    return true;
+}

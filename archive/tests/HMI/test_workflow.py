@@ -270,6 +270,7 @@ class WorkflowTests(unittest.TestCase):
             {'max_airspeed_ms': 41},
             {'max_manual_frequency_hz': 51},
             {'min_manual_frequency_hz': 55},
+            {'min_manual_frequency_hz': 5},  # below the minimum running frequency
             {'calibration_defaults': {**source['calibration_defaults'], 'start_hz': 5}},
         ):
             with self.assertRaises(ValueError):

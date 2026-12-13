@@ -53,7 +53,7 @@ from api_client import ApiClient
 from backend.esp32 import can_select_mode, status_indication, wait_diagnostics
 from backend.models import Config
 from native_aerodynamics import AerodynamicAnalysisPanel, AerodynamicExperimentCard
-from native_calibration import CalibrationPanel
+from native_calibration import RUN_PHASE_TEXT, CalibrationPanel
 from native_components import (
     Card,
     DisclosureSection,
@@ -1731,7 +1731,7 @@ class HMIWindow(QMainWindow):
         )
         self.diagnostics_text.update_status(drive, stale=stale, simulation=is_sim, system=data.get("system"))
         self._update_signal_from_status(drive, is_sim, stale, machine_state, machine_fault, estop_pressed)
-        self._render_machine_state(stale, machine_state, machine_fault, estop_pressed)
+        self._render_machine_state(stale, machine_state, machine_fault, estop_pressed, drive.get("run_phase"))
         online = not stale and not is_sim
         actual_mode = drive.get("mode")
         if online and actual_mode in ("AUTO", "MANUAL"):
@@ -1783,7 +1783,7 @@ class HMIWindow(QMainWindow):
         else:
             self.filter_status.setText("Simulation mode · the filter is sent when ESP32 hardware is connected.")
 
-    def _render_machine_state(self, stale, machine_state, machine_fault, estop_pressed):
+    def _render_machine_state(self, stale, machine_state, machine_fault, estop_pressed, run_phase=None):
         if stale:
             self.tunnel_badge.set_status("UNKNOWN", Tone.ALARM)
             self.tunnel_state_detail.setText("ESP32 status UNKNOWN. Fan may still rotate.")
@@ -1800,7 +1800,9 @@ class HMIWindow(QMainWindow):
         else:
             tone = Tone.NORMAL if machine_state in ("READY", "RUNNING") else Tone.WARNING
             self.tunnel_badge.set_status(machine_state, tone)
-            self.tunnel_state_detail.setText(f"State: {machine_state} · physical START, STOP and RESET only")
+            # Startup and shutdown pass through 0–10 Hz; name the phase in words.
+            phase = RUN_PHASE_TEXT.get(run_phase) if machine_state in ("STARTING", "STOP") else None
+            self.tunnel_state_detail.setText(f"State: {phase or machine_state} · physical START, STOP and RESET only")
 
     def _render_drive_details(self, drive, stale):
         if stale:
@@ -1814,6 +1816,9 @@ class HMIWindow(QMainWindow):
             f" · Actual VFD {fixed(drive.get('actual_hz') if drive.get('motor_ok') else None, 2)} Hz"
             f" · Pitot {fixed(drive.get('pv') if drive.get('sensor_ok') else None, 2)} m/s"
             f" · AUTO target {fixed(drive.get('sp'), 2)} m/s"
+            f" (effective {fixed(drive.get('sp_effective'), 2)} m/s"
+            f"{', limited to calibrated range' if drive.get('sp_limited') == 1 else ''})"
+            f" · Frequency band {fixed(drive.get('freq_min_hz'), 1)}–{fixed(drive.get('freq_max_hz'), 1)} Hz"
             f" · Relay {drive.get('safety_relay_ok', 'UNKNOWN')}"
             f" · Reset required {drive.get('reset_required', 'UNKNOWN')}"
             f" · Pi/ESP32 {drive.get('pi_connected', 'UNKNOWN')}"

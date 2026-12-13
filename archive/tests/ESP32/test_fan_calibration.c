@@ -242,6 +242,14 @@ static void test_format1_compatibility(void)
     assert(!FanCalibration_IsValid());
     upload_v1(&t);
     assert(!command("CAL_POINT 0 10000 10000")); /* Duplicate index. */
+    /* New uploads: no static point below the minimum running frequency. A
+     * stored table is still validated against the storage limits only. */
+    {
+        Table low = t;
+        low.point[0].frequency_mhz = FAN_CAL_MIN_UPLOAD_FREQUENCY_MHZ - 1;
+        low.crc = FanCalibration_Checksum(&low);
+        assert(FanCalibration_Validate(&low));
+    }
     assert(command("CAL_COMMIT"));
     assert(FanCalibration_IsValid());
     assert(FanCalibration_GetBaseFrequency(15, 1) == 17.5f);
@@ -509,6 +517,22 @@ static void test_crc_vector(void)
     assert(t.crc == 4061865016u);
 }
 
+/* Calibration may only use the continuous running band: a new upload with a
+ * static point below FREQUENCY_MIN_RUNNING_HZ is refused point by point. */
+static void test_upload_minimum_frequency(void)
+{
+    assert(command("CAL_BEGIN 1 2 0"));
+    char cmd[64];
+    snprintf(cmd, sizeof(cmd), "CAL_POINT 0 5000 %u", FAN_CAL_MIN_UPLOAD_FREQUENCY_MHZ - 1u);
+    assert(!command(cmd));
+    assert(!command("CAL_POINT 0 5000 5000"));
+    snprintf(cmd, sizeof(cmd), "CAL_POINT 0 5000 %u", FAN_CAL_MIN_UPLOAD_FREQUENCY_MHZ);
+    assert(command(cmd));
+    assert(!command("CAL_POINT 1 30000 50001"));
+    assert(!command("CAL_COMMIT")); /* incomplete and CRC 0: nothing activated */
+    puts("PASS calibration upload refuses static points below the minimum running frequency");
+}
+
 int main(void)
 {
     test_format1_compatibility();
@@ -517,6 +541,7 @@ int main(void)
     test_invalid_models();
     test_commissioning_binding();
     test_crc_vector();
+    test_upload_minimum_frequency();
     puts("PASS fan calibration persistence suite (synthetic data, simulated NVS)");
     return 0;
 }
