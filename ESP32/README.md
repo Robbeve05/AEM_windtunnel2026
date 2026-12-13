@@ -7,11 +7,12 @@ Firmware for the Avans Aerospace wind tunnel, maintained on the **`main` branch*
 ## Architecture
 
 - **Hardware:** Waveshare industrial ESP32-S3-PoE-ETH-8DI-8DO; Ethernet TCP to the Pi, RS-485 Modbus RTU to Siemens SINAMICS V20, I2C to Pitot/pressure-sensor hardware, industrial DI/DO for buttons and the VFD-enable relay.
-- **RTOS:** FreeRTOS with an internal GPTimer, **100 Hz (10 ms)** control cycles. Timer alarms alternate sensor and control notifications at **5 ms** phases. The Pitot sensor is sampled at 100 Hz and averaged in groups of five for 20 Hz telemetry. ModbusTask exclusively services UART every nominal 1 ms; responses need not complete within one 10 ms control period. The FreeRTOS tick is already configured at 1000 Hz.
+- **RTOS:** FreeRTOS with an internal GPTimer, **100 Hz (10 ms)** control cycles. Timer alarms alternate sensor and control notifications at **5 ms** phases. ControlTask samples the Pitot sensor at 100 Hz and applies a rolling five-sample average (`PITOT_AVERAGE_SAMPLES`) updated every 10 ms; telemetry is sent every 20 ms (50 Hz, `TELEMETRY_PERIOD_MS`). ModbusTask exclusively services UART every nominal 1 ms; responses need not complete within one 10 ms control period. The FreeRTOS tick is already configured at 1000 Hz.
 - **Timing faults:** `CONTROL_CLOCK_MISSED_TICKS_ALLOWED` defaults to `1`, tolerating one consecutive missed 100 Hz clock tick. Set it to `0` for strict clock-miss handling. A 50 ms clock timeout, control execution at or above 10 ms, or Modbus service at or above 5 ms still faults immediately; the tolerance does not relax those limits.
+- **DO acknowledgement interlock disabled (owner decision 2026-12-09):** `OUTPUT_ACK_INTERLOCK_ENABLED 0` in `AppConfig.h`. After the first successful output initialization, an unacknowledged DO write (I2C NACK/bus busy) no longer raises fault 0303 or blocks READY/START/RUN; it is logged as `Output ACK missing` and kept in the output diagnostics. DO writes and the immediate DO1 de-energise are unchanged. Risk: a failed DO expander is not detected by software, so relay 11K3 may still enable the V20 while software believes DO1 is off; only the hardware E-stop chain protects then. Set the switch to 1 to restore the interlock.
 - **Startup:** hardware and NVS-backed fan calibration are initialized before application tasks, then queues/event groups and tasks are created. Flash initialization must not overlap the 10 ms control task. The control loop waits for required task-ready bits; those bits indicate local initialization, not live sensor, V20 or Pi health. Failed initialization leaves motor outputs inhibited.
 - **Control modes:** MANUAL commands V20 frequency in Hz through a fifth-order ramp; AUTO uses an airspeed reference ramp and one generic ISA/Tustin regulator with a selectable torque or identified frequency plant to produce V20 Hz. A valid stored fan calibration can supply the base frequency.
-- **Operational state machine:** `INIT → WAIT → STOPPED_PREPARE → READY → STARTING → RUNNING → STOP → READY`, with latched FAULT branches (transitions are governed by interlocks and commands). The controller publishes state, input and drive diagnostics to the HMI.
+- **Operational state machine:** eight states, `INIT → WAIT → STOPPED_PREPARE → READY → STARTING → RUNNING → STOP → READY`, with latched FAULT branches (transitions are governed by interlocks and commands). The controller publishes state, input and drive diagnostics to the HMI.
 
 The serial console reports startup readiness and task states every five seconds. On a new fault, it also logs the state the controller faulted from, the latched reason, and the safety, sensor, and V20 readiness/communication flags from that fault cycle. Its diagnostics distinguish local task initialization from current hardware health: sensor samples may remain invalid or stale, the V20 may not respond, and the Pi heartbeat may be absent even after the corresponding task/listener initialized. Ethernet link/IP, each raw DI1-DI8 level, interpreted input function and configured polarity, commissioning flags, machine state/fault, output image and status indication are included. The onboard RGB LED adds a brief blue pulse each second while fresh control-cycle notifications are being processed; the existing red/amber/green colors continue to show machine status. External lamps follow the same state indication: DO2 green, DO3 red, DO4 yellow/amber. Output-image acknowledgement is not physical contact feedback. These reports do not issue output or motor commands.
 
@@ -20,20 +21,21 @@ The serial console reports startup readiness and task states every five seconds.
 | File | Responsibility |
 | --- | --- |
 | `src/main.c` | Calls `StartApplicationTasks()` |
-| `src/ApplicationTasks.c` | Creates hardware services, queues, event groups and FreeRTOS tasks |
+| `src/ApplicationTasks.c` | Creates hardware services, event groups and FreeRTOS tasks |
+| `src/TaskQueues.c` | Statically allocated inter-task queues and the STOP_REQUEST event group (`TaskQueues.h`); message types in `TaskMessages.h` |
 | `src/InputHandlerTask.c` | Reads/validates buttons, applies VFD-enable relay request |
 | `src/SafetyIO.c` | Reads safety-related DI, interrupt latches, fault/stop signals and simulated inputs |
-| `src/SensorTask.c` | Acquires and publishes sensor samples |
+| `src/SensorTask.c` | Acquires and publishes the pressure-tap samples (ControlTask acquires the Pitot) |
 | `src/ModbusTask.c` | Sole UART owner, latest-value request/command mailbox, 1 ms service and timing instrumentation |
 | `src/ControlTask.c` | State machine coordination, references, selected plant, generic controller, drive requests and diagnostics |
 | `src/PiCommunicationTask.c` | Ethernet TCP text commands, heartbeats and status telemetry |
-| `src/Regelaar.c` | Generic ISA/Tustin NONE/P/PI/PID and integrator management |
+| `src/PidController.c` | Generic ISA/Tustin NONE/P/PI/PID and integrator management |
 | `src/TorqueModel.c` | One-mass design, torque feedforward and inverse slip model |
 | `src/FrequencyModel.c` | FOPDT/SIMC design, frequency feedforward and actuator decisions |
 | `src/FanCalibration.c` | Stores and retrieves the calibrated fan characteristic in NVS |
 | `include/AppConfig.h` | Operating limits, timing, model parameters and commissioning flags |
 
-Other drivers and public headers are organized under `src/` and `include/`; host tests are in `tests/`. For module-specific detail see [Torque control](../docs/control/TORQUE-CONTROL.md), [V20 Modbus](../docs/hardware/V20_MODBUS.md), [Machine IO](../docs/hardware/MACHINE-IO.md), and [OTA setup](../docs/deployment/OTA-SETUP.md). Historical migration notes were removed because they contain superseded IO assignments.
+Other drivers and public headers are organized under `src/` and `include/`; host tests are in `../archive/tests/ESP32/`. For module-specific detail see [Torque control](../docs/control/TORQUE-CONTROL.md), [V20 Modbus](../docs/hardware/V20_MODBUS.md), [Machine IO](../docs/hardware/MACHINE-IO.md), and [OTA setup](../docs/deployment/OTA-SETUP.md). Historical migration notes were removed because they contain superseded IO assignments.
 
 ### FreeRTOS tasks
 
@@ -48,6 +50,10 @@ Other drivers and public headers are organized under `src/` and `include/`; host
 | OtaUpdateTask | 0 | 1 | 8192 |
 | OtaMarkValidTask | 0 | 1 | 3072 |
 | FaultDiagnosticsTask | 0 | 1 | 4096 |
+
+The five-second stack monitor in `src/main.c` covers the tasks with a stored handle except ModbusTask (its handle is file-local in `ApplicationTasks.c`) and the two OTA tasks (created without a handle). ModbusTask publishes its own stack high-water mark in its diagnostics.
+
+Velocity fields on the wire keep their legacy names: `airspeed_ms` and the other `*_ms` speed fields in TCP telemetry, JSON and CSV are metres per second, not milliseconds. Internal code uses `_mps` for velocities (CODING_STANDARD.md section 5); wire names change only together with a protocol version (SOFTWARE_REVIEW.md decision D-4).
 
 Fault transitions default to one compact serial line. The read-only console
 commands `FAULT?`, `FAULT HISTORY`, and `FAULT DETAIL` retrieve the latched cause,
@@ -91,13 +97,13 @@ Set `CONTROLLER_SETTING` in `include/AppConfig.h`:
 | `CONTROLLER_PI` | Proportional and integral (default) | Active |
 | `CONTROLLER_PID` | Proportional, integral and filtered derivative | Active |
 
-Selection is enforced in `Regelaar_Step()` through the ISA mode selected at initialization, so commands that update stored PID gains cannot activate disabled terms. It does **not** affect MANUAL frequency control and **does not** bypass physical AUTO commissioning gates. `NONE` means no feedback correction, not a stopped fan or disabled feedforward. Rebuild/flash firmware after changing the setting. These modes have not been physically tuned or commissioned.
+Selection is enforced in `PidController_Step()` through the ISA mode selected at initialization, so commands that update stored PID gains cannot activate disabled terms. It does **not** affect MANUAL frequency control and **does not** bypass physical AUTO commissioning gates. `NONE` means no feedback correction, not a stopped fan or disabled feedforward. Rebuild/flash firmware after changing the setting. These modes have not been physically tuned or commissioned.
 
 ## Control and calibration
 
 **MANUAL:** enter a requested frequency from 0 to 50 Hz. The output follows a separate fifth-order frequency profile with slew, acceleration and jerk limits. MANUAL does not close the airspeed feedback loop.
 
-**AUTO:** select `CONTROL_TYPE=CONTROL_FREQUENCY_PI` (current default) or `CONTROL_TORQUE_PI`. Both use `Regelaar.c` and the same filtered measurement. Torque adds inertia/load feedforward and an inverse slip model; frequency adds the stored calibration feedforward to an ISA PI frequency correction. Frequency permission flags are enabled by operator request; numeric identification defaults (gain and time constant) remain zero and valid stored fan calibration is still required. No model values are invented; AUTO start reports CONFIGURATION if these prerequisites are missing. See [controller equations and units](../docs/control/TORQUE-CONTROL.md). The frequency command is bounded; motor and drive dynamics still require physical verification.
+**AUTO:** select `CONTROL_TYPE=CONTROL_FREQUENCY_PI` (current default) or `CONTROL_TORQUE_PI`. Both use `PidController.c` and the same filtered measurement. Torque adds inertia/load feedforward and an inverse slip model; frequency adds the stored calibration feedforward to an ISA PI frequency correction. Frequency permission flags are enabled by operator request; numeric identification defaults (gain and time constant) remain zero and valid stored fan calibration is still required. No model values are invented; AUTO start reports CONFIGURATION if these prerequisites are missing. See [controller equations and units](../docs/control/TORQUE-CONTROL.md). The frequency command is bounded; motor and drive dynamics still require physical verification.
 
 For RUCK EL 710 D4 02, article 146531, the confirmed rotating inertias used in the theoretical one-mass model are:
 
@@ -115,7 +121,7 @@ The planned 16-channel ABP2 pressure-tap acquisition remains gated pending verif
 
 The native [PySide6 HMI](../HMI/README.md) operates on Raspberry Pi or Windows with a local FastAPI backend. Its pages are Overview, Raw Data, Cp Analysis, Measurements, Storage and Settings (General/Calibration). The browser-based operator UI has been removed.
 
-The dedicated Pi link uses static IPv4: ESP32 `192.168.50.2/24`, Raspberry Pi `192.168.50.1/24`, with no gateway or DHCP. The ESP32 TCP listener binds `0.0.0.0:5000`; the Pi initiates the connection. The line-oriented command protocol refreshes the application heartbeat only when a valid `PING` is received. Telemetry includes `ethernet_link`, `ipv4_configured`, `pi_tcp_connected`, `pi_heartbeat_received`, and `pi_heartbeat_fresh`; the legacy `pi_connected` field continues to mean heartbeat-dependent controller health. A TCP socket or configured IP alone is not an application-level online indication. The HMI should require a live TCP session and fresh heartbeat/status before reporting the controller online. The ESP32 reports, among other fields, machine state and fault, individual input conditions, Pitot measurement and age, V20 frequency/faults, calibration metadata, controller timing/jitter, missed deadlines, Modbus errors and connection state. In WAIT, `diag_blockers` is a bitmask from the same safety/process/reset predicates used by the WAIT-to-READY transition; the `diag_*` fields expose current signal values, including the raw V20 status word and the separate software RUN commissioning gate. Serial WAIT summaries print on WAIT entry, blocker changes, and every `WAIT_DIAGNOSTICS_INTERVAL_MS`. These fields are read-only and do not change transitions or issue RUN/START/RESET commands. The Pi can request mode, setpoint, frequency, filter and calibration operations when allowed; physical safety and start/reset interlocks remain authoritative. Connection loss requests a stop and clears pending commands.
+The dedicated Pi link uses static IPv4: ESP32 `192.168.50.2/24`, Raspberry Pi `192.168.50.1/24`, with no gateway or DHCP. The ESP32 TCP listener binds `0.0.0.0:5000`; the Pi initiates the connection. The line-oriented command protocol refreshes the application heartbeat only when a valid `PING` is received. Telemetry includes `ethernet_link`, `ipv4_configured`, `pi_tcp_connected`, `pi_heartbeat_received`, and `pi_heartbeat_fresh`; the legacy `pi_connected` field continues to mean heartbeat-dependent controller health. A TCP socket or configured IP alone is not an application-level online indication. The HMI should require a live TCP session and fresh heartbeat/status before reporting the controller online. The ESP32 reports, among other fields, machine state and fault, individual input conditions, Pitot measurement and age, V20 frequency/faults, calibration metadata, controller timing/jitter, missed deadlines, Modbus errors and connection state. In WAIT, `diag_blockers` is a bitmask from the same safety/process/reset predicates used by the WAIT-to-READY transition; the `diag_*` fields expose current signal values, including the raw V20 status word and the separate software RUN commissioning gate. These fields are read-only and do not change transitions or issue RUN/START/RESET commands. The Pi can request mode, setpoint, frequency, filter and calibration operations when allowed; physical safety and start/reset interlocks remain authoritative. `MODE` and `FILTER` are refused with `ERR MODE_OR_STATE` while the state is STARTING, RUNNING or STOP, and `FREQ` outside MANUAL mode. `STOP` is accepted in every state, replies `OK STOP_REQUESTED`, and takes the same controlled-stop path as the physical STOP button; it is not an emergency stop. Connection loss requests a stop and clears pending commands.
 
 ## Build and tests
 
@@ -128,8 +134,8 @@ pio run
 Windows host regression tests:
 
 ```powershell
-./tests/run_host_tests.ps1
-python -m unittest discover -s tests -p test_source_layout.py -v
+../archive/tests/ESP32/run_host_tests.ps1
+python ../archive/tests/ESP32/test_source_layout.py -v
 ```
 
 These tests use mocked hardware; they include V20 asynchronous responses, OFF1/stop confirmation, faults and recovery. A passing test suite cannot validate relay wiring, GPIO voltage levels, drive configuration, braking/coast behavior or functional safety.
@@ -230,10 +236,44 @@ No physical TX-completion blocking wait or serial output was added to either
 time-critical task. The buffered UART queues at most one 13-byte request;
 receive/event processing is bounded and non-blocking.
 
-`write_deadline_misses` retains its original strict meaning: each acknowledged
-RUN-history write with an enqueue-to-enqueue interval greater than
-`V20_COMMAND_PERIOD_MS * 1000`, even by one microsecond, increments it once.
-It is not a timeout count or a count of lost writes. Small service quantization,
+`write_deadline_misses` counts each RUN-history write whose enqueue-to-enqueue
+interval exceeds `V20_COMMAND_PERIOD_MS * 1000` by more than
+`V20_WRITE_MISS_TOLERANCE_US` (2 ms: the 1 ms service tick plus one in-flight
+frame, far below the 500 ms P2014 watchdog). Before 2026-12-09 even one
+microsecond counted. `write_late_us`/`write_late_max_us` still report every
+microsecond. The counter is diagnostic only: no state, fault or permissive
+decision reads it. It is not a timeout count or a count of lost writes.
+
+A RUN write reply that is lost (timeout) or garbled (CRC, parity or framing
+error) is handled the same way: when the run is established and the watchdog
+budget allows, one bounded status readback verifies the drive is still
+operating, without replaying RUN. Only a failed readback latches 0202.
+`write_ack_timeouts` and `write_ack_corrupted` count the two causes;
+`MODBUS_RECOVERY reason=` names the original error.
+
+Communication-loss window (owner decision 2026-12-09):
+`V20_COMM_LOSS_TIMEOUT_MS` = 500 ms, equal to P2014. A transport error
+(timeout, CRC, parity/framing, invalid frame) no longer latches at once while
+the last valid V20 reply is younger than the window. Inside it
+`communication_ok` stays 1, reads are retried, and the next cyclic write
+re-sends the current absolute STW/HSW, unconfirmed until acknowledged; this
+also covers the first RUN write and setpoint changes, which the readback
+cannot verify. Once the window expires the driver latches exactly as before
+(run lock, bounded OFF1 retries, 0202), checked every 1 ms service call.
+A lost or garbled reply to an OFF1 write, or to a RUN write still in flight
+when a stop was requested, is tolerated the same way (owner decision
+2026-12-09, bench F#6 during ramp-down): OFF1 is re-sent as soon as the
+160 ms late-reply quarantine ends, with fresh bounded attempts, and RUN is
+never sent while a stop is pending or latched. The quarantine is kept on
+purpose: an FC16 echo carries no STW, so a late RUN echo could otherwise be
+accepted as the OFF1 acknowledgement. Never tolerated: fault-ACK writes,
+Modbus exceptions and register/configuration mismatches. A stop request
+inside the window sends OFF1 as soon as the quarantine allows, as before. Each failure costs its detection time plus that
+quarantine, so two consecutive timeouts (about 2 x 240 ms) can already use
+up the window; garbled replies are detected faster. At equal values the V20
+may raise its own F72 at about the same moment. `tolerated=` in
+`FAULT_MODBUS_TIMING` and `recovery.transport_errors_tolerated` count
+absorbed errors. Small service quantization,
 enqueue delays, a pending read/write, RTU silence or recovery can all contribute.
 New diagnostics expose last/max write lateness, lateness over one service tick,
 and per-write accumulated blockers: bit 0 read, bit 1 write, bit 2 recovery,

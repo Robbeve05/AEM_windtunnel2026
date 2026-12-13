@@ -1,4 +1,5 @@
 """Decode compact firmware evidence; registry data is generated from ESP32 sources."""
+
 import json
 from pathlib import Path
 
@@ -16,7 +17,20 @@ def parse_fault_record(line):
             if key in values:
                 return None
             values[key] = int(value, 16 if key in ('code', 'detail') else 10)
-        required = {'seq', 't', 'code', 'detail', 'prev', 'mode', 'tick', 'age', 'timeout', 'safety_seq', 'flags', 'reason'}
+        required = {
+            'seq',
+            't',
+            'code',
+            'detail',
+            'prev',
+            'mode',
+            'tick',
+            'age',
+            'timeout',
+            'safety_seq',
+            'flags',
+            'reason',
+        }
         if set(values) != required or any(value < 0 or value > 0xFFFFFFFF for value in values.values()):
             return None
         if values['prev'] >= len(STATE_NAMES) or values['mode'] not in (0, 1) or values['flags'] > 3:
@@ -37,11 +51,15 @@ def parse_fault_record(line):
         conditions.append(f"Unknown interlock bits 0x{values['detail'] & ~known_mask:08X}")
     age = str(values['age']) if values['flags'] & 2 else f"INVALID (raw {values['age']})"
     if values['detail'] & 2:
-        conditions.append(f"now={values['t']} tick={values['tick']} age={age} timeout={values['timeout']} ms; "
-                          f"safety sequence={values['safety_seq']} valid={bool(values['flags'] & 1)}")
-    values.update(code_text=f"{values['code']:04X}",
-                  description=entry.get('description', 'Unknown firmware fault code'),
-                  triggering_condition='; '.join(conditions) or entry.get('description', 'Unknown'),
-                  previous_state=STATE_NAMES[values['prev']],
-                  operating_mode='MANUAL' if values['mode'] else 'AUTO')
+        conditions.append(
+            f"now={values['t']} tick={values['tick']} age={age} timeout={values['timeout']} ms; "
+            f"safety sequence={values['safety_seq']} valid={bool(values['flags'] & 1)}"
+        )
+    values.update(
+        code_text=f"{values['code']:04X}",
+        description=entry.get('description', 'Unknown firmware fault code'),
+        triggering_condition='; '.join(conditions) or entry.get('description', 'Unknown'),
+        previous_state=STATE_NAMES[values['prev']],
+        operating_mode='MANUAL' if values['mode'] else 'AUTO',
+    )
     return values

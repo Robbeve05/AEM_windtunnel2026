@@ -1,4 +1,5 @@
 """Two operator inputs and read-only Reynolds preview using backend sensor data."""
+
 from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import QGridLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
@@ -12,20 +13,24 @@ class ReynoldsSetpointWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-        self.reynolds = self._input(layout, 'DESIRED REYNOLDS NUMBER · Re', 'e.g. 100000')
-        self.chord = self._input(layout, 'AIRFOIL CHORD LENGTH · mm', 'e.g. 100')
+        self.reynolds = self._input(layout, 'Reynolds number Re [−]', 'e.g. 100000')
+        self.chord = self._input(layout, 'Airfoil chord [mm]', 'e.g. 100')
         grid = QGridLayout()
         grid.setColumnStretch(1, 1)
         self.values = {}
-        for row, (key, title) in enumerate((
-            ('temperature', 'Measured temperature'), ('density', 'Existing air density'),
-            ('viscosity', 'Dynamic viscosity'), ('airspeed', 'Required airspeed'),
-            ('actual', 'Actual measured Reynolds'),
-        )):
+        for row, (key, title) in enumerate(
+            (
+                ('temperature', 'Measured temperature'),
+                ('density', 'Existing air density'),
+                ('viscosity', 'Dynamic viscosity'),
+                ('airspeed', 'Required airspeed'),
+                ('actual', 'Actual measured Reynolds'),
+            )
+        ):
             caption = QLabel(title)
-            caption.setObjectName('controlHelp')
+            caption.setObjectName('secondaryText')
             value = QLabel('—')
-            value.setObjectName('reynoldsValue')
+            value.setObjectName('valueSmall')
             value.setWordWrap(True)
             grid.addWidget(caption, row, 0)
             grid.addWidget(value, row, 1)
@@ -33,9 +38,10 @@ class ReynoldsSetpointWidget(QWidget):
         layout.addLayout(grid)
         self.message = QLabel('Enter Reynolds number and chord length.')
         self.message.setWordWrap(True)
-        self.message.setObjectName('controlHelp')
+        self.message.setObjectName('footnote')
         layout.addWidget(self.message)
         self.apply_button = QPushButton('Apply Reynolds Setpoint')
+        self.apply_button.setObjectName('primaryButton')
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(apply)
         layout.addWidget(self.apply_button)
@@ -46,14 +52,13 @@ class ReynoldsSetpointWidget(QWidget):
 
     def _input(self, layout, title, placeholder):
         label = QLabel(title)
-        label.setObjectName('smallLabel')
+        label.setObjectName('fieldLabel')
         layout.addWidget(label)
         field = QLineEdit()
         field.setObjectName('operatorNumericInput')
         field.setPlaceholderText(placeholder)
         field.setMaxLength(32)
-        field.setValidator(QRegularExpressionValidator(
-            QRegularExpression(r'\d*(?:[.,]\d*)?(?:[eE][+-]?\d*)?'), field))
+        field.setValidator(QRegularExpressionValidator(QRegularExpression(r'\d*(?:[.,]\d*)?(?:[eE][+-]?\d*)?'), field))
         layout.addWidget(field)
         return field
 
@@ -76,8 +81,7 @@ class ReynoldsSetpointWidget(QWidget):
             self.values['viscosity'].setText(f'{mu:.5g} Pa·s')
             try:
                 chord = float(self.chord.text().replace(',', '.'))
-                actual = actual_reynolds((state.get('sample') or {}).get('airspeed_ms'), chord,
-                                         temperature, density)
+                actual = actual_reynolds((state.get('sample') or {}).get('airspeed_ms'), chord, temperature, density)
                 self.values['actual'].setText(f'{actual:,.0f}')
             except (ValueError, TypeError):
                 pass

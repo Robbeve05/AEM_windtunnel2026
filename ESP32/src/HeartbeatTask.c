@@ -19,11 +19,18 @@
 #include <stdint.h>
 
 ///////////////////////////////////////////////////////////////////////////////
+// FreeRTOS includes
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+///////////////////////////////////////////////////////////////////////////////
 // Application includes
 
 #include "AppConfig.h"
 #include "StatusOutput.h"
 #include "TaskData.h"
+#include "TaskQueues.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Module-specific functionality
@@ -104,7 +111,8 @@ void HeartbeatTask(void *argument)
             if (error != ESP_OK)
             {
                 rgb_ready = false;
-                ESP_LOGE("LED", "RGB transmission failed; updates disabled: %s", esp_err_to_name(error));
+                ESP_LOGE("LED", "RGB transmission failed; updates disabled: %s",
+                         esp_err_to_name(error));
             }
         }
 #else

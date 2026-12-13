@@ -36,7 +36,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Public data structures
 
-typedef struct {
+typedef struct
+{
     uint32_t sequence, now_ms, safety_tick_ms, safety_sequence, age_ms, detail;
     uint16_t code, timeout_ms;
     uint8_t previous_state, manual_mode, flags, reason;
@@ -47,8 +48,8 @@ _Static_assert(sizeof(FaultRecord) == 32, "Fault records must remain 32 bytes");
 // Function declarations
 
 void FaultRecorder_Reset(void); /* startup/tests only, before tasks run */
-void FaultRecorder_Capture(FaultReason_t fault, SystemState_t previous,
-                           const MachineInputs *decision, uint32_t interlock_mask);
+void FaultRecorder_Capture(FaultReason fault, MachineState previous, const MachineInputs *decision,
+                           uint32_t interlock_mask);
 void FaultRecorder_EndEpisode(void);
 bool FaultRecorder_First(FaultRecord *record, bool *active);
 bool FaultRecorder_ReadAfter(uint32_t cursor, FaultRecord *record, uint32_t *lost);

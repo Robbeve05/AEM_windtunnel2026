@@ -25,7 +25,8 @@
 
 /* Operational test plant, not a claim about installed wiring or safety. Inputs
  * are independent so tests can model either a relay-dependent or serial-only V20. */
-typedef struct {
+typedef struct
+{
     bool relay_permission, relay_required, off1, off2, off3, fault, persistent_fault;
     bool enabled, on_previous, on_accepted, inhibit, ack_previous;
     float actual_hz;

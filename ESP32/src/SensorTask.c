@@ -22,6 +22,7 @@
 #include "ApplicationTasks.h"
 #include "PressureSensors.h"
 #include "TaskData.h"
+#include "TaskQueues.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Module-specific functionality
@@ -38,8 +39,9 @@ void SensorTask(void *argument)
     ESP_LOGD("SensorTask", "Pressure tap acquisition initialized");
     for (;;)
     {
-        if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(CONTROL_CLOCK_TIMEOUT_MS))) continue;
-        if (SensorLib_TapsStep(&taps))
+        if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(CONTROL_CLOCK_TIMEOUT_MS)))
+            continue;
+        if (PressureSensors_TapsStep(&taps))
         {
             xQueueOverwrite(pressure_taps, &taps);
             xEventGroupSetBits(handle_SystemEventGroup, EVT_SENSOR_UPDATED);

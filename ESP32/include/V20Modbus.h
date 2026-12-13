@@ -28,6 +28,24 @@
 #include "TaskData.h"
 
 ///////////////////////////////////////////////////////////////////////////////
+// Public definitions
+
+/* SINAMICS V20 USS/Modbus status word (ZSW, holding register 40110) bits.
+ * Single definition shared by the driver, ModbusTask and ControlTask. */
+#define V20_STATUS_READY_BIT 0x0001u
+#define V20_STATUS_READY_TO_OPERATE_BIT 0x0002u
+#define V20_STATUS_OPERATION_ENABLED_BIT 0x0004u
+#define V20_STATUS_FAULT_BIT 0x0008u
+#define V20_STATUS_OFF2_BIT 0x0010u
+#define V20_STATUS_OFF3_BIT 0x0020u
+#define V20_STATUS_INHIBIT_BIT 0x0040u
+#define V20_STATUS_REMOTE_BIT 0x0200u
+
+/* [counts] Main setpoint (HSW) and main actual value (HIW) scaling:
+ * 16384 (0x4000) corresponds to 100 % of the V20 reference frequency. */
+#define V20_HSW_FULL_SCALE 16384.0f
+
+///////////////////////////////////////////////////////////////////////////////
 // Public enumerations
 
 typedef enum

@@ -43,6 +43,7 @@
 #include "OtaUpdate.h"
 #include "SafetyIO.h"
 #include "TaskData.h"
+#include "TaskQueues.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Local definitions
@@ -82,7 +83,6 @@ static void handle_client(int fd);
 
 bool OtaUpdate_Active(void)
 {
-
     return atomic_load(&active);
 }
 #if OTA_MAINTENANCE_ENABLED

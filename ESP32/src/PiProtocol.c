@@ -101,3 +101,18 @@ bool PiProtocol_Parse(const char *s, PiCommand *out)
     }
     return false;
 }
+
+///////////////////////////////////////////////////////////////////////////////
+// PiProtocol_StateAllowsCommand()
+
+bool PiProtocol_StateAllowsCommand(CommandType type, bool drive_active, OperatingMode mode)
+{
+    /* MODE and FILTER are refused while the drive is starting, running or
+     * stopping: a new Pitot filter cutoff adds phase lag the controller design
+     * does not include (SOFTWARE_REVIEW.md S-04, decision D-7). */
+    if ((type == CMD_MODE || type == CMD_FILTER) && drive_active)
+        return false;
+    if (type == CMD_FREQ && mode != MODE_MANUAL)
+        return false;
+    return true;
+}

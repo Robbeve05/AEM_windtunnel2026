@@ -63,22 +63,22 @@ bool TorqueModel_Design(const TorqueDesignInput *in, TorqueDesignOutput *out)
     const float values[] = {in->jm,
                             in->jfan,
                             in->frequency_hz,
-                            in->disturbance_ms,
-                            in->error_ms,
+                            in->disturbance_mps,
+                            in->error_mps,
                             in->nominal_rpm,
-                            in->nominal_airspeed_ms,
+                            in->nominal_airspeed_mps,
                             in->sample_s,
                             in->minimum_pm_deg};
     for (unsigned k = 0; k < sizeof(values) / sizeof(values[0]); ++k)
         if (!isfinite(values[k]) || values[k] <= 0.0f)
             return false;
-    if (in->error_ms >= in->disturbance_ms || in->minimum_pm_deg >= 180.0f)
+    if (in->error_mps >= in->disturbance_mps || in->minimum_pm_deg >= 180.0f)
         return false;
     TorqueDesignOutput d = {0};
     d.j = in->jm + in->jfan;
-    d.kv = in->nominal_airspeed_ms / (2.0f * PI_F * in->nominal_rpm / 60.0f);
+    d.kv = in->nominal_airspeed_mps / (2.0f * PI_F * in->nominal_rpm / 60.0f);
     const float wd = 2.0f * PI_F * in->frequency_hz;
-    const float m = in->disturbance_ms / in->error_ms;
+    const float m = in->disturbance_mps / in->error_mps;
     d.kp = m * d.j * wd / d.kv;
     d.wb = d.kp * d.kv / d.j; /* 0 dB of proportional open loop */
     d.ti = 10.0f / d.wb;
@@ -89,9 +89,9 @@ bool TorqueModel_Design(const TorqueDesignInput *in, TorqueDesignOutput *out)
     float re, im;
     if (!loop_value(&d, wd, &re, &im))
         return false;
-    d.error_ms = in->disturbance_ms / hypotf(1.0f + re, im);
+    d.error_mps = in->disturbance_mps / hypotf(1.0f + re, im);
     /* Final PID must satisfy exact output sensitivity, not just P-anchor. */
-    if (!isfinite(d.error_ms) || d.error_ms > in->error_ms * 1.00001f)
+    if (!isfinite(d.error_mps) || d.error_mps > in->error_mps * 1.00001f)
     {
         *out = d;
         return false;

@@ -33,12 +33,12 @@
 typedef enum
 {
     PITOT_REJECT_NONE = 0,
-    PITOT_REJECT_NO_MEASUREMENT,     /* No valid measurement since boot (see last result). */
-    PITOT_REJECT_CALIBRATING,        /* Boot zero calibration not complete. */
-    PITOT_REJECT_SENSOR_DIAGNOSTIC,  /* Sensor reported a non-normal status. */
-    PITOT_REJECT_INVALID_PRESSURE,   /* Sensor reported an out-of-band pressure count. */
-    PITOT_REJECT_NOT_FINITE,         /* Held airspeed is not a finite number. */
-    PITOT_REJECT_EXPIRED,            /* Last valid measurement is SENSOR_TIMEOUT_MS or older. */
+    PITOT_REJECT_NO_MEASUREMENT,    /* No valid measurement since boot (see last result). */
+    PITOT_REJECT_CALIBRATING,       /* Boot zero calibration not complete. */
+    PITOT_REJECT_SENSOR_DIAGNOSTIC, /* Sensor reported a non-normal status. */
+    PITOT_REJECT_INVALID_PRESSURE,  /* Sensor reported an out-of-band pressure count. */
+    PITOT_REJECT_NOT_FINITE,        /* Held airspeed is not a finite number. */
+    PITOT_REJECT_EXPIRED,           /* Last valid measurement is SENSOR_TIMEOUT_MS or older. */
     PITOT_REJECT_COUNT
 } PitotRejectReason;
 
@@ -46,43 +46,46 @@ typedef enum
 // Inline helpers (pure; no bus access, usable by every consumer)
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_TicksToMilliseconds()
+// PressureSensors_TicksToMilliseconds()
 
-static inline uint32_t SensorLib_TicksToMilliseconds(TickType_t ticks)
+static inline uint32_t PressureSensors_TicksToMilliseconds(TickType_t ticks)
 {
     const uint64_t milliseconds = (uint64_t)ticks * (uint64_t)portTICK_PERIOD_MS;
     return milliseconds > UINT32_MAX ? UINT32_MAX : (uint32_t)milliseconds;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_PitotAgeMilliseconds()
+// PressureSensors_PitotAgeMilliseconds()
 
-static inline uint32_t SensorLib_PitotAgeMilliseconds(const PitotSample *sample, TickType_t now)
+static inline uint32_t PressureSensors_PitotAgeMilliseconds(const PitotSample *sample,
+                                                            TickType_t now)
 {
     if (!sample || !sample->valid)
         return UINT32_MAX;
-    return SensorLib_TicksToMilliseconds((TickType_t)(now - sample->tick));
+    return PressureSensors_TicksToMilliseconds((TickType_t)(now - sample->tick));
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_PitotRejectReason()
+// PressureSensors_PitotRejectReason()
 
 /* Health of the held measurement at 'now'. sensor_ok == (result == NONE).
  * Freshness is measured from the last VALID measurement, so a single failed
  * attempt never refreshes, and never by itself invalidates, the feedback. */
-static inline PitotRejectReason SensorLib_PitotRejectReason(const PitotSample *sample,
-                                                            TickType_t now, uint32_t *age_ms)
+static inline PitotRejectReason PressureSensors_PitotRejectReason(const PitotSample *sample,
+                                                                  TickType_t now, uint32_t *age_ms)
 {
     const TickType_t age = sample ? (TickType_t)(now - sample->tick) : 0;
     if (age_ms)
-        *age_ms = SensorLib_PitotAgeMilliseconds(sample, now);
+        *age_ms = PressureSensors_PitotAgeMilliseconds(sample, now);
     if (!sample)
         return PITOT_REJECT_NO_MEASUREMENT;
     if (!sample->valid)
-        return sample->invalidated_by == PITOT_ACQ_STATUS_DIAGNOSTIC ? PITOT_REJECT_SENSOR_DIAGNOSTIC :
-               sample->invalidated_by == PITOT_ACQ_INVALID_PRESSURE ? PITOT_REJECT_INVALID_PRESSURE :
-               sample->invalidated_by == PITOT_ACQ_CALIBRATING ? PITOT_REJECT_CALIBRATING :
-               PITOT_REJECT_NO_MEASUREMENT;
+        return sample->invalidated_by == PITOT_ACQ_STATUS_DIAGNOSTIC
+                   ? PITOT_REJECT_SENSOR_DIAGNOSTIC
+               : sample->invalidated_by == PITOT_ACQ_INVALID_PRESSURE
+                   ? PITOT_REJECT_INVALID_PRESSURE
+               : sample->invalidated_by == PITOT_ACQ_CALIBRATING ? PITOT_REJECT_CALIBRATING
+                                                                 : PITOT_REJECT_NO_MEASUREMENT;
     if (!isfinite(sample->value) || !isfinite(sample->pressure_pa))
         return PITOT_REJECT_NOT_FINITE;
     if (age >= pdMS_TO_TICKS(SENSOR_TIMEOUT_MS))
@@ -91,31 +94,31 @@ static inline PitotRejectReason SensorLib_PitotRejectReason(const PitotSample *s
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_PitotRejectName()
+// PressureSensors_PitotRejectName()
 
-static inline const char *SensorLib_PitotRejectName(unsigned reason)
+static inline const char *PressureSensors_PitotRejectName(unsigned reason)
 {
     static const char *const names[PITOT_REJECT_COUNT] = {
-        "NONE", "NO_MEASUREMENT", "CALIBRATING", "SENSOR_DIAGNOSTIC",
-        "INVALID_PRESSURE", "NOT_FINITE", "EXPIRED"};
+        "NONE",       "NO_MEASUREMENT", "CALIBRATING", "SENSOR_DIAGNOSTIC", "INVALID_PRESSURE",
+        "NOT_FINITE", "EXPIRED"};
     return reason < PITOT_REJECT_COUNT ? names[reason] : "UNKNOWN";
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_PitotResultName()
+// PressureSensors_PitotResultName()
 
-static inline const char *SensorLib_PitotResultName(unsigned result)
+static inline const char *PressureSensors_PitotResultName(unsigned result)
 {
     static const char *const names[PITOT_ACQ_COUNT] = {
-        "NONE", "OK", "CALIBRATING", "I2C_BUSY", "I2C_NACK", "I2C_TIMEOUT",
-        "I2C_DRIVER", "STATUS_STALE", "STATUS_DIAGNOSTIC", "INVALID_PRESSURE"};
+        "NONE",        "OK",         "CALIBRATING",  "I2C_BUSY",          "I2C_NACK",
+        "I2C_TIMEOUT", "I2C_DRIVER", "STATUS_STALE", "STATUS_DIAGNOSTIC", "INVALID_PRESSURE"};
     return result < PITOT_ACQ_COUNT ? names[result] : "UNKNOWN";
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// SensorLib_PitotI2CResultName()
+// PressureSensors_PitotI2CResultName()
 
-static inline const char *SensorLib_PitotI2CResultName(unsigned result)
+static inline const char *PressureSensors_PitotI2CResultName(unsigned result)
 {
     switch (result)
     {
@@ -137,17 +140,18 @@ static inline const char *SensorLib_PitotI2CResultName(unsigned result)
 ///////////////////////////////////////////////////////////////////////////////
 // Function declarations
 
-bool SensorLib_Init(void);
+bool PressureSensors_Init(void);
 /* ControlTask only: one bounded, non-waiting read per call. Publishes every
  * attempt; a failed attempt retains the last valid measurement and its tick. */
-bool SensorLib_PitotStep(PitotSample *sample);
-bool SensorLib_PitotCommunicationOk(void);
-bool SensorLib_TapsStep(PressureTapSample *sample);
-void SensorLib_SetFilter(float hz);
-float SensorLib_FilterHz(void);
+bool PressureSensors_PitotStep(PitotSample *sample);
+bool PressureSensors_PitotCommunicationOk(void);
+bool PressureSensors_TapsStep(PressureTapSample *sample);
+void PressureSensors_SetFilter(float hz);
+float PressureSensors_FilterHz(void);
 void Simulation_SetOutput(float value);
 
-typedef struct {
+typedef struct
+{
     uint16_t pitot_raw_count;
     uint8_t pitot_status_bits;
     float pitot_raw_pressure_pa, pitot_zero_offset_pa;
@@ -158,7 +162,6 @@ typedef struct {
     TickType_t pitot_tick;
 } PitotDiagnostics;
 /* Atomic snapshot: count/status are latest attempt, pressures last average. */
-void SensorLib_GetPitotDiagnostics(PitotDiagnostics *out);
+void PressureSensors_GetPitotDiagnostics(PitotDiagnostics *out);
 
-
-uint16_t SensorLib_TapsValidMask(const PressureTapSample *sample, TickType_t now);
+uint16_t PressureSensors_TapsValidMask(const PressureTapSample *sample, TickType_t now);

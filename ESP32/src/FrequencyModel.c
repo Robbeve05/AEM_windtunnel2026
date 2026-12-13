@@ -26,7 +26,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 // FrequencyModel_Design()
 
-bool FrequencyModel_Design(const FrequencyModel *m, float sample_s, RegelaarParameters *out)
+bool FrequencyModel_Design(const FrequencyModel *m, float sample_s, PidControllerParameters *out)
 {
     if (!m || !out || !m->identified_valid || !isfinite(m->gain_mps_per_hz) ||
         m->gain_mps_per_hz <= 0 || !isfinite(m->tau_s) || m->tau_s <= 0 || !isfinite(m->delay_s) ||
@@ -34,10 +34,10 @@ bool FrequencyModel_Design(const FrequencyModel *m, float sample_s, RegelaarPara
         sample_s <= 0)
         return false;
     const float horizon = m->lambda_s + m->delay_s;
-    const RegelaarParameters p = {.kp = m->tau_s / (m->gain_mps_per_hz * horizon),
-                                  .ti_s = fminf(m->tau_s, 4 * horizon),
-                                  .sample_s = sample_s,
-                                  .mode = REGELAAR_PI};
+    const PidControllerParameters p = {.kp = m->tau_s / (m->gain_mps_per_hz * horizon),
+                                       .ti_s = fminf(m->tau_s, 4 * horizon),
+                                       .sample_s = sample_s,
+                                       .mode = PID_CONTROLLER_PI};
     if (!isfinite(horizon) || !isfinite(p.kp) || p.kp <= 0 || !isfinite(p.ti_s) || p.ti_s <= 0)
         return false;
     *out = p;

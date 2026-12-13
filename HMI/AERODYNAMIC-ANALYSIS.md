@@ -27,7 +27,7 @@ The existing local environment is already installed on this workstation. The lau
 # Run from HMI. A writable cache avoids restricted Windows user-profile font caches.
 $env:MPLCONFIGDIR = "$env:TEMP\windtunnel-matplotlib"
 $env:QT_QPA_PLATFORM = 'offscreen'
-..\.venv-hmi\Scripts\python.exe -m unittest discover -s tests -v
+..\.venv-hmi\Scripts\python.exe -m unittest discover -s ..\archive\tests\HMI -t ..\archive\tests\HMI -v
 ```
 
 Unset `QT_QPA_PLATFORM` before starting the visible desktop application. Offscreen rendering is a test environment setting, not a production UI setting.
@@ -39,7 +39,7 @@ Use the existing supported 64-bit Raspberry Pi OS/Qt deployment. Transfer this u
 ```bash
 cd ~/HMI
 .venv/bin/python -m pip install -r requirements-test.txt
-QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests -v
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s "$HMI_TESTS_DIR" -t "$HMI_TESTS_DIR" -v  # copy archive/tests/HMI to the Pi first
 systemctl --user restart windtunnel-hmi.service
 ~/.local/bin/windtunnel-hmi
 ```

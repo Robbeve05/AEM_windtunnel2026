@@ -6,6 +6,7 @@ The launcher never kills a process that it did not start. If port 8000 is
 occupied by an outdated backend, it reports a version mismatch instead of
 silently launching a mismatched native interface.
 """
+
 from __future__ import annotations
 
 import json
@@ -33,8 +34,7 @@ def inspect_backend() -> str:
         return "absent"
     except (ValueError, KeyError, TypeError, AttributeError):
         return "incompatible"
-    if (document.get("info", {}).get("title") == EXPECTED_TITLE
-            and EXPECTED_ROUTE in document.get("paths", {})):
+    if document.get("info", {}).get("title") == EXPECTED_TITLE and EXPECTED_ROUTE in document.get("paths", {}):
         return "current"
     return "incompatible"
 
@@ -59,8 +59,16 @@ def run() -> int:
             print("Starting FastAPI backend from this HMI checkout...")
             server = subprocess.Popen(
                 [
-                    sys.executable, "-m", "uvicorn", "main:app",
-                    "--host", "127.0.0.1", "--port", "8000", "--workers", "1",
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    "main:app",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    "8000",
+                    "--workers",
+                    "1",
                     # Native HMI polls /api/status ~10 times per second.
                     # Silence routine HTTP access lines, but keep actual errors
                     # and ESP32 connection warnings visible in this console.
@@ -88,8 +96,7 @@ def run() -> int:
             try:
                 server.wait(timeout=8)
             except subprocess.TimeoutExpired:
-                print("Backend did not stop cleanly; inspect the process before retrying",
-                      file=sys.stderr)
+                print("Backend did not stop cleanly; inspect the process before retrying", file=sys.stderr)
 
 
 if __name__ == "__main__":

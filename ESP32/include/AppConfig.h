@@ -112,25 +112,13 @@
 // [Fixed] UART stop-bit format; must match the drive framing.
 #define MODBUS_STOP_BITS UART_STOP_BITS_1
 
-// [ms, legacy] Retained compatibility constant; V20Modbus uses the separate
-// bounded V20_RESPONSE_TIMEOUT_MS below.
-#define MODBUS_RESPONSE_TIMEOUT_MS 1500
-
 // [ms, safety-critical] Maximum status age; increasing permits older drive
 // feedback.
 #define MOTOR_STATUS_TIMEOUT_MS 600
 
-// [us, fixed legacy] Retained status-period setting; currently unused by
-// production sources.
-#define VFD_STATUS_PERIOD_US 100000u
-
 // [us, fixed] RTU inter-frame silence; reducing risks frame-boundary
 // violations.
 #define MODBUS_SILENCE_US 1750u
-
-// [ms, fixed legacy] Retained watchdog setting; currently unused by production
-// sources.
-#define MODBUS_WATCHDOG_MS 500u
 
 #ifndef V20_STATUS_PERIOD_MS
 // [ms, adjustable] Status polling interval; reducing increases bus traffic and
@@ -142,6 +130,16 @@
 // [ms, adjustable] Running command interval; reducing increases command
 // traffic.
 #define V20_COMMAND_PERIOD_MS 100
+#endif
+
+#ifndef V20_WRITE_MISS_TOLERANCE_US
+// [us, diagnostic only] Lateness of a running process-data write, beyond
+// V20_COMMAND_PERIOD_MS, before it counts in write_deadline_misses. Covers the
+// 1 ms ModbusTask tick quantisation plus waiting for one in-flight frame; far
+// below the V20 P2014 telegram watchdog (500 ms). Affects no decision: only
+// the diagnostic counter. write_late_us/write_late_max_us still show every
+// microsecond of lateness.
+#define V20_WRITE_MISS_TOLERANCE_US 2000u
 #endif
 
 #ifndef V20_STOP_HEARTBEAT_MS
@@ -170,6 +168,20 @@
 // [0.01 Hz, fixed] Expected drive reference register value; mismatch fails
 // verification (50 Hz required).
 #define V20_EXPECTED_REFERENCE_CENTIHZ 5000
+#endif
+
+#ifndef V20_COMM_LOSS_TIMEOUT_MS
+// [ms, safety-relevant, owner decision 2026-12-09] Time without any valid V20
+// reply before a transport error (timeout, CRC, parity/framing, invalid frame)
+// latches the run lock and 0202. Inside the window the error is tolerated:
+// communication_ok stays 1, reads are retried and the next cyclic write
+// re-sends the current absolute STW/HSW. Never applied to OFF1/fault-ACK
+// writes or once a stop is requested; Modbus exceptions and register
+// mismatches stay immediate. Must not exceed P2014
+// (V20_EXPECTED_WATCHDOG_PARAMETER_MS). At equal values the V20 may raise its
+// own F72 at about the same moment as the ESP32 latches (fan coasts down,
+// F72 must then be cleared on the V20); the owner accepted this.
+#define V20_COMM_LOSS_TIMEOUT_MS 500u
 #endif
 
 #ifndef V20_RESPONSE_TIMEOUT_MS
@@ -285,10 +297,6 @@
 // validated tunnel operating limits.
 #define MAX_SETPOINT 40.0f
 
-// [%, safety-critical] Controller output ceiling used when applying PID
-// settings; raising permits higher motor demand.
-#define MAX_OUTPUT 100.0f
-
 // [s, adjustable] Requested minimum airspeed transition duration; derivative
 // limits may extend it.
 #define SETPOINT_TRANSITION_TIME_S 5.0f
@@ -310,11 +318,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 // 07. TORQUE PID & FAN/MOTOR MODEL
 
-#define LUCHTSNELHEID_NOM (40.0f)
-
-// [Hz, preliminary model reference] Frequency corresponding to nominal airspeed
-// and 100% output; changes model/scaling gain.
-#define FREQUENTIE_NOM (50.0f)
+#define NOMINAL_AIRSPEED_MPS (40.0f)
 
 // 07A. THEORETICAL ONE-MASS CONTROLLER DESIGN (NOT V20 GAINS)
 // Verified rotating inertias for RUCK EL 710 D4 02, article 146531.
@@ -331,8 +335,8 @@
 #define J_TOTAL_KGM2 (J_MOTOR_KGM2 + J_FAN_KGM2)
 // Additive airspeed output disturbance specification.
 #define DISTURBANCE_FREQUENCY_HZ (0.02f)
-#define DISTURBANCE_AMPLITUDE_MS (5.0f)
-#define ALLOWABLE_ERROR_MS (0.5f)
+#define DISTURBANCE_AMPLITUDE_MPS (5.0f)
+#define ALLOWABLE_ERROR_MPS (0.5f)
 // Nominal speed for local angular-to-airspeed conversion.
 #define DESIGN_NOMINAL_RPM (1450.0f)
 // Local induction-motor torque/slip approximation, SIMULATION ONLY.
@@ -471,9 +475,30 @@
 // [ms, safety-critical] An output ACK older than this is unhealthy.
 #define OUTPUT_ACK_TIMEOUT_MS 100u
 
+// [0/1, safety-critical] Output acknowledgement interlock (fault 0303,
+// DIGITAL_OUTPUT_UNHEALTHY). DISABLED by owner decision 2026-12-09: shared-I2C
+// interference (NACK/bus busy while RUNNING) caused nuisance trips.
+// With 0, a failed or unacknowledged DO write no longer marks the safety
+// snapshot unhealthy, so it does not trip FAULT, block READY/START or stop
+// the V20. RISK: software no longer detects a failed DO expander; it may
+// believe DO1 is off while relay 11K3 still enables the V20, and only the
+// hardware E-stop chain protects then. Unchanged with 0: every DO write and
+// the immediate DO1 de-energise, the first-initialization requirement, and
+// all output diagnostics (write errors, ACK fields, OUTPUT_ACK_MISSING).
+// Set to 1 to restore the interlock.
+#ifndef OUTPUT_ACK_INTERLOCK_ENABLED
+#define OUTPUT_ACK_INTERLOCK_ENABLED 0
+#endif
+
 // [ms, safety-critical] Re-acknowledge unchanged output images before the
 // 100 ms unhealthy threshold to leave room for task and I2C response latency.
 #define OUTPUT_ACK_HEARTBEAT_MS 60u
+
+// [ms, safety-critical] Longest wait for the output writer mutex. One holder
+// needs at most one bus acquisition plus one transaction (2 x I2C_TIMEOUT_MS).
+// On timeout the write reports failure (outputs_ok false, existing output
+// failure path); a DO1 de-energise image is still written on the I2C bus.
+#define OUTPUT_WRITER_LOCK_TIMEOUT_MS (2u * I2C_TIMEOUT_MS)
 
 // [7-bit I2C address, fixed] Output expander address; changing selects a
 // different bus device.
@@ -609,10 +634,6 @@
 // stale-input fault detection.
 #define INPUT_TIMEOUT_MS 100u
 
-// [ms, adjustable] WAIT diagnostics are emitted on entry/change and at this
-// interval.
-#define WAIT_DIAGNOSTICS_INTERVAL_MS 2000u
-
 // [ms, adjustable] Required stable button time; increasing rejects longer
 // glitches but delays button response.
 #define BUTTON_DEBOUNCE_MS 30u
@@ -632,6 +653,17 @@
 // [Hz, safety-critical] Frequency threshold for confirmed stop; increasing
 // accepts more residual rotation.
 #define STOP_CONFIRM_HZ 0.1f
+
+// [Hz, adjustable] Largest |actual frequency| at which fan calibration treats
+// the drive as stopped; independent of STOP_CONFIRM_HZ.
+#define CALIBRATION_STOPPED_HZ 0.2f
+
+#ifndef TASK_CPU_DIAGNOSTICS_ENABLED
+// [bool, adjustable] Print one TASK_CPU line per task with the 5 s LIVE
+// report (CPU share per core, priority, stack). Diagnostic only; set 0 to
+// silence once the core-1 scheduling investigation is closed.
+#define TASK_CPU_DIAGNOSTICS_ENABLED 1
+#endif
 
 // HMI transport, telemetry and heartbeat policy. Remote START is prohibited;
 // starting requires the physical button. The prohibition check is in
@@ -854,4 +886,3 @@ _Static_assert(sizeof(OTA_SHARED_SECRET) >= 33, "OTA secret must contain at leas
 #error OTA requires distinct physical inputs and binary polarities
 #endif
 #endif
-

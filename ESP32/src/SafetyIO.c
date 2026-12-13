@@ -29,6 +29,25 @@
 #include "SafetyIO.h"
 
 ///////////////////////////////////////////////////////////////////////////////
+// Local definitions
+
+/* raw_levels bit i holds DI(i+1) = GPIO(BOARD_DI_FIRST_GPIO + i). */
+#define SAFETY_DI_GPIO_MASK (((1ULL << BOARD_DI_COUNT) - 1ULL) << BOARD_DI_FIRST_GPIO)
+#define SAFETY_DI_BIT(gpio) (1ULL << (gpio))
+
+_Static_assert(BOARD_DI_COUNT <= 32, "raw_levels is a uint32_t");
+/* Every named DI is a distinct pin inside the contiguous DI block, and
+ * together they cover the whole block. */
+_Static_assert((SAFETY_DI_BIT(ESTOP_PRESSED_GPIO) | SAFETY_DI_BIT(RESET_BUTTON_GPIO) |
+                SAFETY_DI_BIT(START_BUTTON_GPIO) | SAFETY_DI_BIT(STOP_BUTTON_OK_GPIO) |
+                SAFETY_DI_BIT(SAFETY_RELAY_OK_GPIO) | SAFETY_DI_BIT(VFD_FAULT_DI_GPIO) |
+                SAFETY_DI_BIT(CONTACTOR_FEEDBACK_GPIO) | SAFETY_DI_BIT(SPARE_DI_GPIO)) ==
+                   SAFETY_DI_GPIO_MASK,
+               "DI pins must be distinct and contiguous from BOARD_DI_FIRST_GPIO");
+/* Refactoring guard (P3-04): the derived mask equals the previous literal. */
+_Static_assert(SAFETY_DI_GPIO_MASK == (0xffULL << 4), "DI input mask changed");
+
+///////////////////////////////////////////////////////////////////////////////
 // File-local variables
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
@@ -65,8 +84,9 @@ void SafetyIO_Init(void)
     esp_err_t result = gpio_install_isr_service(0);
     ESP_ERROR_CHECK(result == ESP_ERR_INVALID_STATE ? ESP_OK : result);
 #if !SIMULATION_MODE
-    gpio_config_t c = {
-        .pin_bit_mask = 0xffULL << 4, .mode = GPIO_MODE_INPUT, .intr_type = GPIO_INTR_DISABLE};
+    gpio_config_t c = {.pin_bit_mask = SAFETY_DI_GPIO_MASK,
+                       .mode = GPIO_MODE_INPUT,
+                       .intr_type = GPIO_INTR_DISABLE};
     ESP_ERROR_CHECK(gpio_config(&c));
     const int pins[] = {SAFETY_RELAY_OK_GPIO, ESTOP_PRESSED_GPIO, STOP_BUTTON_OK_GPIO};
     for (unsigned i = 0; i < 3; i++)
@@ -96,7 +116,7 @@ static bool valid_active_level(int level)
 
 static int input_level(const SafetySnapshot *snapshot, unsigned gpio)
 {
-    return (int)((snapshot->raw_levels >> (gpio - 4u)) & 1u);
+    return (int)((snapshot->raw_levels >> (gpio - (unsigned)BOARD_DI_FIRST_GPIO)) & 1u);
 }
 #endif
 
@@ -136,21 +156,31 @@ static void IRAM_ATTR input_isr(void *arg)
         stop_latch = true;
     /* Existing latches run first. Bounded storage; consumers never block ISR. */
     const int gpio = (int)(intptr_t)arg;
-    SafetyGPIOEvent event = {.valid = true, .timestamp_us = (uint64_t)esp_timer_get_time(),
-        .generation = ++event_generation, .unsafe_generation = unsafe_generation,
-        .gpio = gpio, .raw_level = gpio_get_level(gpio),
-        .active_level = gpio == ESTOP_PRESSED_GPIO ? ESTOP_PRESSED_ACTIVE_LEVEL :
-                        gpio == SAFETY_RELAY_OK_GPIO ? SAFETY_RELAY_OK_ACTIVE_LEVEL : STOP_BUTTON_OK_ACTIVE_LEVEL,
-        .estop_raw = gpio_get_level(ESTOP_PRESSED_GPIO),
-        .relay_raw = gpio_get_level(SAFETY_RELAY_OK_GPIO),
-        .stop_raw = gpio_get_level(STOP_BUTTON_OK_GPIO),
-        .estop_polarity = ESTOP_PRESSED_ACTIVE_LEVEL, .relay_polarity = SAFETY_RELAY_OK_ACTIVE_LEVEL,
-        .stop_polarity = STOP_BUTTON_OK_ACTIVE_LEVEL,
-        .emergency_latch = emergency_latch, .relay_latch = relay_latch, .stop_latch = stop_latch};
+    SafetyGPIOEvent event = {.valid = true,
+                             .timestamp_us = (uint64_t)esp_timer_get_time(),
+                             .generation = ++event_generation,
+                             .unsafe_generation = unsafe_generation,
+                             .gpio = gpio,
+                             .raw_level = gpio_get_level(gpio),
+                             .active_level = gpio == ESTOP_PRESSED_GPIO ? ESTOP_PRESSED_ACTIVE_LEVEL
+                                             : gpio == SAFETY_RELAY_OK_GPIO
+                                                 ? SAFETY_RELAY_OK_ACTIVE_LEVEL
+                                                 : STOP_BUTTON_OK_ACTIVE_LEVEL,
+                             .estop_raw = gpio_get_level(ESTOP_PRESSED_GPIO),
+                             .relay_raw = gpio_get_level(SAFETY_RELAY_OK_GPIO),
+                             .stop_raw = gpio_get_level(STOP_BUTTON_OK_GPIO),
+                             .estop_polarity = ESTOP_PRESSED_ACTIVE_LEVEL,
+                             .relay_polarity = SAFETY_RELAY_OK_ACTIVE_LEVEL,
+                             .stop_polarity = STOP_BUTTON_OK_ACTIVE_LEVEL,
+                             .emergency_latch = emergency_latch,
+                             .relay_latch = relay_latch,
+                             .stop_latch = stop_latch};
     gpio_events[event_head] = last_gpio_event = event;
     event_head = (event_head + 1u) % SAFETY_GPIO_EVENT_CAPACITY;
-    if (event_count < SAFETY_GPIO_EVENT_CAPACITY) event_count++;
-    else event_overwritten++;
+    if (event_count < SAFETY_GPIO_EVENT_CAPACITY)
+        event_count++;
+    else
+        event_overwritten++;
     portEXIT_CRITICAL_ISR(&lock);
 }
 #endif
@@ -166,8 +196,8 @@ SafetySnapshot SafetyIO_Read(void)
     s = simulated;
     portEXIT_CRITICAL(&lock);
 #else
-    for (int i = 0; i < 8; i++)
-        s.raw_levels |= (uint32_t)gpio_get_level(i + 4) << i;
+    for (int i = 0; i < BOARD_DI_COUNT; i++)
+        s.raw_levels |= (uint32_t)gpio_get_level(BOARD_DI_FIRST_GPIO + i) << i;
     s.valid = valid_active_level(SAFETY_RELAY_OK_ACTIVE_LEVEL) &&
               valid_active_level(ESTOP_PRESSED_ACTIVE_LEVEL) &&
               valid_active_level(STOP_BUTTON_OK_ACTIVE_LEVEL) &&
@@ -224,12 +254,12 @@ SafetySnapshot SafetyIO_Read(void)
 ///////////////////////////////////////////////////////////////////////////////
 // SafetyIO_Fault()
 
-FaultReason_t SafetyIO_Fault(void)
+FaultReason SafetyIO_Fault(void)
 {
     portENTER_CRITICAL(&lock);
-    FaultReason_t f = emergency_latch ? FAULT_EMERGENCY_STOP
-                      : relay_latch   ? FAULT_SAFETY_FEEDBACK
-                                      : FAULT_NONE;
+    FaultReason f = emergency_latch ? FAULT_EMERGENCY_STOP
+                    : relay_latch   ? FAULT_SAFETY_FEEDBACK
+                                    : FAULT_NONE;
     portEXIT_CRITICAL(&lock);
     return f;
 }
@@ -366,7 +396,8 @@ void SafetyIO_PublishButtonEvents(const SafetySnapshot *current, const SafetySna
 
 void SafetyIO_GetLastEvent(SafetyGPIOEvent *event)
 {
-    if (!event) return;
+    if (!event)
+        return;
     portENTER_CRITICAL(&lock);
     *event = last_gpio_event;
     portEXIT_CRITICAL(&lock);
@@ -376,14 +407,18 @@ void SafetyIO_GetLastEvent(SafetyGPIOEvent *event)
 
 unsigned SafetyIO_ReadEvents(SafetyGPIOEvent *events, unsigned capacity, uint32_t *overwritten)
 {
-    if (!events) return 0;
+    if (!events)
+        return 0;
     portENTER_CRITICAL(&lock);
     unsigned count = event_count < capacity ? event_count : capacity;
-    for (unsigned i = 0; i < count; ++i) {
-        events[i] = gpio_events[(event_head + SAFETY_GPIO_EVENT_CAPACITY - event_count) % SAFETY_GPIO_EVENT_CAPACITY];
+    for (unsigned i = 0; i < count; ++i)
+    {
+        events[i] = gpio_events[(event_head + SAFETY_GPIO_EVENT_CAPACITY - event_count) %
+                                SAFETY_GPIO_EVENT_CAPACITY];
         event_count--;
     }
-    if (overwritten) *overwritten = event_overwritten;
+    if (overwritten)
+        *overwritten = event_overwritten;
     portEXIT_CRITICAL(&lock);
     return count;
 }

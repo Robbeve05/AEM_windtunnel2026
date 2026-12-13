@@ -31,9 +31,14 @@
 
 /* Per-address counters distinguish contention from actual wire failures.
  * Durations exclude mutex waiting; call_us includes it. Snapshot is coherent. */
-typedef enum {
-    I2C_RESULT_OK, I2C_RESULT_BUSY, I2C_RESULT_NACK,
-    I2C_RESULT_TIMEOUT, I2C_RESULT_DRIVER, I2C_RESULT_COUNT
+typedef enum
+{
+    I2C_RESULT_OK,
+    I2C_RESULT_BUSY,
+    I2C_RESULT_NACK,
+    I2C_RESULT_TIMEOUT,
+    I2C_RESULT_DRIVER,
+    I2C_RESULT_COUNT
 } I2CBusResult;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -41,11 +46,11 @@ typedef enum {
 
 static inline const char *I2CBus_ResultName(unsigned result)
 {
-    static const char *const names[I2C_RESULT_COUNT] = {
-        "OK", "BUSY", "NACK", "TIMEOUT", "DRIVER"};
+    static const char *const names[I2C_RESULT_COUNT] = {"OK", "BUSY", "NACK", "TIMEOUT", "DRIVER"};
     return result < I2C_RESULT_COUNT ? names[result] : "UNKNOWN";
 }
-typedef struct {
+typedef struct
+{
     uint32_t results[I2C_RESULT_COUNT];
     uint32_t last_us, max_us, max_call_us;
     uint32_t last_wait_us, max_wait_us, wire_calls;
@@ -75,7 +80,8 @@ int I2CBus_FormatDiagnostics(char *buffer, size_t size);
 
 bool I2CBus_TryReadOnce(uint8_t address, uint8_t *data, size_t size);
 
-typedef struct {
+typedef struct
+{
     uint64_t timestamp_us;
     uint32_t duration_us;
     int driver_error;
@@ -83,6 +89,9 @@ typedef struct {
 } I2CTransactionEvent;
 /* Same bounded, non-waiting single attempt as I2CBus_TryReadOnce; also reports
  * the exact outcome (BUSY/NACK/TIMEOUT/DRIVER) for the caller's diagnostics. */
-bool I2CBus_TryReadOnceObserved(uint8_t address, uint8_t *data, size_t size, I2CTransactionEvent *event);
-bool I2CBus_WriteObserved(uint8_t address, const uint8_t *data, size_t size, I2CTransactionEvent *event);
-bool I2CBus_ReadRegisterObserved(uint8_t address, uint8_t reg, uint8_t *data, size_t size, I2CTransactionEvent *event);
+bool I2CBus_TryReadOnceObserved(uint8_t address, uint8_t *data, size_t size,
+                                I2CTransactionEvent *event);
+bool I2CBus_WriteObserved(uint8_t address, const uint8_t *data, size_t size,
+                          I2CTransactionEvent *event);
+bool I2CBus_ReadRegisterObserved(uint8_t address, uint8_t reg, uint8_t *data, size_t size,
+                                 I2CTransactionEvent *event);

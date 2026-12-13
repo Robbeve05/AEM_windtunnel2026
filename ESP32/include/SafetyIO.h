@@ -24,7 +24,7 @@
 
 void SafetyIO_Init(void);
 SafetySnapshot SafetyIO_Read(void);
-FaultReason_t SafetyIO_Fault(void);
+FaultReason SafetyIO_Fault(void);
 bool SafetyIO_Stop(void);
 /* Non-consuming observation for the UART owner; ControlTask retains the STOP event. */
 bool SafetyIO_StopPending(void);
@@ -43,7 +43,8 @@ bool SafetyIO_InterpretLevel(int raw_level, int active_level, bool *active);
 void SafetyIO_PublishButtonEvents(const SafetySnapshot *current, const SafetySnapshot *previous);
 
 #define SAFETY_GPIO_EVENT_CAPACITY 16u
-typedef struct {
+typedef struct
+{
     bool valid;
     uint64_t timestamp_us;
     uint32_t generation, unsafe_generation;

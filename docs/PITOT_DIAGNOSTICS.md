@@ -32,7 +32,7 @@ Alle bestaande instellingen, druk/snelheidsberekeningen en foutreacties zijn beh
 
 ## Gegevensroute
 
-ASPD -> I2CBus_TryRead -> SensorLib_PitotStep -> vijfpuntsgemiddelde -> SensorTask
+ASPD -> I2CBus_TryRead -> PressureSensors_PitotStep -> vijfpuntsgemiddelde -> SensorTask
 queue (Sample.sequence) -> PiCommunicationTask -> STATUS over TCP ->
 backend/esp32.py getypeerde parser -> Controller._esp32_status / status ->
 desktop._render_pitot op Raw Data.

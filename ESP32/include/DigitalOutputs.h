@@ -28,11 +28,21 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Public data structures
 
-typedef enum {
-    OUTPUT_EVENT_NONE, OUTPUT_I2C_FAILURE, OUTPUT_ACK_MISSING, OUTPUT_SOFTWARE_SHUTDOWN
+typedef enum
+{
+    OUTPUT_EVENT_NONE,
+    OUTPUT_I2C_FAILURE,
+    OUTPUT_ACK_MISSING,
+    OUTPUT_SOFTWARE_SHUTDOWN
 } OutputEventReason;
-typedef enum { OUTPUT_OP_NONE, OUTPUT_OP_WRITE, OUTPUT_OP_DIRECTION } OutputOperation;
-typedef struct {
+typedef enum
+{
+    OUTPUT_OP_NONE,
+    OUTPUT_OP_WRITE,
+    OUTPUT_OP_DIRECTION
+} OutputOperation;
+typedef struct
+{
     bool valid, ack_valid, last_written_valid;
     uint64_t timestamp_us;
     uint32_t sequence, duration_us;
@@ -64,6 +74,5 @@ bool DigitalOutputs_Init(void);
 // InputHandlerTask owns output updates. Success acknowledges the image over
 // I2C write ACK, not physical lamp or relay-contact feedback.
 bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators);
-
 
 void DigitalOutputs_GetStatus(DigitalOutputStatus *status);

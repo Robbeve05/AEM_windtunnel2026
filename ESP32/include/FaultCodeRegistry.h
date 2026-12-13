@@ -17,6 +17,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Public definitions
 
+/* generate_fault_codes.py parses this registry: keep one entry per line. */
+// clang-format off
 #define FAULT_CODE_REGISTRY(FAULT, INTERLOCK) \
     FAULT(FAULT_NONE, 0x0000, "No fault") \
     FAULT(FAULT_EMERGENCY_STOP, 0x0101, "Emergency stop active") \
@@ -41,3 +43,4 @@
     INTERLOCK(SAFETY_RELAY_UNHEALTHY, 0x0305, "Safety relay feedback unhealthy") \
     INTERLOCK(VFD_FEEDBACK_UNHEALTHY, 0x0306, "VFD feedback unhealthy") \
     INTERLOCK(CONTACTOR_FEEDBACK_UNHEALTHY, 0x0307, "Contactor feedback unhealthy")
+// clang-format on

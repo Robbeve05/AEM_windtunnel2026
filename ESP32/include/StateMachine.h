@@ -34,7 +34,7 @@ typedef enum
     STATE_FAULT,
     STATE_STOPPED_PREPARE,
     STATE_STARTING
-} SystemState_t;
+} MachineState;
 typedef enum
 {
     FAULT_NONE,
@@ -53,10 +53,11 @@ typedef enum
     FAULT_START_TIMEOUT,
     FAULT_INITIALIZATION,
     FAULT_STARTUP_RESET_REQUIRED
-} FaultReason_t;
+} FaultReason;
 /* Bits describe only predicates reached at an INTERLOCK decision. Dedicated
  * E-stop/relay/VFD/contactor faults retain their existing priority. */
-typedef enum {
+typedef enum
+{
     INTERLOCK_NONE = 0,
     SAFETY_SNAPSHOT_INVALID = 1u << 0,
     SAFETY_SNAPSHOT_STALE = 1u << 1,
@@ -102,7 +103,8 @@ typedef struct
     bool vfd_fault_available, vfd_fault, contactor_available, contactor_ok;
     bool start_pressed, reset_pressed;
     uint64_t timestamp_us;
-    uint32_t snapshot_sequence; /* InputHandler publication sequence, independent of button events. */
+    uint32_t
+        snapshot_sequence; /* InputHandler publication sequence, independent of button events. */
     uint32_t tick_ms, raw_levels, start_sequence, reset_sequence, start_ms, reset_ms;
 } SafetySnapshot;
 typedef struct
@@ -124,19 +126,19 @@ typedef struct
     bool drive_operation_enabled, stop_command_acknowledged;
     bool drive_write_verification_pending;
     bool start_configuration_invalid;
-    FaultReason_t urgent_fault, timing_fault;
+    FaultReason urgent_fault, timing_fault;
 } MachineInputs;
 
 typedef struct
 {
-    SystemState_t state;
-    SystemState_t fault_from;
+    MachineState state;
+    MachineState fault_from;
     bool interlock_decision_valid;
     uint32_t interlock_reason;
     uint64_t interlock_decision_us;
-    SystemState_t interlock_previous_state;
+    MachineState interlock_previous_state;
     MachineInputs interlock_inputs;
-    FaultReason_t fault, last_fault;
+    FaultReason fault, last_fault;
     uint32_t entered_ms, boot_ms, reset_until_ms, epoch, transition_count;
     bool reset_pending, reset_accepted, recovery_requested, permissive;
 } StateMachine;
@@ -145,11 +147,18 @@ typedef struct
 // Function declarations
 
 void StateMachine_Init(StateMachine *m, uint32_t now_ms);
-void StateMachine_Fault(StateMachine *m, FaultReason_t fault, uint32_t now_ms);
+void StateMachine_Fault(StateMachine *m, FaultReason fault, uint32_t now_ms);
 void StateMachine_Step(StateMachine *m, const MachineInputs *in);
 uint32_t StateMachine_GetBlockingReasons(const StateMachine *m, const MachineInputs *in);
-const char *StateMachine_Name(SystemState_t state);
-const char *FaultReason_Name(FaultReason_t fault);
+const char *StateMachine_Name(MachineState state);
+const char *FaultReason_Name(FaultReason fault);
+
+/* 64-bit microsecond time of the current state's entry, for V20 start/stop
+ * confirmation tokens. now_us is esp_timer time taken at or after the entry;
+ * entered_ms must come from the same clock (now_us / 1000, truncated to
+ * 32 bits). Correct across the 2^32 ms (49.7 day) wrap of entered_ms for state
+ * dwell times below 2^32 ms. Equals entered_ms * 1000 before the first wrap. */
+int64_t StateMachine_EnteredUs(const StateMachine *m, int64_t now_us);
 
 /* Shared policy; never changes the reported sensor health or suppresses explicit faults. */
 bool StateMachine_PitotRequired(bool manual_mode);

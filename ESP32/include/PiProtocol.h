@@ -52,3 +52,7 @@ typedef struct
 // Function declarations
 
 bool PiProtocol_Parse(const char *line, PiCommand *command);
+
+/* State gate for remote commands. drive_active is true in STARTING, RUNNING
+ * and STOP. MODE and FILTER need an inactive drive; FREQ needs MANUAL mode. */
+bool PiProtocol_StateAllowsCommand(CommandType type, bool drive_active, OperatingMode mode);

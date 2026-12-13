@@ -27,6 +27,6 @@
 ///////////////////////////////////////////////////////////////////////////////
 // Function declarations
 
-uint16_t FaultCodes_ForReason(FaultReason_t reason);
+uint16_t FaultCodes_ForReason(FaultReason reason);
 uint16_t FaultCodes_ForInterlock(uint32_t mask);
 uint32_t FaultCodes_KnownInterlocks(void);
