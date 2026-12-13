@@ -53,7 +53,17 @@ typedef struct
 // Function declarations
 
 bool PidController_Init(PidController *, const PidControllerParameters *);
+/* Replaces the parameters AND resets all controller state (legacy behaviour). */
 bool PidController_SetParameters(PidController *, const PidControllerParameters *);
+/* Replaces kp/ti/td/tf without touching integral, error or derivative history.
+ * The integral state is stored in output units, so a gain change does not
+ * change the stored integral contribution (bumpless for the I term); the next
+ * Tustin increment uses the new kp/ti. sample_s and mode must be unchanged.
+ * Intended for gain scheduling; any task that owns the controller. */
+bool PidController_UpdateParameters(PidController *, const PidControllerParameters *);
+/* Bumpless transfer: sets the integral contribution (output units) and starts
+ * a new error history, so the next step adds no Tustin increment. */
+bool PidController_SetIntegral(PidController *, float integral);
 void PidController_Reset(PidController *);
 bool PidController_Step(PidController *, float reference, float measurement, PidControllerOutput *);
 /* Reject once, retaining error/measurement/derivative history. Re-run the model. */

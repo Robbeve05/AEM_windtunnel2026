@@ -179,8 +179,25 @@ typedef struct
     unsigned control_type;
     bool start_ready, controller_ready, calibration_valid, model_identified, model_commissioned;
     bool watchdog_mapping_required;
-    float model_gain, model_tau_s, model_delay_s, model_lambda_s;
+    /* Frequency control: active gain schedule (zero when none). */
+    unsigned schedule_models;
+    float schedule_min_mps, schedule_max_mps, model_lambda_s;
 } ConfigurationDiagnostics;
+/* AUTO frequency-control operating point of the latest control cycle. All
+ * zero (active false) outside AUTO RUNNING or for the torque controller. */
+typedef struct
+{
+    bool active;           /* Scheduled frequency control computed this cycle. */
+    bool in_range;         /* Reference inside the identified range: PI feedback on. */
+    bool integration_held; /* Anti-windup rejected this cycle's integration. */
+    bool saturated;        /* Command limited to 0 Hz or MANUAL_MAX_HZ. */
+    float scheduling_airspeed_mps; /* Shaped reference used for scheduling. */
+    float feedforward_hz;
+    float correction_hz;  /* PI correction (or faded held value), Hz. */
+    float kp_hz_per_mps;  /* Active Kp, zero out of range. */
+    float ki_hz_per_m;    /* Active Ki, zero out of range. */
+    float ti_s;           /* Active Ti, zero out of range. */
+} FrequencyControlStatus;
 
 #define FAULT_HISTORY_SIZE 8u
 typedef struct
@@ -268,6 +285,7 @@ typedef struct
     ReadyDiagnostics ready_diag;
     FirstFaultSnapshot first_fault;
     ConfigurationDiagnostics configuration;
+    FrequencyControlStatus frequency_control;
     /* First observed post-fault samples; not physical relay edge timestamps. */
     uint32_t fault_do1_off_observed_ms, fault_off2_observed_ms;
     uint64_t fault_do1_shutdown_requested_us;

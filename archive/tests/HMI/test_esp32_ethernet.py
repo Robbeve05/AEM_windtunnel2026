@@ -237,6 +237,16 @@ class TCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.client.command(command), "OK QUEUED")
         self.assertEqual(await self.client.command("FREQ 5.000"), "OK QUEUED")
         self.assertEqual(await self.client.command("SETPOINT 12.000"), "OK QUEUED")
+        for command in (
+            "CAL_INFO",
+            "CAL_BEGIN 1 2 364007285",
+            "CAL_BEGIN 2 5 4 1500 10000 22000 4061865016",
+            "CAL_POINT 0 8000 10000",
+            "CAL_MODEL 0 0 800000 3000 300 950 80 100",
+            "CAL_COMMIT",
+            "CAL_COMMISSION 4061865016",
+        ):
+            self.assertEqual(await self.client.command(command), "OK QUEUED")
         for denied in (
             "START",
             "RESET",
@@ -254,6 +264,12 @@ class TCPTests(unittest.IsolatedAsyncioTestCase):
             "PID nan 0 0",
             "PID 1 0 0\n",
             "FILTER 1\nSTOP",
+            "CAL_BEGIN 2 5 4 1500 10000 22000",
+            "CAL_BEGIN 3 2 1",
+            "CAL_MODEL 0 0 800000 3000 300 950 80",
+            "CAL_MODEL 0 0 800000 3000 300 950 80 -1",
+            "CAL_COMMISSION",
+            "CAL_COMMISSION 1 2",
         ):
             with self.assertRaises(ValueError):
                 await self.client.command(denied)
@@ -290,8 +306,8 @@ class TCPTests(unittest.IsolatedAsyncioTestCase):
             'FIRST_FAULT sequence=1 timestamp_ms=2000 previous_machine_state=RUNNING '
             'new_machine_state=FAULT first_fault_code=PI_CONNECTION '
             'first_fault_source=pi_heartbeat heartbeat_age_ms=2000 v20_setpoint_hz=50.0 '
-            'configuration_failure_reason=FREQUENCY_MODEL_GAIN_INVALID configuration_mode=AUTO '
-            'model_gain=0 model_tau_s=0 '
+            'configuration_failure_reason=GAIN_SCHEDULE_NOT_COMMISSIONED configuration_mode=AUTO '
+            'schedule_models=3 schedule_min_mps=12.5 schedule_max_mps=27.5 model_lambda_s=1.5 '
             'modbus_transaction_id=42 modbus_transaction_type=WRITE_CONTROL '
             'modbus_transaction_start_ms=1000 modbus_transaction_deadline_ms=1080 '
             'modbus_rx_bytes=3 modbus_expected_rx_bytes=8 modbus_tx_hex=011000630002 '
@@ -305,8 +321,15 @@ class TCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['modbus_tx_hex'], '011000630002')
         self.assertEqual(result['first_fault_code'], 'PI_CONNECTION')
         self.assertEqual(result['v20_setpoint_hz'], 50.0)
-        self.assertEqual(result['configuration_failure_reason'], 'FREQUENCY_MODEL_GAIN_INVALID')
-        self.assertEqual(parse_first_fault(line.replace('model_gain=0', 'model_gain=nan'))['model_gain'], 'nan')
+        self.assertEqual(result['configuration_failure_reason'], 'GAIN_SCHEDULE_NOT_COMMISSIONED')
+        self.assertEqual(result['schedule_models'], 3)
+        self.assertEqual(result['schedule_max_mps'], 27.5)
+        self.assertEqual(result['model_lambda_s'], 1.5)
+        invalid = parse_first_fault(line.replace('schedule_min_mps=12.5', 'schedule_min_mps=nan'))
+        self.assertEqual(invalid['schedule_min_mps'], 'nan')
+        # Records from firmware before the gain schedule remain readable.
+        legacy = parse_first_fault(line.replace('schedule_models=3 ', 'model_gain=nan model_tau_s=0 '))
+        self.assertEqual(legacy['model_gain'], 'nan')
         self.assertIsNone(parse_first_fault(line + ' sequence=2'))
         self.assertIsNone(parse_first_fault(line.replace('50.0', 'nan')))
 

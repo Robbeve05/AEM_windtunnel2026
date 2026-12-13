@@ -28,6 +28,7 @@ $cases = @(
     @{ Name = 'i2c'; Sources = @('tests\test_i2c.c', 'src\I2CBus.c'); Flags = '' },
     @{ Name = 'main_diagnostics'; Sources = @('tests\test_main_diagnostics.c'); Flags = '' },
     @{ Name = "fan_calibration"; Sources = @("tests\test_fan_calibration.c"); Flags = "" },
+    @{ Name = 'gain_schedule'; Sources = @('tests\test_gain_schedule.c', 'src\FrequencyModel.c', 'src\PidController.c', 'src\SetpointCurve.c'); Flags = '' },
     @{ Name = 'indicators'; Sources = @('tests\test_indicators.c', 'src\StatusIndicators.c', 'src\StateMachine.c'); Flags = '' },
     @{ Name = 'wait_diagnostics'; Sources = @('tests\test_wait_diagnostics.c', 'src\StateMachine.c'); Flags = '' },
     @{ Name = 'outputs_default'; Sources = @('tests\test_outputs.c', 'src\DigitalOutputs.c'); Flags = '/DHOST_OUTPUT_LOCKS /DSAFETY_IO_COMMISSIONED=0' },

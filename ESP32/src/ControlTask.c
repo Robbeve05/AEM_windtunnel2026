@@ -79,8 +79,17 @@ typedef struct
     TorqueModel torque_model;
     bool torque_model_ready;
 #elif CONTROL_TYPE == CONTROL_FREQUENCY_PI
-    FrequencyModel frequency_model;
+    /* Gain schedule derived from the stored configuration. Rebuilt only when
+     * FanCalibration publishes a new generation outside STARTING/RUNNING/STOP
+     * (uploads need READY anyway); never rebuilt per cycle. */
+    FanCalibrationData calibration_data;
+    FrequencySchedule schedule;
+    FrequencyScheduleResult schedule_result;
+    uint32_t schedule_generation;
+    bool schedule_loaded;
+    bool schedule_commissioned;
     bool frequency_controller_ready;
+    FrequencyController frequency_controller;
 #endif
     SetpointCurve curve;
     SetpointCurve frequency_curve;
@@ -142,6 +151,10 @@ static void Control_AcquirePitot(ControlContext *ctx);
 static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits);
 static void Control_CheckSafety(ControlContext *ctx);
 static void Control_UpdateConfiguration(ControlContext *ctx);
+#if CONTROL_TYPE == CONTROL_FREQUENCY_PI
+static void Control_RefreshSchedule(ControlContext *ctx);
+static bool Control_FrequencyPermitted(const ControlContext *ctx);
+#endif
 static void Control_UpdateStateMachine(ControlContext *ctx);
 static void Control_UpdateController(ControlContext *ctx);
 static void Control_UpdateMotor(ControlContext *ctx);
@@ -226,16 +239,10 @@ static void Control_Init(ControlContext *ctx)
                  (double)parameters.td_s, (double)parameters.tf_s);
     }
 #elif CONTROL_TYPE == CONTROL_FREQUENCY_PI
-    ctx->frequency_model = (FrequencyModel){.gain_mps_per_hz = FREQUENCY_MODEL_GAIN_MPS_PER_HZ,
-                                            .tau_s = FREQUENCY_MODEL_TAU_S,
-                                            .delay_s = FREQUENCY_MODEL_DELAY_S,
-                                            .lambda_s = FREQUENCY_MODEL_LAMBDA_S,
-                                            .max_hz = MANUAL_MAX_HZ,
-                                            .identified_valid = FREQUENCY_MODEL_VALIDATED,
-                                            .commissioned = FREQUENCY_MODEL_COMMISSIONED};
-    ctx->frequency_controller_ready =
-        FrequencyModel_Design(&ctx->frequency_model, CONTROL_CLOCK_PERIOD_S, &parameters) &&
-        PidController_Init(&ctx->controller, &parameters);
+    /* Scheduled gains are loaded from the stored configuration; the PI starts
+     * with the first operating point and is re-tuned every cycle. */
+    (void)parameters;
+    Control_RefreshSchedule(ctx);
 #endif
     ctx->now_ms = (uint32_t)(esp_timer_get_time() / 1000);
     ctx->now_tick = xTaskGetTickCount();
@@ -496,6 +503,9 @@ static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits)
                 ctx->status.manual_hz = ctx->status.applied_hz = ctx->status.output = 0;
                 ctx->frequency_running = ctx->curve_running = false;
                 PidController_Reset(&ctx->controller);
+#if CONTROL_TYPE == CONTROL_FREQUENCY_PI
+                FrequencyModel_ResetController(&ctx->frequency_controller);
+#endif
                 ctx->start = false;
             }
             break;
@@ -534,6 +544,61 @@ static void Control_ProcessCommands(ControlContext *ctx, EventBits_t buttonBits)
     }
 }
 
+#if CONTROL_TYPE == CONTROL_FREQUENCY_PI
+///////////////////////////////////////////////////////////////////////////////
+// Control_RefreshSchedule()
+
+/*
+ * Rebuilds the RAM schedule after a stored-configuration change. The ESP32
+ * re-validates the data and calculates every PI design itself. Skipped while
+ * the drive is active so gains can never change under a running loop.
+ */
+static void Control_RefreshSchedule(ControlContext *ctx)
+{
+    FanCalibrationStatus status;
+    FanCalibration_GetStatus(&status);
+    const bool drive_active = ctx->machine.state == STATE_STARTING ||
+                              ctx->machine.state == STATE_RUNNING ||
+                              ctx->machine.state == STATE_STOP;
+    if (!drive_active &&
+        (!ctx->schedule_loaded || status.generation != ctx->schedule_generation))
+    {
+        FanCalibration_GetData(&ctx->calibration_data, &ctx->schedule_generation);
+        ctx->schedule_result = FrequencyModel_BuildSchedule(
+            &ctx->calibration_data, MANUAL_MAX_HZ, CONTROL_CLOCK_PERIOD_S, &ctx->schedule);
+        ctx->schedule_loaded = true;
+        PidController_Reset(&ctx->controller);
+        FrequencyModel_ResetController(&ctx->frequency_controller);
+        if (ctx->schedule_result == FREQUENCY_SCHEDULE_OK)
+        {
+            const PidControllerParameters first = {
+                .kp = ctx->schedule.model[0].kp_hz_per_mps,
+                .ti_s = ctx->schedule.model[0].ti_s,
+                .sample_s = CONTROL_CLOCK_PERIOD_S,
+                .mode = PID_CONTROLLER_PI};
+            ctx->frequency_controller_ready = PidController_Init(&ctx->controller, &first);
+        }
+        else
+        {
+            ctx->frequency_controller_ready = false;
+        }
+    }
+    /* Commissioning is bound to the CRC of exactly this schedule. */
+    ctx->schedule_commissioned = status.commissioned && ctx->schedule.valid &&
+                                 status.crc == ctx->schedule.crc;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Control_FrequencyPermitted()
+
+/* Commissioned stored configuration, or the explicit commissioning build. */
+static bool Control_FrequencyPermitted(const ControlContext *ctx)
+{
+    return SIMULATION_MODE || FREQUENCY_SCHEDULE_COMMISSIONING_BUILD ||
+           ctx->schedule_commissioned;
+}
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////
 // Control_UpdateConfiguration()
 
@@ -549,14 +614,15 @@ static void Control_UpdateConfiguration(ControlContext *ctx)
     d->controller_ready = ctx->torque_model_ready;
     d->model_commissioned = SIMULATION_MODE || MOTOR_MODEL_TORQUE_TO_V20_ENABLED;
 #elif CONTROL_TYPE == CONTROL_FREQUENCY_PI
+    Control_RefreshSchedule(ctx);
     d->controller_ready = ctx->frequency_controller_ready;
     d->calibration_valid = FanCalibration_IsValid();
-    d->model_identified = ctx->frequency_model.identified_valid;
-    d->model_commissioned = SIMULATION_MODE || ctx->frequency_model.commissioned;
-    d->model_gain = ctx->frequency_model.gain_mps_per_hz;
-    d->model_tau_s = ctx->frequency_model.tau_s;
-    d->model_delay_s = ctx->frequency_model.delay_s;
-    d->model_lambda_s = ctx->frequency_model.lambda_s;
+    d->model_identified = ctx->schedule_result == FREQUENCY_SCHEDULE_OK;
+    d->model_commissioned = Control_FrequencyPermitted(ctx);
+    d->schedule_models = ctx->schedule.model_count;
+    d->schedule_min_mps = ctx->schedule.min_airspeed_mps;
+    d->schedule_max_mps = ctx->schedule.max_airspeed_mps;
+    d->model_lambda_s = ctx->schedule.lambda_s;
 #endif
     if (!ctx->motor.reference_config_valid)
         d->failure_reason = "V20_REFERENCE_INVALID";
@@ -574,22 +640,17 @@ static void Control_UpdateConfiguration(ControlContext *ctx)
         else if (!d->model_commissioned)
             d->failure_reason = "TORQUE_MODEL_NOT_COMMISSIONED";
 #elif CONTROL_TYPE == CONTROL_FREQUENCY_PI
-        if (!d->model_identified)
-            d->failure_reason = "FREQUENCY_MODEL_NOT_IDENTIFIED";
-        else if (!isfinite(d->model_gain) || d->model_gain <= 0)
-            d->failure_reason = "FREQUENCY_MODEL_GAIN_INVALID";
-        else if (!isfinite(d->model_tau_s) || d->model_tau_s <= 0)
-            d->failure_reason = "FREQUENCY_MODEL_TAU_INVALID";
-        else if (!isfinite(d->model_delay_s) || d->model_delay_s < 0)
-            d->failure_reason = "FREQUENCY_MODEL_DELAY_INVALID";
-        else if (!isfinite(d->model_lambda_s) || d->model_lambda_s <= 0)
-            d->failure_reason = "FREQUENCY_MODEL_LAMBDA_INVALID";
+        /* No fixed-gain fallback: every one of these blocks AUTO START. */
+        if (!d->calibration_valid || ctx->schedule_result == FREQUENCY_SCHEDULE_NO_CALIBRATION)
+            d->failure_reason = "FAN_CALIBRATION_MISSING";
+        else if (ctx->schedule_result == FREQUENCY_SCHEDULE_NO_MODELS)
+            d->failure_reason = "GAIN_SCHEDULE_MISSING";
+        else if (!d->model_identified)
+            d->failure_reason = "GAIN_SCHEDULE_INVALID";
         else if (!d->controller_ready)
             d->failure_reason = "FREQUENCY_CONTROLLER_INVALID";
-        else if (!d->calibration_valid)
-            d->failure_reason = "FAN_CALIBRATION_MISSING";
         else if (!d->model_commissioned)
-            d->failure_reason = "FREQUENCY_MODEL_NOT_COMMISSIONED";
+            d->failure_reason = "GAIN_SCHEDULE_NOT_COMMISSIONED";
 #endif
     }
     d->start_ready = !strcmp(d->failure_reason, "NONE");
@@ -752,6 +813,7 @@ static void Control_UpdateStateMachine(ControlContext *ctx)
 static void Control_UpdateController(ControlContext *ctx)
 {
     ctx->status.output = 0.0f;
+    ctx->status.frequency_control = (FrequencyControlStatus){0};
     if (ctx->machine.state == STATE_RUNNING && !ctx->stop && !ctx->status.sensor_ok &&
         StateMachine_PitotRequired(ctx->status.mode == MODE_MANUAL))
     {
@@ -794,26 +856,27 @@ static void Control_UpdateController(ControlContext *ctx)
                                        SETPOINT_MAX_ACCELERATION_MPS2, SETPOINT_MAX_JERK_MPS3);
             if (ctx->curve_running && ctx->curve.elapsed == 0.0)
                 ctx->previous_ff_setpoint = ctx->sample.value;
+#if CONTROL_TYPE == CONTROL_FREQUENCY_PI
+            /* Steady targets only inside the identified range (or 0). */
+            const float target = FrequencyModel_LimitTarget(&ctx->schedule, ctx->status.setpoint);
+#else
+            const float target = ctx->status.setpoint;
+#endif
             bool valid = ctx->curve_running &&
-                         SetpointCurve_Step(&ctx->curve, ctx->status.setpoint,
-                                            CONTROL_CLOCK_PERIOD_S, &ctx->status.control_setpoint);
-            PidControllerOutput correction = {0};
+                         SetpointCurve_Step(&ctx->curve, target, CONTROL_CLOCK_PERIOD_S,
+                                            &ctx->status.control_setpoint);
             const bool fresh_feedback =
                 ctx->motor.ok && ctx->motor.status_valid && isfinite(ctx->motor.actual_hz) &&
                 ctx->motor.actual_hz >= 0 && ctx->motor.actual_hz <= MANUAL_MAX_HZ &&
                 (TickType_t)(ctx->now_tick - ctx->motor.tick) <
                     pdMS_TO_TICKS(MOTOR_STATUS_TIMEOUT_MS);
 #if CONTROL_TYPE == CONTROL_TORQUE_PI
+            PidControllerOutput correction = {0};
             valid = valid && ctx->torque_model_ready &&
                     (SIMULATION_MODE || MOTOR_MODEL_TORQUE_TO_V20_ENABLED);
-#elif CONTROL_TYPE == CONTROL_FREQUENCY_PI
-            valid = valid && ctx->frequency_controller_ready &&
-                    (SIMULATION_MODE || ctx->frequency_model.commissioned);
-#endif
             valid = valid && isfinite(ctx->sample.value) && ctx->sample.value >= 0.0f &&
                     PidController_Step(&ctx->controller, ctx->status.control_setpoint,
                                        ctx->sample.value, &correction);
-#if CONTROL_TYPE == CONTROL_TORQUE_PI
             if (valid)
             {
                 const float acceleration =
@@ -840,25 +903,27 @@ static void Control_UpdateController(ControlContext *ctx)
                 }
             }
 #elif CONTROL_TYPE == CONTROL_FREQUENCY_PI
+            FrequencyStepOutput result = {0};
+            valid = valid && ctx->frequency_controller_ready && Control_FrequencyPermitted(ctx) &&
+                    FrequencyModel_Step(&ctx->frequency_controller, &ctx->controller,
+                                        &ctx->schedule, ctx->status.control_setpoint,
+                                        ctx->sample.value, fresh_feedback, ctx->motor.actual_hz,
+                                        &result);
             if (valid)
             {
-                FrequencyModelOutput result;
-                valid = FrequencyModel_Apply(&ctx->frequency_model, ctx->status.control_setpoint,
-                                             correction.value, &result);
-                if (valid && FrequencyModel_RejectIntegration(&result, ctx->frequency_model.max_hz,
-                                                              correction.integral_increment,
-                                                              fresh_feedback, ctx->motor.actual_hz))
-                {
-                    valid =
-                        PidController_RejectLatestIntegration(&ctx->controller, &correction) &&
-                        FrequencyModel_Apply(&ctx->frequency_model, ctx->status.control_setpoint,
-                                             correction.value, &result);
-                }
-                if (valid)
-                {
-                    ctx->status.applied_hz = result.frequency_hz;
-                    ctx->status.output = 100 * result.frequency_hz / V20_REFERENCE_HZ;
-                }
+                ctx->status.applied_hz = result.command.frequency_hz;
+                ctx->status.output = 100 * result.command.frequency_hz / V20_REFERENCE_HZ;
+                ctx->status.frequency_control = (FrequencyControlStatus){
+                    .active = true,
+                    .in_range = result.in_range,
+                    .integration_held = result.integration_held,
+                    .saturated = result.command.saturated,
+                    .scheduling_airspeed_mps = result.scheduling_airspeed_mps,
+                    .feedforward_hz = result.command.feedforward_hz,
+                    .correction_hz = result.correction_hz,
+                    .kp_hz_per_mps = result.gains.kp_hz_per_mps,
+                    .ki_hz_per_m = result.gains.ki_hz_per_m,
+                    .ti_s = result.gains.ti_s};
             }
 #endif
             if (!valid)
@@ -879,6 +944,10 @@ static void Control_UpdateController(ControlContext *ctx)
         ctx->status.control_setpoint = ctx->sample.value;
         ctx->status.output = 0.0f;
         PidController_Reset(&ctx->controller);
+#if CONTROL_TYPE == CONTROL_FREQUENCY_PI
+        FrequencyModel_ResetController(&ctx->frequency_controller);
+        ctx->status.frequency_control = (FrequencyControlStatus){0};
+#endif
     }
 
     if (ctx->machine.state == STATE_RUNNING && (ctx->motor.status & V20_STATUS_INHIBIT_BIT) != 0 &&

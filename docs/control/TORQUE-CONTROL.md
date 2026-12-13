@@ -65,7 +65,7 @@ G_F(s)=\frac{K e^{-Ls}}{\tau s+1},\qquad
 K_p=\frac{\tau}{K(\lambda+L)},\quad T_i=\min(\tau,4(\lambda+L)),\quad T_d=0.
 \]
 
-K is in (m/s)/Hz, tau/L/lambda in seconds, Kp in Hz/(m/s). Tf is zero and unused in PI mode. No identified installation model is supplied by this refactor: K/tau default to zero, `FREQUENCY_MODEL_VALIDATED=0`, `FREQUENCY_MODEL_COMMISSIONED=0`. Approved measured values must be reviewed and configured explicitly; mathematical estimates are not hardware commissioning.
+K is in (m/s)/Hz, tau/L/lambda in seconds, Kp in Hz/(m/s), Ki = Kp/Ti in Hz/m. Tf is zero and unused in PI mode. The design is gain-scheduled: one local model per calibration segment, stored with the fan calibration (NVS format 2) and designed on the ESP32; Kp and Ki are interpolated on the shaped reference and never extrapolated. The former fixed `FREQUENCY_MODEL_*` constants were removed. Identification, storage, commissioning and the safety review are in [GAIN-SCHEDULING.md](GAIN-SCHEDULING.md); mathematical estimates are not hardware commissioning.
 
 The generic output is a **frequency correction in Hz**:
 
@@ -73,7 +73,7 @@ The generic output is a **frequency correction in Hz**:
 f_{requested}=f_{cal}(v_{ref})+u_{PI}.
 \]
 
-Frequency AUTO requires an available valid calibration. Invalid/unavailable feedforward faults safely; it never substitutes a measured airspeed as Hz. Below the first measured velocity the existing lookup blends from zero; above the last it holds the final measured frequency. These extrapolation limits must be included in commissioning. Invalid/nonfinite characteristic output or feedforward above the configured limit is rejected. Final requested/limited frequencies remain separate.
+Frequency AUTO requires a valid and commissioned gain schedule. Invalid/unavailable feedforward faults safely; it never substitutes a measured airspeed as Hz. Below the first measured velocity the existing lookup blends from zero; above the last it holds the final measured frequency. Steady targets are limited to the identified range; below it only feedforward (with a fading correction) is applied. Invalid/nonfinite characteristic output or feedforward above the configured limit is rejected. Final requested/limited frequencies remain separate.
 
 ## Saturation and ramp tracking
 
@@ -104,6 +104,6 @@ HMI Settings → Calibration retains the MANUAL sweep and physical START/STOP wo
 
 The HMI shows actual Hz, measured/model airspeed, K/tau/L, quality, candidate **Kp/Ti**, configurable lambda and offline unit-step simulation. Simulation uses the effective model, Tustin PI, 0–50 Hz limiting and an assumed 2 Hz/s drive ramp with conditional integration. This assumed ramp is not a validated V20 ramp. Stored exports default to lambda=1 s; the dynamics endpoint recalculates advisory candidates without changing saved fits or hardware. Historical runs without dynamics remain readable and report dynamics unavailable.
 
-Physical operation remains blocked by existing `SAFETY_IO_COMMISSIONED=0`, `V20_RUN_COMMISSIONED=0`, and `MOTOR_MODEL_TORQUE_TO_V20_ENABLED=0`. Frequency operation additionally requires reviewed identification, explicit frequency commissioning and a valid calibration. Validate nameplate/slip/load/Kv, drive ramps, filtered aerodynamic response, safety wiring, fresh feedback, watchdogs, timing and guarded closed-loop behavior before commissioning. No firmware upload or physical motor test is part of software verification.
+Physical operation remains blocked by existing `SAFETY_IO_COMMISSIONED=0`, `V20_RUN_COMMISSIONED=0`, and `MOTOR_MODEL_TORQUE_TO_V20_ENABLED=0`. Frequency operation additionally requires an approved, transferred and commissioned gain schedule (see [GAIN-SCHEDULING.md](GAIN-SCHEDULING.md)). Validate nameplate/slip/load/Kv, drive ramps, filtered aerodynamic response, safety wiring, fresh feedback, watchdogs, timing and guarded closed-loop behavior before commissioning. No firmware upload or physical motor test is part of software verification.
 
 See [refactor validation](REFACTOR-VALIDATION.md) for numerical regressions and executed checks.

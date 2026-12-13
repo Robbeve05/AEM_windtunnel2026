@@ -50,14 +50,14 @@ size_t FaultSnapshot_Format(const FirstFaultSnapshot *f, char *buffer, size_t si
         buffer + used, size - used,
         " configuration_failure_reason=%s configuration_mode=%s control_type=%u"
         " controller_ready=%d calibration_valid=%d model_identified=%d model_commissioned=%d"
-        " watchdog_mapping_required=%d model_gain=%.6g model_tau_s=%.6g"
-        " model_delay_s=%.6g model_lambda_s=%.6g",
+        " watchdog_mapping_required=%d schedule_models=%u schedule_min_mps=%.6g"
+        " schedule_max_mps=%.6g model_lambda_s=%.6g",
         f->configuration.failure_reason ? f->configuration.failure_reason : "NONE",
         f->configuration.mode == MODE_MANUAL ? "MANUAL" : "AUTO", f->configuration.control_type,
         f->configuration.controller_ready, f->configuration.calibration_valid,
         f->configuration.model_identified, f->configuration.model_commissioned,
-        f->configuration.watchdog_mapping_required, (double)f->configuration.model_gain,
-        (double)f->configuration.model_tau_s, (double)f->configuration.model_delay_s,
+        f->configuration.watchdog_mapping_required, f->configuration.schedule_models,
+        (double)f->configuration.schedule_min_mps, (double)f->configuration.schedule_max_mps,
         (double)f->configuration.model_lambda_s);
     if (n < 0 || (size_t)n >= size - used)
         return 0;

@@ -25,7 +25,8 @@
     "relative_std": 0.01,
     "trend_ms2": 0.05,
     "stabilization_timeout_s": 30.0,
-    "ramp_timeout_s": 180.0
+    "ramp_timeout_s": 180.0,
+    "min_dwell_s": 20.0
   },
   "data_directory": "data/measurements",
   "usb_mount_path": "",

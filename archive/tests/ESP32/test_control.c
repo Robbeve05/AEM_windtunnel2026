@@ -45,6 +45,60 @@ float FanCalibration_GetBaseFrequency(float v, float f)
     (void)v;
     return calibration_enabled ? 20.0f : f;
 }
+/* Stored configuration seen by the frequency controller (synthetic). */
+static FanCalibrationData mock_calibration;
+static bool mock_commissioned;
+static uint32_t mock_generation = 1;
+void FanCalibration_GetStatus(FanCalibrationStatus *s)
+{
+    *s = (FanCalibrationStatus){.valid = mock_calibration.count >= 2,
+                                .schedule_valid = mock_calibration.model_count >= 2,
+                                .commissioned = mock_commissioned,
+                                .points = mock_calibration.count,
+                                .models = mock_calibration.model_count,
+                                .crc = mock_calibration.crc,
+                                .generation = mock_generation};
+}
+void FanCalibration_GetData(FanCalibrationData *d, uint32_t *generation)
+{
+    *d = mock_calibration;
+    if (generation)
+        *generation = mock_generation;
+}
+bool FanCalibration_Validate(const FanCalibrationData *d)
+{
+    return d && d->count >= 2; /* Real validation: fan_calibration suite. */
+}
+/* 10/20/30 m/s at 12/25/38 Hz; two local models (15 and 25 m/s). */
+static void set_calibration(bool enabled, bool schedule, bool commissioned)
+{
+    calibration_enabled = enabled;
+    mock_commissioned = commissioned;
+    mock_generation++;
+    mock_calibration = (FanCalibrationData){0};
+    if (!enabled)
+        return;
+    mock_calibration = (FanCalibrationData){
+        .version = schedule ? 2 : 1,
+        .count = 3,
+        .crc = schedule ? 77 : 76,
+        .point = {{10000, 12000}, {20000, 25000}, {30000, 38000}}};
+    if (schedule)
+    {
+        mock_calibration.model_count = 2;
+        mock_calibration.lambda_ms = 1000;
+        mock_calibration.range_min_mmps = 15000;
+        mock_calibration.range_max_mmps = 25000;
+        for (unsigned j = 0; j < 2; j++)
+            mock_calibration.model[j] = (FanCalibrationModel){.segment = (uint16_t)j,
+                                                              .gain_umps_per_hz = 770000,
+                                                              .tau_ms = 2000,
+                                                              .delay_ms = 100,
+                                                              .fit_r2_permille = 950,
+                                                              .uncertainty_permille = 50,
+                                                              .delay_uncertainty_ms = 20};
+    }
+}
 static Queue q[8];
 static PitotSample next_pitot;
 static unsigned pitot_reads;
@@ -335,15 +389,9 @@ static void healthy_context(ControlContext *c)
                                     .nominal_air_omega_gain = 0.25f,
                                     .max_command_hz = 50};
 #else
-    c->frequency_controller_ready = true;
-    c->frequency_model = (FrequencyModel){.max_hz = 50,
-                                          .commissioned = true,
-                                          .identified_valid = true,
-                                          .gain_mps_per_hz = 0.8f,
-                                          .tau_s = 2,
-                                          .delay_s = 0.1f,
-                                          .lambda_s = 1};
-    calibration_enabled = true;
+    set_calibration(true, true, true);
+    Control_RefreshSchedule(c);
+    assert(c->frequency_controller_ready && c->schedule_commissioned);
 #endif
 }
 /* Exercise the production MANUAL path and its stop bypasses. */
@@ -457,9 +505,7 @@ static void test_start_configuration(void)
     healthy_context(&c);
     c.status.mode = MODE_AUTO;
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
-    c.frequency_model.gain_mps_per_hz = 0;
-    c.frequency_model.tau_s = 0;
-    c.frequency_controller_ready = false;
+    set_calibration(true, false, false); /* static table only: no schedule */
 #else
     c.torque_model_ready = false;
 #endif
@@ -478,7 +524,7 @@ static void test_start_configuration(void)
            c.status.first_fault.previous_state == STATE_READY);
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
     assert(
-        !strcmp(c.status.first_fault.configuration.failure_reason, "FREQUENCY_MODEL_GAIN_INVALID"));
+        !strcmp(c.status.first_fault.configuration.failure_reason, "GAIN_SCHEDULE_MISSING"));
 #else
     assert(!strcmp(c.status.first_fault.configuration.failure_reason, "TORQUE_CONTROLLER_INVALID"));
 #endif
@@ -496,8 +542,7 @@ static void test_start_configuration(void)
     c.status.mode = MODE_MANUAL;
     c.motor.tick = c.now_tick;
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
-    c.frequency_controller_ready = false;
-    calibration_enabled = false;
+    set_calibration(false, false, false);
 #else
     c.torque_model_ready = false;
 #endif
@@ -517,14 +562,30 @@ static void test_start_configuration(void)
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
     healthy_context(&c);
     c.status.mode = MODE_AUTO;
-    c.frequency_model.tau_s = 0;
+    mock_calibration.model[1].tau_ms = 0; /* missing identification parameter */
+    mock_generation++;
     Control_UpdateConfiguration(&c);
-    assert(!strcmp(c.status.configuration.failure_reason, "FREQUENCY_MODEL_TAU_INVALID"));
+    assert(!strcmp(c.status.configuration.failure_reason, "GAIN_SCHEDULE_INVALID"));
+    assert(!c.frequency_controller_ready && !c.schedule.valid);
     healthy_context(&c);
     c.status.mode = MODE_AUTO;
-    calibration_enabled = false;
+    set_calibration(false, false, false);
     Control_UpdateConfiguration(&c);
     assert(!strcmp(c.status.configuration.failure_reason, "FAN_CALIBRATION_MISSING"));
+    /* Commissioning is bound to exactly the loaded configuration. */
+    healthy_context(&c);
+    set_calibration(true, true, false);
+    Control_UpdateConfiguration(&c);
+    assert(c.schedule.valid && !c.schedule_commissioned);
+    mock_commissioned = true;
+    Control_UpdateConfiguration(&c);
+    assert(c.schedule_commissioned);
+    mock_calibration.crc++; /* different stored CRC than the loaded schedule */
+    c.machine.state = STATE_RUNNING; /* no rebuild while the drive is active */
+    mock_generation++;
+    Control_RefreshSchedule(&c);
+    assert(!c.schedule_commissioned && c.schedule.crc == 77);
+    healthy_context(&c);
     healthy_context(&c);
 #endif
     /* Do not leak mock arm counts into older tests' independent expectations. */
@@ -635,7 +696,7 @@ static void test_connection_and_first_fault(void)
         largest.motor.transaction.deadline_ms = UINT32_MAX;
     largest.motor.errors = largest.motor.timeouts = largest.motor.max_process_data_gap_ms =
         UINT32_MAX;
-    largest.configuration.failure_reason = "FREQUENCY_MODEL_NOT_COMMISSIONED";
+    largest.configuration.failure_reason = "GAIN_SCHEDULE_NOT_COMMISSIONED";
     assert(FaultSnapshot_Format(&largest, formatted, sizeof(formatted)) > 0);
     assert(strstr(formatted, "modbus_rx_hex=ffffffff"));
 
@@ -1152,7 +1213,24 @@ int main(void)
     c.sample.value = 0;
     c.status.setpoint = 10;
     Control_UpdateController(&c);
+#if CONTROL_TYPE == CONTROL_FREQUENCY_PI
+    /* Target 10 m/s is limited to the identified 15..25 m/s range; the
+     * reference starts at 0 m/s, below the range: feedforward only. */
+    assert(c.curve_running && !c.frequency_running && c.status.frequency_control.active &&
+           !c.status.frequency_control.in_range && c.curve.target == 15.0);
+    for (int n = 0; n < 1500; n++)
+    {
+        c.sample.value = c.status.control_setpoint; /* ideal tracking */
+        c.sample.tick = c.now_tick;
+        Control_UpdateController(&c);
+        assert(c.machine.state == STATE_RUNNING);
+    }
+    assert(c.status.frequency_control.in_range && c.controller.previous_valid &&
+           c.status.frequency_control.kp_hz_per_mps > 0 &&
+           fabsf(c.status.applied_hz - 18.5f) < 0.05f);
+#else
     assert(c.curve_running && !c.frequency_running && c.controller.previous_valid);
+#endif
     puts("PASS manual quintic, no torque PID in MANUAL, AUTO torque PID only, deferred target, "
          "stale feedback inhibits arm, immediate fault bypass");
     control_task_handle = (void *)1;
@@ -1181,7 +1259,7 @@ int main(void)
 #if CONTROL_TYPE == CONTROL_FREQUENCY_PI
     healthy_context(&c);
     c.status.mode = MODE_AUTO;
-    calibration_enabled = false;
+    set_calibration(false, false, false);
     c.safety.start_sequence = 1;
     c.safety.start_ms = 950;
     Control_ProcessCommands(&c, 0);

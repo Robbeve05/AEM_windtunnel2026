@@ -395,7 +395,8 @@ class NativeHMITests(unittest.TestCase):
             self.assertIsInstance(window.calibration_panel, CalibrationPanel)
             panel = window.calibration_panel
             self.assertEqual(
-                panel._configuration(), dict(start_hz=10.0, end_hz=50.0, step_hz=5.0, average_s=5.0, window_s=3.0)
+                panel._configuration(),
+                dict(start_hz=10.0, end_hz=50.0, step_hz=5.0, average_s=5.0, window_s=3.0, min_dwell_s=20.0),
             )
             self.assertEqual(len(window.nav_buttons), 6)
             self.assertEqual(window.setpoint_spin.maximum(), 40.0)
@@ -421,6 +422,124 @@ class NativeHMITests(unittest.TestCase):
             self.assertIn('Ti=2.0000', panel.dynamics_detail.text())
             self.assertIn('Candidate only', panel.dynamics_detail.text())
             self.assertFalse(panel.dynamic_plot.grab().isNull())
+            window.close()
+
+    def test_gain_schedule_candidate_approved_and_active_are_distinct(self):
+        with patch.object(HMIWindow, "_get", lambda *args, **kwargs: None):
+            window = HMIWindow()
+            panel = window.calibration_panel
+            panel.dynamic_transitions = [
+                dict(
+                    segment=0,
+                    operating_airspeed_ms=12.0,
+                    K_ms_per_hz=0.8,
+                    tau_s=2.0,
+                    L_s=0.3,
+                    r2=0.99,
+                ),
+                dict(
+                    segment=1,
+                    operating_airspeed_ms=16.0,
+                    K_ms_per_hz=0.7,
+                    tau_s=1.5,
+                    L_s=0.3,
+                    r2=0.99,
+                ),
+            ]
+            gains = [
+                dict(
+                    segment=0,
+                    airspeed_ms=12.0,
+                    kp_hz_per_mps=1.39,
+                    ti_s=2.0,
+                    ki_hz_per_m=0.69,
+                ),
+                dict(
+                    segment=1,
+                    airspeed_ms=16.0,
+                    kp_hz_per_mps=1.19,
+                    ti_s=1.5,
+                    ki_hz_per_m=0.79,
+                ),
+            ]
+            candidate = dict(
+                status="CANDIDATE",
+                lambda_s=1.5,
+                range_min_mmps=12000,
+                range_max_mmps=16000,
+                crc32=1234,
+                models=[{}, {}],
+                gains=gains,
+                segments=[
+                    dict(segment=0, included=True, reasons=[]),
+                    dict(segment=1, included=True, reasons=[]),
+                    dict(
+                        segment=2,
+                        included=False,
+                        reasons=["Identification status REVIEW_REQUIRED"],
+                    ),
+                ],
+            )
+            panel.schedule_view = dict(candidate=candidate, approved=None, active=dict(matches_approved=False))
+            panel.show_schedule()
+            text = panel.schedule_label.text()
+            self.assertIn("Candidate: CANDIDATE", text)
+            self.assertIn("Approved: NO", text)
+            self.assertIn("Active on ESP32: another configuration", text)
+            self.assertEqual(panel.schedule_table.rowCount(), 3)
+            self.assertEqual(panel.schedule_table.item(0, 7).text(), "1.3900")
+            self.assertIn("REVIEW_REQUIRED", panel.schedule_table.item(2, 10).text())
+            self.assertTrue(panel.approve_button.isEnabled())
+            self.assertFalse(panel.commission_button.isEnabled())
+            self.assertFalse(panel.schedule_plot.grab().isNull())
+            approved = dict(
+                candidate,
+                crc32=1234,
+                deployment_status="VERIFIED",
+                commissioning_status="NOT_COMMISSIONED",
+            )
+            panel.schedule_view = dict(
+                candidate=candidate,
+                approved=approved,
+                active=dict(matches_approved=True, cal_commissioned=0),
+            )
+            panel.show_schedule()
+            self.assertIn("THIS APPROVED SCHEDULE", panel.schedule_label.text())
+            self.assertTrue(panel.commission_button.isEnabled())
+            panel.render(
+                dict(
+                    state="IDLE",
+                    esp32=dict(
+                        connected=True,
+                        stale=False,
+                        cal_schedule_valid=1,
+                        cal_commissioned=0,
+                        cal_models=2,
+                        cal_range_min_mps=12.0,
+                        cal_range_max_mps=16.0,
+                        cal_lambda_ms=1500,
+                        sched_active=1,
+                        sched_in_range=1,
+                        sched_airspeed_mps=14.0,
+                        kp_hz_per_mps=1.29,
+                        ki_hz_per_m=0.74,
+                        ti_s=1.75,
+                        ff_hz=20.0,
+                        pi_hz=0.5,
+                        applied_hz=20.5,
+                        actual_hz=20.4,
+                        aw_held=0,
+                        cmd_saturated=0,
+                    ),
+                )
+            )
+            live = panel.controller_label.text()
+            self.assertIn("commissioned: NO", live)
+            self.assertIn("Kp = 1.2900 Hz/(m/s)", live)
+            self.assertIn("IN RANGE", live)
+            self.assertIn("scheduling point 14.00 m/s", live)
+            panel.render(dict(state="IDLE", esp32=dict(connected=False, stale=True)))
+            self.assertIn("controller state unknown", panel.controller_label.text())
             window.close()
 
     def test_status_display_and_point_plot(self):

@@ -46,6 +46,12 @@
 #include "V20Modbus.h"
 
 ///////////////////////////////////////////////////////////////////////////////
+// File-local definitions
+
+/* [mm/s] Half the 0.001 m/s SETPOINT wire resolution, for the range check. */
+#define SETPOINT_RANGE_TOLERANCE_MMPS 0.5f
+
+///////////////////////////////////////////////////////////////////////////////
 // File-local variables
 
 static int client = -1;
@@ -180,6 +186,23 @@ static void process(const char *line)
             return;
         }
     }
+#if CONTROL_TYPE == CONTROL_FREQUENCY_PI
+    if (c.type == CMD_SETPOINT && c.values[0] > 0)
+    {
+        /* Steady AUTO targets must lie in the identified range of the active
+         * gain schedule (ControlTask limits again; this gives the HMI a reason). */
+        FanCalibrationStatus schedule;
+        FanCalibration_GetStatus(&schedule);
+        const float setpoint_mmps = c.values[0] * 1000.0f;
+        if (schedule.schedule_valid &&
+            (setpoint_mmps + SETPOINT_RANGE_TOLERANCE_MMPS < (float)schedule.range_min_mmps ||
+             setpoint_mmps - SETPOINT_RANGE_TOLERANCE_MMPS > (float)schedule.range_max_mmps))
+        {
+            reply("ERR SCHEDULE_RANGE\n");
+            return;
+        }
+    }
+#endif
     if (c.type == CMD_FILTER)
     {
         if (c.values[0] < 0.1f || c.values[0] > 10.0f)
@@ -498,6 +521,28 @@ void PiCommunicationTask(void *argument)
                                        AIR_DENSITY, cal.valid, cal.valid, cal.points,
                                        (unsigned long)cal.crc, cal.version,
                                        cal.valid ? "CALIBRATED" : "DEFAULT");
+                if (length > 0 && length < (int)sizeof(buffer) - 512)
+                {
+                    /* Stored configuration and the ESP32's own active
+                     * frequency-control operating point (HMI shows these,
+                     * never its own assumptions). _mps keys are m/s. */
+                    const FrequencyControlStatus *fc = &t.frequency_control;
+                    length += snprintf(
+                        buffer + length, sizeof(buffer) - length,
+                        " cal_models=%u cal_lambda_ms=%lu cal_range_min_mps=%.3f"
+                        " cal_range_max_mps=%.3f cal_commissioned=%d cal_schedule_valid=%d"
+                        " sched_active=%d sched_in_range=%d sched_airspeed_mps=%.3f"
+                        " ff_hz=%.3f pi_hz=%.3f kp_hz_per_mps=%.5f ki_hz_per_m=%.5f ti_s=%.4f"
+                        " aw_held=%d cmd_saturated=%d sample_ms=%lu",
+                        cal.models, (unsigned long)cal.lambda_ms,
+                        (double)cal.range_min_mmps / 1000.0, (double)cal.range_max_mmps / 1000.0,
+                        cal.commissioned, cal.schedule_valid,
+                        fc->active, fc->in_range, (double)fc->scheduling_airspeed_mps,
+                        (double)fc->feedforward_hz, (double)fc->correction_hz,
+                        (double)fc->kp_hz_per_mps, (double)fc->ki_hz_per_m, (double)fc->ti_s,
+                        fc->integration_held, fc->saturated,
+                        (unsigned long)((uint32_t)sample.tick * portTICK_PERIOD_MS));
+                }
                 if (length > 0 && length < (int)sizeof(buffer) - 192)
                     length += snprintf(buffer + length, sizeof(buffer) - length,
                                        " outputs_ok=%d output_write_errors=%lu output_image=%u "

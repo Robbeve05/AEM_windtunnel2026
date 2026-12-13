@@ -273,25 +273,57 @@
     "Invalid CONTROLLER_SETTING: use CONTROLLER_NONE, CONTROLLER_P, CONTROLLER_PI or CONTROLLER_PID"
 #endif
 
-// Frequency identification and commissioning are independent approvals.
-#ifndef FREQUENCY_MODEL_GAIN_MPS_PER_HZ
-#define FREQUENCY_MODEL_GAIN_MPS_PER_HZ 0.0f
+// Gain-scheduled frequency PI (CONTROL_FREQUENCY_PI). The local FOPDT models
+// (K, tau, L) and the SIMC design parameter lambda are NOT build constants:
+// they are identified offline from a fan calibration, approved on the HMI,
+// uploaded with CAL_* commands and stored in NVS by FanCalibration.c. The
+// ESP32 validates them against the limits below and calculates the PI gains
+// itself (FrequencyModel.c). The former single-model build flags
+// FREQUENCY_MODEL_GAIN_MPS_PER_HZ/TAU_S/DELAY_S/LAMBDA_S/VALIDATED/COMMISSIONED
+// were removed: a fixed-gain fallback is not validated (GAIN-SCHEDULING.md).
+
+// [boolean, safety-critical] 0 (default): AUTO frequency control runs only a
+// stored configuration that is marked COMMISSIONED (CAL_COMMISSION). 1: a
+// validated but not yet commissioned stored configuration may also run, for
+// the supervised commissioning tests only. Never enables an unvalidated
+// configuration, never bypasses physical START or any safety interlock.
+#ifndef FREQUENCY_SCHEDULE_COMMISSIONING_BUILD
+#define FREQUENCY_SCHEDULE_COMMISSIONING_BUILD 0
 #endif
-#ifndef FREQUENCY_MODEL_TAU_S
-#define FREQUENCY_MODEL_TAU_S 0.0f
+#if FREQUENCY_SCHEDULE_COMMISSIONING_BUILD != 0 && FREQUENCY_SCHEDULE_COMMISSIONING_BUILD != 1
+#error FREQUENCY_SCHEDULE_COMMISSIONING_BUILD must be zero or one
 #endif
-#ifndef FREQUENCY_MODEL_DELAY_S
-#define FREQUENCY_MODEL_DELAY_S 0.0f
-#endif
-#ifndef FREQUENCY_MODEL_LAMBDA_S
-#define FREQUENCY_MODEL_LAMBDA_S 1.0f
-#endif
-#ifndef FREQUENCY_MODEL_VALIDATED
-#define FREQUENCY_MODEL_VALIDATED 1
-#endif
-#ifndef FREQUENCY_MODEL_COMMISSIONED
-#define FREQUENCY_MODEL_COMMISSIONED 1
-#endif
+
+// Plausibility and identification-quality limits applied by the ESP32 to every
+// uploaded local model. A model outside these limits rejects the WHOLE upload
+// (the active configuration is kept). [adjustable; changing them changes which
+// identified models are accepted, re-validate the HMI limits in
+// HMI/backend/fan_dynamics.py, which must stay equal; a host test checks this]
+
+// [count, adjustable] Minimum number of contiguous identified operating points.
+#define SCHEDULE_MIN_MODELS 2u
+// [ms, adjustable] Range of the SIMC closed-loop time constant lambda.
+#define SCHEDULE_MIN_LAMBDA_MS 100u
+#define SCHEDULE_MAX_LAMBDA_MS 60000u
+// [1e-6 (m/s)/Hz, adjustable] Range of the local static gain K.
+#define SCHEDULE_MIN_GAIN_UMPS_PER_HZ 50000u
+#define SCHEDULE_MAX_GAIN_UMPS_PER_HZ 10000000u
+// [ms, adjustable] Range of the local time constant tau and dead time L.
+#define SCHEDULE_MIN_TAU_MS 50u
+#define SCHEDULE_MAX_TAU_MS 60000u
+#define SCHEDULE_MAX_DELAY_MS 10000u
+// [permille, adjustable] Minimum coefficient of determination R^2 of the fit.
+#define SCHEDULE_MIN_FIT_R2_PERMILLE 800u
+// [permille, adjustable] Largest relative uncertainty of K and tau.
+#define SCHEDULE_MAX_UNCERTAINTY_PERMILLE 250u
+// [permille of (lambda + L), adjustable] Largest dead-time uncertainty.
+#define SCHEDULE_MAX_DELAY_UNCERTAINTY_PERMILLE 250u
+
+// [Hz, fixed] Actuator-tracking band of the anti-windup: integration that
+// would increase |command - actual V20 frequency| beyond this band is
+// rejected. Value unchanged from the former literal 0.2f (SOFTWARE_REVIEW
+// S-12d); independent of STOP_CONFIRM_HZ and CALIBRATION_STOPPED_HZ.
+#define AUTO_TRACKING_TOLERANCE_HZ 0.2f
 
 // [m/s, safety-critical] Maximum requested airspeed; raising it requires
 // validated tunnel operating limits.

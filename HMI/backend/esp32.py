@@ -30,6 +30,16 @@ FLOATS = {
     "control_hz",
     "modbus_hz",
     "filter_hz",
+    # Gain-scheduled frequency PI: the ESP32's own configuration and active
+    # operating point. The HMI displays these; it never computes them itself.
+    "cal_range_min_mps",
+    "cal_range_max_mps",
+    "sched_airspeed_mps",
+    "ff_hz",
+    "pi_hz",
+    "kp_hz_per_mps",
+    "ki_hz_per_m",
+    "ti_s",
 }
 INTS = {
     "diag_v20_run_locked",
@@ -41,6 +51,15 @@ INTS = {
     "cal_points",
     "cal_crc",
     "cal_version",
+    "cal_models",
+    "cal_lambda_ms",
+    "cal_commissioned",
+    "cal_schedule_valid",
+    "sched_active",
+    "sched_in_range",
+    "aw_held",
+    "cmd_saturated",
+    "sample_ms",
     "outputs_ok",
     "output_write_errors",
     "output_image",
@@ -492,14 +511,16 @@ def parse_first_fault(line):
             elif key in {
                 'v20_setpoint_hz',
                 'v20_actual_hz',
-                'model_gain',
+                'model_gain',  # Firmware before the gain schedule.
                 'model_tau_s',
                 'model_delay_s',
                 'model_lambda_s',
+                'schedule_min_mps',
+                'schedule_max_mps',
             }:
                 fields[key] = float(value)
                 if not math.isfinite(fields[key]):
-                    if key.startswith('model_'):
+                    if key.startswith(('model_', 'schedule_')):
                         fields[key] = value  # Preserve evidence of an invalid model; JSON-safe.
                     else:
                         return None
@@ -631,7 +652,9 @@ class ESP32Client:
             if float(command.split()[1]) > self.max_airspeed_ms:
                 raise ValueError(f"Airspeed exceeds {self.max_airspeed_ms:g} m/s maximum")
         elif command in ("CAL_INFO", "CAL_COMMIT", "CAL_ABORT", "CAL_RESET") or re.fullmatch(
-            r"CAL_(?:BEGIN|POINT) [0-9]+ [0-9]+ [0-9]+", command
+            r"CAL_BEGIN 1 [0-9]+ [0-9]+|CAL_BEGIN 2(?: [0-9]+){6}|CAL_POINT(?: [0-9]+){3}"
+            r"|CAL_MODEL(?: [0-9]+){8}|CAL_COMMISSION [0-9]+",
+            command,
         ):
             pass
         elif command.startswith("PID "):

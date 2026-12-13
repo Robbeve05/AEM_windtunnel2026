@@ -864,6 +864,30 @@ async def fan_dynamics(identifier: str, lambda_s: float = 1.0):
     return await asyncio.to_thread(tune)
 
 
+@app.get('/api/calibration/fan/runs/{identifier}/schedule')
+async def fan_schedule(identifier: str, lambda_s: float = 1.0):
+    """Candidate, approved and ESP32-active gain schedule. Never sends a command."""
+    return await asyncio.to_thread(control().calibration.schedule_view, identifier, lambda_s)
+
+
+@app.post('/api/calibration/fan/runs/{identifier}/schedule/approve')
+async def approve_fan_schedule(identifier: str, body: dict):
+    """Store the operator-approved schedule on the HMI only (no ESP32 command)."""
+    lambda_s = body.get('lambda_s') if isinstance(body, dict) else None
+    if isinstance(lambda_s, bool) or not isinstance(lambda_s, (int, float)):
+        raise ValueError('lambda_s is required')
+    return await control().calibration.approve(identifier, float(lambda_s))
+
+
+@app.post('/api/calibration/fan/runs/{identifier}/schedule/commission')
+async def commission_fan_schedule(identifier: str, body: dict):
+    """Mark the active approved schedule commissioned after hardware tests passed."""
+    crc = body.get('crc32') if isinstance(body, dict) else None
+    if isinstance(crc, bool) or not isinstance(crc, int):
+        raise ValueError('The schedule CRC is required as confirmation')
+    return await control().calibration.commission(identifier, crc)
+
+
 @app.post('/api/calibration/fan/runs/{identifier}/deploy')
 async def deploy_fan(identifier: str):
     return await control().calibration.deploy(identifier)

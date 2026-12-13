@@ -77,6 +77,37 @@ bool PidController_SetParameters(PidController *c, const PidControllerParameters
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// PidController_UpdateParameters()
+
+bool PidController_UpdateParameters(PidController *c, const PidControllerParameters *p)
+{
+    if (!c || !c->valid || !parameters_valid(p) || p->mode != c->parameters.mode ||
+        p->sample_s != c->parameters.sample_s)
+    {
+        return false;
+    }
+    c->parameters = *p;
+    return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PidController_SetIntegral()
+
+bool PidController_SetIntegral(PidController *c, float integral)
+{
+    if (!c || !c->valid || !isfinite(integral))
+    {
+        return false;
+    }
+    c->integral = integral;
+    c->integral_before_step = integral;
+    c->integration_pending = false;
+    c->previous_valid = false;
+    c->derivative = 0;
+    return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // PidController_FromLegacy()
 
 bool PidController_FromLegacy(float kp, float ki, float kd, float tf, float dt,

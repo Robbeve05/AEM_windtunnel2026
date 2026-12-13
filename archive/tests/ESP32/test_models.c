@@ -26,21 +26,17 @@ int main(void)
     assert(t.frequency_hz == 50 && t.saturated);
     assert(TorqueModel_RejectIntegration(&t, 50, 1, false, 0));
     assert(!TorqueModel_RejectIntegration(&t, 50, -1, false, 0));
-    FrequencyModel f = {.gain_mps_per_hz = 0.8f,
-                        .tau_s = 2,
-                        .delay_s = 0.2f,
-                        .lambda_s = 0.8f,
-                        .max_hz = 50,
-                        .identified_valid = true};
+    FrequencyModel f = {.gain_mps_per_hz = 0.8f, .tau_s = 2, .delay_s = 0.2f, .lambda_s = 0.8f};
     PidControllerParameters p;
     assert(FrequencyModel_Design(&f, 0.01f, &p));
     assert(fabsf(p.kp - 2.5f) < 0.0001f && p.ti_s == 2 && p.mode == PID_CONTROLLER_PI);
-    f.identified_valid = false;
+    f.gain_mps_per_hz = 0;
     assert(!FrequencyModel_Design(&f, 0.01f, &p));
+    f.gain_mps_per_hz = 0.8f;
     FrequencyModelOutput o;
-    assert(!FrequencyModel_Command(&f, false, 20, 0, &o));
-    assert(!FrequencyModel_Command(&f, true, NAN, 0, &o));
-    assert(!FrequencyModel_Command(&f, true, 51, 0, &o));
+    assert(!FrequencyModel_Command(50, NAN, 0, &o));
+    assert(!FrequencyModel_Command(50, 51, 0, &o));
+    assert(!FrequencyModel_Command(50, 20, INFINITY, &o));
     p = (PidControllerParameters){.kp = 2, .ti_s = 1, .sample_s = 0.01f, .mode = PID_CONTROLLER_PI};
     PidController c;
     PidControllerOutput r;
@@ -48,24 +44,24 @@ int main(void)
     for (int n = 0; n < 10000; n++)
     {
         assert(PidController_Step(&c, 10, 0, &r));
-        assert(FrequencyModel_Command(&f, true, 40, r.value, &o));
+        assert(FrequencyModel_Command(50, 40, r.value, &o));
         if (FrequencyModel_RejectIntegration(&o, 50, r.integral_increment, false, 0))
         {
             assert(PidController_RejectLatestIntegration(&c, &r));
-            assert(FrequencyModel_Command(&f, true, 40, r.value, &o));
+            assert(FrequencyModel_Command(50, 40, r.value, &o));
         }
         /* Regression: subtracting from the clamped 50 would give 49.8. */
         assert(o.frequency_hz == 50);
         assert(c.integral == 0);
     }
     assert(PidController_Step(&c, 0, 1, &r));
-    assert(FrequencyModel_Command(&f, true, 40, r.value, &o));
+    assert(FrequencyModel_Command(50, 40, r.value, &o));
     assert(o.frequency_hz < 40); /* immediate recovery after prolonged saturation */
-    assert(FrequencyModel_Command(&f, true, 20, 1, &o));
+    assert(FrequencyModel_Command(50, 20, 1, &o));
     assert(!FrequencyModel_RejectIntegration(&o, 50, 1, false, 0));
     assert(FrequencyModel_RejectIntegration(&o, 50, 1, true, 0));
     assert(!FrequencyModel_RejectIntegration(&o, 50, -1, true, 0));
-    assert(FrequencyModel_Command(&f, true, 0, -100, &o));
+    assert(FrequencyModel_Command(50, 0, -100, &o));
     assert(o.frequency_hz == 0);
     puts("PASS single torque acceleration/load/correction, calibrated replacement, SIMC, invalid "
          "calibration, fresh tracking, saturation recomputation and 10000-cycle recovery");

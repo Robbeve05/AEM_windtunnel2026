@@ -11,7 +11,7 @@ import time
 import uuid
 import zlib
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from pathlib import Path
 
 from pydantic import BaseModel, Field, model_validator
@@ -31,6 +31,10 @@ class CalibrationConfig(BaseModel):
     trend_ms2: float = Field(default=0.05, gt=0, le=0.2, allow_inf_nan=False)
     stabilization_timeout_s: float = Field(default=30, ge=10, le=120, allow_inf_nan=False)
     ramp_timeout_s: float = Field(default=180, ge=30, le=600, allow_inf_nan=False)
+    # Minimum time at each frequency, counted from its FREQ command. Each
+    # transition record must cover L + 4 tau for dynamic identification; the
+    # static stability criteria alone can finish a point before that.
+    min_dwell_s: float = Field(default=20, ge=0, le=120, allow_inf_nan=False)
 
     @model_validator(mode='after')
     def validate_sequence(self):
@@ -153,7 +157,7 @@ class FanCharacteristicCalibrator:
                 configuration=config.model_dump(),
                 filter_hz=s['filter_hz'],
                 air_density=self.settings.air_density,
-                software_version='fan-calibration-v1',
+                software_version='fan-calibration-v2',
                 deployment_status='NOT_DEPLOYED',
                 version=1,
             )
@@ -216,6 +220,7 @@ class FanCharacteristicCalibrator:
                                 'pressure_pa',
                                 'temperature_c',
                                 'sample_seq',
+                                'sample_ms',
                                 'state',
                             )
                         },
@@ -278,7 +283,8 @@ class FanCharacteristicCalibrator:
                 self.message = 'Waiting for actual V20 frequency'
                 self.progress = 0
                 await self.client.command(f'FREQ {self.target:.3f}')
-                deadline = time.monotonic() + self.config.ramp_timeout_s
+                command_time = time.monotonic()
+                deadline = command_time + self.config.ramp_timeout_s
                 while True:
                     t, s = await self._next()
                     if self._tracks(s):
@@ -289,7 +295,7 @@ class FanCharacteristicCalibrator:
                 deadline = t + self.config.stabilization_timeout_s
                 point_deadline = t + 600
                 window = deque()
-                measure = []
+                measure = deque()
                 while True:
                     t, s = await self._next()
                     if t > deadline or t > point_deadline:
@@ -312,11 +318,27 @@ class FanCharacteristicCalibrator:
                         continue
                     if not measure:
                         self.state = 'MEASURING'
-                        deadline = t + self.config.average_s + 5
+                        deadline = max(t + self.config.average_s, command_time + self.config.min_dwell_s) + 5
                     measure.append((t, s))
+                    # While the minimum dwell runs, keep only the latest
+                    # averaging window, so the mean is the most settled one.
+                    while (
+                        len(measure) > self.config.min_samples
+                        and measure[-1][0] - measure[1][0] >= self.config.average_s
+                    ):
+                        measure.popleft()
                     elapsed = t - measure[0][0]
-                    self.progress = min(100, 100 * elapsed / self.config.average_s)
-                    if elapsed >= self.config.average_s and len(measure) >= self.config.min_samples:
+                    dwell = t - command_time
+                    self.progress = min(
+                        100,
+                        100 * elapsed / self.config.average_s,
+                        100 * dwell / self.config.min_dwell_s if self.config.min_dwell_s else 100,
+                    )
+                    if (
+                        elapsed >= self.config.average_s
+                        and len(measure) >= self.config.min_samples
+                        and dwell >= self.config.min_dwell_s
+                    ):
                         break
                 values = [s['pv'] for t, s in measure]
                 point = dict(
@@ -418,6 +440,7 @@ class FanCharacteristicCalibrator:
                     'pressure_pa',
                     'temperature_c',
                     'sample_seq',
+                    'sample_ms',
                     'state',
                     'valid',
                 ],
@@ -448,6 +471,7 @@ class FanCharacteristicCalibrator:
             'inverse_lookup.csv',
             'dynamics.json',
             'dynamic_transitions.csv',
+            'schedule.json',
         ):
             raise ValueError('Invalid calibration file')
         p = self.directory / identifier / name
@@ -461,7 +485,12 @@ class FanCharacteristicCalibrator:
             for p in sorted(self.directory.glob('*/calibration.json'), reverse=True)
         ]
 
-    async def _verify(self, crc, valid):
+    async def _verify(self, crc, valid, **expected):
+        """Wait until ESP32 telemetry reports the stored configuration.
+
+        ``expected`` adds STATUS keys that must match too (format 2:
+        version, model count, schedule validity and commissioning).
+        """
         await self.client.command('CAL_INFO')
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:
@@ -471,32 +500,155 @@ class FanCharacteristicCalibrator:
                 and s.get('cal_active') == valid
                 and s.get('cal_source') == ('CALIBRATED' if valid else 'DEFAULT')
                 and s.get('cal_crc') == crc
+                and all(s.get(key) == value for key, value in expected.items())
             ):
                 return
             await asyncio.sleep(0.05)
         raise ValueError('ESP32 activation telemetry was not verified')
 
+    def _run_metadata(self, identifier):
+        p = self.file(identifier)
+        meta = json.loads(p.read_text(encoding='utf-8'))
+        if meta.get('completion_status') != 'COMPLETED' or meta.get('version') != 1:
+            raise ValueError('Completed version 1 run required')
+        return p, meta
+
+    def _characteristic(self, identifier):
+        with self.file(identifier, 'characteristic.csv').open(encoding='utf-8') as f:
+            return [{k: float(v) for k, v in row.items()} for row in csv.DictReader(f)]
+
+    def schedule_candidate(self, identifier, lambda_s):
+        """Calculated (not approved) gain schedule for a completed run. Sends nothing."""
+        from .fan_dynamics import build_schedule
+
+        self._run_metadata(identifier)
+        dynamics = json.loads(self.file(identifier, 'dynamics.json').read_text(encoding='utf-8'))
+        return build_schedule(dynamics, self._characteristic(identifier), lambda_s)
+
+    def approved_schedule(self, identifier):
+        """The operator-approved schedule of a run, re-validated, or None."""
+        from .fan_dynamics import schedule_crc32
+
+        try:
+            p = self.file(identifier, 'schedule.json')
+        except ValueError:
+            return None
+        schedule = json.loads(p.read_text(encoding='utf-8'))
+        points = [(q['velocity_mmps'], q['frequency_mhz']) for q in schedule['points']]
+        crc = schedule_crc32(
+            points,
+            schedule['models'],
+            schedule['lambda_ms'],
+            schedule['range_min_mmps'],
+            schedule['range_max_mmps'],
+        )
+        if schedule.get('approval_status') != 'APPROVED' or crc != schedule.get('crc32'):
+            raise ValueError('Stored schedule CRC mismatch')
+        if points != lookup_points(self._characteristic(identifier)):
+            raise ValueError('Stored schedule does not match the run characteristic')
+        return schedule
+
+    def schedule_view(self, identifier, lambda_s):
+        """Candidate, approved and ESP32-active schedule information side by side.
+
+        "Active" comes only from ESP32 telemetry, never from HMI files.
+        """
+        try:
+            candidate = self.schedule_candidate(identifier, lambda_s)
+        except ValueError as ex:
+            candidate = dict(status='NO_SCHEDULE', message=str(ex))
+        approved = self.approved_schedule(identifier)
+        s = self.client.snapshot() if self.client else {}
+        active = {
+            key: s.get(key)
+            for key in (
+                'cal_valid',
+                'cal_version',
+                'cal_crc',
+                'cal_models',
+                'cal_lambda_ms',
+                'cal_range_min_mps',
+                'cal_range_max_mps',
+                'cal_schedule_valid',
+                'cal_commissioned',
+            )
+        }
+        active['matches_approved'] = bool(
+            approved and s.get('cal_version') == 2 and s.get('cal_crc') == approved['crc32']
+        )
+        return dict(candidate=candidate, approved=approved, active=active)
+
+    async def approve(self, identifier, lambda_s):
+        """Store the operator-approved candidate. Sends nothing to the ESP32."""
+        self.require_idle()
+        async with self.lock:
+            candidate = self.schedule_candidate(identifier, lambda_s)
+            if candidate['status'] != 'CANDIDATE':
+                raise ValueError(candidate['message'])
+            schedule = dict(
+                candidate,
+                run_id=identifier,
+                approval_status='APPROVED',
+                approved_at=datetime.now(UTC).isoformat(),
+                deployment_status='NOT_DEPLOYED',
+                commissioning_status='NOT_COMMISSIONED',
+            )
+            path = self.directory / identifier / 'schedule.json'
+            temporary = path.with_suffix('.tmp')
+            temporary.write_text(json.dumps(schedule, indent=2), encoding='utf-8')
+            temporary.replace(path)
+            return schedule
+
+    def _write_schedule(self, identifier, schedule):
+        path = self.file(identifier, 'schedule.json')
+        temporary = path.with_suffix('.tmp')
+        temporary.write_text(json.dumps(schedule, indent=2), encoding='utf-8')
+        temporary.replace(path)
+
     async def deploy(self, identifier):
         self.require_idle()
         async with self.lock:
             self.safe_ready()
-            p = self.file(identifier)
-            meta = json.loads(p.read_text(encoding='utf-8'))
-            if meta.get('completion_status') != 'COMPLETED' or meta.get('version') != 1:
-                raise ValueError('Completed version 1 run required')
-            with self.file(identifier, 'characteristic.csv').open(encoding='utf-8') as f:
-                lut = lookup_points([{k: float(v) for k, v in row.items()} for row in csv.DictReader(f)])
-            crc = crc32(lut)
-            if crc != meta.get('crc32'):
+            p, meta = self._run_metadata(identifier)
+            lut = lookup_points(self._characteristic(identifier))
+            if crc32(lut) != meta.get('crc32'):
                 raise ValueError('Stored CRC mismatch')
+            # An approved gain schedule is transferred as format 2; otherwise
+            # the static characteristic alone (format 1, no AUTO frequency PI).
+            schedule = self.approved_schedule(identifier)
             try:
-                await self.client.command(f'CAL_BEGIN 1 {len(lut)} {crc}')
+                if schedule is None:
+                    crc = crc32(lut)
+                    await self.client.command(f'CAL_BEGIN 1 {len(lut)} {crc}')
+                else:
+                    crc = schedule['crc32']
+                    await self.client.command(
+                        f"CAL_BEGIN 2 {len(lut)} {len(schedule['models'])} {schedule['lambda_ms']} "
+                        f"{schedule['range_min_mmps']} {schedule['range_max_mmps']} {crc}"
+                    )
                 for i, (v, hz) in enumerate(lut):
                     self.safe_ready()
                     await self.client.command(f'CAL_POINT {i} {v} {hz}')
+                for j, m in enumerate(schedule['models'] if schedule else []):
+                    self.safe_ready()
+                    await self.client.command(
+                        f"CAL_MODEL {j} {m['segment']} {m['gain_umps_per_hz']} {m['tau_ms']} {m['delay_ms']} "
+                        f"{m['fit_r2_permille']} {m['uncertainty_permille']} {m['delay_uncertainty_ms']}"
+                    )
                 self.safe_ready()
                 await self.client.command('CAL_COMMIT')
-                await self._verify(crc, 1)
+                if schedule is None:
+                    await self._verify(crc, 1)
+                else:
+                    # Every transfer leaves the configuration uncommissioned.
+                    await self._verify(
+                        crc,
+                        1,
+                        cal_version=2,
+                        cal_models=len(schedule['models']),
+                        cal_schedule_valid=1,
+                        cal_commissioned=0,
+                    )
             except Exception:
                 if self.client.fresh:
                     try:
@@ -504,9 +656,49 @@ class FanCharacteristicCalibrator:
                     except Exception:
                         pass
                 raise
-            meta.update(deployment_status='VERIFIED', deployed_at=datetime.now(timezone.utc).isoformat())
+            now = datetime.now(UTC).isoformat()
+            meta.update(
+                deployment_status='VERIFIED',
+                deployed_at=now,
+                deployed_format=1 if schedule is None else 2,
+                deployed_crc32=crc,
+            )
             p.write_text(json.dumps(meta, indent=2), encoding='utf-8')
+            if schedule is not None:
+                schedule.update(
+                    deployment_status='VERIFIED',
+                    deployed_at=now,
+                    commissioning_status='NOT_COMMISSIONED',
+                )
+                schedule.pop('commissioned_at', None)
+                self._write_schedule(identifier, schedule)
             return meta
+
+    async def commission(self, identifier, crc):
+        """Mark the active, approved schedule as hardware-commissioned.
+
+        Only after the commissioning tests in docs/control/GAIN-SCHEDULING.md
+        have passed. ``crc`` is the operator's explicit confirmation and must
+        equal both the approved schedule and the ESP32's active configuration.
+        """
+        self.require_idle()
+        async with self.lock:
+            s = self.safe_ready()
+            schedule = self.approved_schedule(identifier)
+            if schedule is None:
+                raise ValueError('No approved gain schedule for this run')
+            if crc != schedule['crc32']:
+                raise ValueError('Confirmation CRC does not match the approved schedule')
+            if s.get('cal_version') != 2 or s.get('cal_crc') != crc or s.get('cal_schedule_valid') != 1:
+                raise ValueError('The approved schedule is not the active ESP32 configuration')
+            await self.client.command(f'CAL_COMMISSION {crc}')
+            await self._verify(crc, 1, cal_version=2, cal_schedule_valid=1, cal_commissioned=1)
+            schedule.update(
+                commissioning_status='COMMISSIONED',
+                commissioned_at=datetime.now(UTC).isoformat(),
+            )
+            self._write_schedule(identifier, schedule)
+            return schedule
 
     async def reset(self):
         self.require_idle()

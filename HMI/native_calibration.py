@@ -39,6 +39,20 @@ FILES = (
     "inverse_lookup.csv",
     "dynamics.json",
     "dynamic_transitions.csv",
+    "schedule.json",
+)
+SCHEDULE_COLUMNS = (
+    "Operating m/s",
+    "K (m/s)/Hz",
+    "τ s",
+    "L s",
+    "R²",
+    "K/τ unc. %",
+    "L unc. s",
+    "Kp Hz/(m/s)",
+    "Ti s",
+    "Ki Hz/m",
+    "Schedule",
 )
 RUN_ID = re.compile(r"^[0-9]{8}T[0-9]{6}-[0-9a-f]{8}$")
 
@@ -49,6 +63,11 @@ def number(value, places=2):
         return f"{value:.{places}f}" if math.isfinite(value) else "—"
     except (TypeError, ValueError):
         return "—"
+
+
+def millimetres_text(value):
+    """mm/s integer (or None) as m/s text."""
+    return number(value / 1000, 2) if isinstance(value, (int, float)) else "—"
 
 
 class FanCharacteristicPlot(QWidget):
@@ -177,6 +196,68 @@ class DynamicResponsePlot(QWidget):
                     )
 
 
+class ScheduleGainPlot(QWidget):
+    """Kp and Ti versus scheduling airspeed at the identified operating points."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.gains = []
+        self.setMinimumHeight(260)
+
+    def set_gains(self, gains):
+        filtered = []
+        for row in gains or []:
+            try:
+                values = (float(row["airspeed_ms"]), float(row["kp_hz_per_mps"]), float(row["ti_s"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if all(math.isfinite(v) for v in values):
+                filtered.append(values)
+        if filtered != self.gains:
+            self.gains = filtered
+            self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        colors, graph = theme.current().colors, theme.current().graph
+        painter.setPen(QColor(colors.text_primary))
+        painter.drawText(12, 19, "Scheduled gains between the validated operating points (no extrapolation)")
+        if len(self.gains) < 2:
+            painter.setPen(QColor(colors.graph_axis_text))
+            painter.drawText(20, 60, "No valid candidate schedule")
+            return
+        low, high = self.gains[0][0], self.gains[-1][0]
+        span = max(high - low, 1e-6)
+        left, width = 64, max(10, self.width() - 90)
+        for top, height, column, label, color in (
+            (35, 85, 1, "Kp Hz/(m/s)", colors.graph_series[0]),
+            (150, 85, 2, "Ti s", colors.graph_series[1]),
+        ):
+            maximum = max(row[column] for row in self.gains) * 1.1
+            painter.setPen(QColor(colors.graph_axis_text))
+            painter.drawText(5, top + 12, f"{maximum:.2f}")
+            painter.drawText(5, top + height, "0")
+            painter.drawText(left + 6, top + 14, label)
+            painter.setPen(QPen(QColor(colors.graph_grid), graph.line_width_grid))
+            painter.drawRect(left, top, width, height)
+            coords = [
+                (left + (row[0] - low) / span * width, top + height - row[column] / maximum * height)
+                for row in self.gains
+            ]
+            painter.setPen(QPen(QColor(color), graph.line_width_primary))
+            for a, b in zip(coords, coords[1:], strict=False):
+                painter.drawLine(int(a[0]), int(a[1]), int(b[0]), int(b[1]))
+            painter.setBrush(QColor(color))
+            for x, y in coords:
+                painter.drawEllipse(int(x - 3), int(y - 3), 6, 6)
+        painter.setPen(QColor(colors.graph_axis_text))
+        painter.drawText(left, 240, f"{low:.2f}")
+        painter.drawText(left, 242, width, 18, Qt.AlignmentFlag.AlignHCenter, "Scheduling airspeed (m/s)")
+        painter.drawText(left, 242, width, 18, Qt.AlignmentFlag.AlignRight, f"{high:.2f}")
+
+
 class CalibrationPanel(QWidget):
     """Settings > Calibration. All control actions are backend API calls."""
 
@@ -188,6 +269,7 @@ class CalibrationPanel(QWidget):
         self._request_pending = False
         self._runs_pending = False
         self._last_results = None
+        self.schedule_view = {}
         self._build()
         self.refresh_runs()
 
@@ -235,6 +317,18 @@ class CalibrationPanel(QWidget):
         self.source_label.setWordWrap(True)
         status.addWidget(self.source_label)
 
+        controller = self._card(self.content, "Active ESP32 frequency controller")
+        controller.addWidget(
+            text_label(
+                "Reported by the ESP32. The ESP32 calculates these gains itself; the HMI never sends gains.",
+                "secondaryText",
+                wrap=True,
+            )
+        )
+        self.controller_label = QLabel("ESP32 status not yet verified")
+        self.controller_label.setWordWrap(True)
+        controller.addWidget(self.controller_label)
+
         configuration = self._card(self.content, "Measurement configuration")
         row = QHBoxLayout()
         self.start_hz = self._spin(row, "Start frequency", 0.001, 50, 10)
@@ -244,6 +338,7 @@ class CalibrationPanel(QWidget):
         row = QHBoxLayout()
         self.average_s = self._spin(row, "Average duration", 5, 60, 5)
         self.window_s = self._spin(row, "Stability window", 3, 30, 3)
+        self.min_dwell_s = self._spin(row, "Minimum dwell duration", 0, 120, 20)
         configuration.addLayout(row)
         filter_note = QLabel(
             "Pitot uses the current 1 Hz default pressure filter, or the "
@@ -316,7 +411,7 @@ class CalibrationPanel(QWidget):
         self.lambda_s.setValue(1.0)
         self.lambda_s.setSuffix(" s")
         self.lambda_s.editingFinished.connect(self.refresh_dynamics)
-        dynamics.addWidget(text_label("SIMC lambda (offline simulation only)", "fieldLabel"))
+        dynamics.addWidget(text_label("SIMC lambda (candidate tuning; stored on approval)", "fieldLabel"))
         dynamics.addWidget(self.lambda_s)
         self.transition_select = QComboBox()
         self.transition_select.currentIndexChanged.connect(self.show_dynamic_transition)
@@ -332,6 +427,39 @@ class CalibrationPanel(QWidget):
             button.clicked.connect(lambda checked=False, name=filename: self.download(name))
             row.addWidget(button)
         dynamics.addLayout(row)
+
+        schedule = self._card(self.content, "Gain schedule: candidate, approved and active")
+        schedule.addWidget(
+            text_label(
+                "Candidate: calculated from the selected run and lambda. Approved: stored on this HMI. "
+                "Active: reported by the ESP32. Transfer with Save & Activate; AUTO frequency control "
+                "stays blocked until the active schedule is commissioned.",
+                "secondaryText",
+                wrap=True,
+            )
+        )
+        self.schedule_label = QLabel("Select a completed run to calculate a candidate schedule")
+        self.schedule_label.setWordWrap(True)
+        schedule.addWidget(self.schedule_label)
+        self.schedule_table = QTableWidget(0, len(SCHEDULE_COLUMNS))
+        self.schedule_table.setHorizontalHeaderLabels(SCHEDULE_COLUMNS)
+        self.schedule_table.horizontalHeader().setStretchLastSection(True)
+        self.schedule_table.setMinimumHeight(220)
+        schedule.addWidget(self.schedule_table)
+        self.schedule_plot = ScheduleGainPlot(self)
+        schedule.addWidget(self.schedule_plot)
+        row = QHBoxLayout()
+        self.approve_button = QPushButton("Approve candidate schedule")
+        self.approve_button.clicked.connect(self.approve_schedule)
+        self.commission_button = QPushButton("Mark active schedule commissioned")
+        self.commission_button.clicked.connect(self.commission_schedule)
+        schedule_download = QPushButton("Schedule JSON")
+        schedule_download.clicked.connect(lambda checked=False: self.download("schedule.json"))
+        row.addWidget(self.approve_button)
+        row.addWidget(self.commission_button)
+        row.addWidget(schedule_download)
+        row.addStretch(1)
+        schedule.addLayout(row)
         self.history_detail = QLabel("No calibration runs loaded")
         self.history_detail.setWordWrap(True)
         history.addWidget(self.history_detail)
@@ -391,8 +519,10 @@ class CalibrationPanel(QWidget):
             ("step_hz", self.step_hz),
             ("average_s", self.average_s),
             ("window_s", self.window_s),
+            ("min_dwell_s", self.min_dwell_s),
         ):
-            spin.setValue(float(defaults[key]))
+            if key in defaults:  # An older backend may not report min_dwell_s.
+                spin.setValue(float(defaults[key]))
 
     def _configuration(self):
         return {
@@ -401,6 +531,7 @@ class CalibrationPanel(QWidget):
             "step_hz": self.step_hz.value(),
             "average_s": self.average_s.value(),
             "window_s": self.window_s.value(),
+            "min_dwell_s": self.min_dwell_s.value(),
         }
 
     def prepare(self):
@@ -517,10 +648,129 @@ class CalibrationPanel(QWidget):
                 self.transition_select.addItem(f"{number(item.get('target_hz'))} Hz · {item.get('status')}")
             self.transition_select.blockSignals(False)
             self.show_dynamic_transition()
+            self.show_schedule()
             if error:
                 self.dynamics_detail.setText("Dynamics unavailable for this historical run: " + str(error))
 
         self.hmi._get(f"calibration/fan/runs/{identifier}/dynamics?lambda_s={requested_lambda}", done)
+        self.refresh_schedule()
+
+    def refresh_schedule(self):
+        identifier = self.run_select.currentData()
+        if not identifier or not RUN_ID.fullmatch(identifier):
+            self.schedule_view = {}
+            self.show_schedule()
+            return
+        requested_lambda = self.lambda_s.value()
+
+        def done(data, error):
+            if self.run_select.currentData() != identifier or self.lambda_s.value() != requested_lambda:
+                return
+            self.schedule_view = data if not error and isinstance(data, dict) else {}
+            self.show_schedule(error)
+
+        self.hmi._get(f"calibration/fan/runs/{identifier}/schedule?lambda_s={requested_lambda}", done)
+
+    def show_schedule(self, error=None):
+        view = self.schedule_view or {}
+        candidate = view.get("candidate") or {}
+        approved = view.get("approved")
+        active = view.get("active") or {}
+        if error:
+            self.schedule_label.setText("Gain schedule unavailable: " + str(error))
+        else:
+            lines = [
+                f"Candidate: {candidate.get('status', '—')} · λ = {number(candidate.get('lambda_s'), 2)} s · "
+                f"range {millimetres_text(candidate.get('range_min_mmps'))}–"
+                f"{millimetres_text(candidate.get('range_max_mmps'))} m/s · "
+                f"CRC32 {candidate.get('crc32') or '—'}"
+                + (f" · {candidate.get('message')}" if candidate.get("status") != "CANDIDATE" else ""),
+                (
+                    f"Approved: YES · λ = {number(approved.get('lambda_s'), 2)} s · CRC32 {approved.get('crc32')} · "
+                    f"transfer {approved.get('deployment_status', '—')} · "
+                    f"commissioning {approved.get('commissioning_status', '—')}"
+                    if approved
+                    else "Approved: NO (nothing approved for this run)"
+                ),
+                "Active on ESP32: "
+                + (
+                    "THIS APPROVED SCHEDULE"
+                    if active.get("matches_approved")
+                    else f"another configuration (format {active.get('cal_version', '—')}, "
+                    f"CRC32 {active.get('cal_crc', '—')})"
+                )
+                + f" · commissioned {'YES' if active.get('cal_commissioned') == 1 else 'NO'}",
+            ]
+            self.schedule_label.setText("\n".join(lines))
+        transitions = {t.get("segment"): t for t in getattr(self, "dynamic_transitions", [])}
+        gains = {g["segment"]: g for g in candidate.get("gains", [])}
+        segments = candidate.get("segments", [])
+        self.schedule_table.setRowCount(len(segments))
+        for row, entry in enumerate(segments):
+            item = transitions.get(entry["segment"], {})
+            gain = gains.get(entry["segment"], {})
+            values = (
+                number(item.get("operating_airspeed_ms"), 2),
+                number(item.get("K_ms_per_hz"), 4),
+                number(item.get("tau_s"), 3),
+                number(item.get("L_s"), 3),
+                number(item.get("r2"), 3),
+                number(100 * item["relative_uncertainty"], 1) if item.get("relative_uncertainty") is not None else "—",
+                number(item.get("L_uncertainty_s"), 3),
+                number(gain.get("kp_hz_per_mps"), 4),
+                number(gain.get("ti_s"), 3),
+                number(gain.get("ki_hz_per_m"), 4),
+                "Included" if entry.get("included") else "Excluded: " + "; ".join(entry.get("reasons", [])),
+            )
+            for col, value in enumerate(values):
+                self.schedule_table.setItem(row, col, QTableWidgetItem(value))
+        self.schedule_plot.set_gains(candidate.get("gains", []))
+        self._update_controls()
+
+    def approve_schedule(self):
+        identifier = self.run_select.currentData()
+        candidate = (self.schedule_view or {}).get("candidate") or {}
+        if not identifier or candidate.get("status") != "CANDIDATE":
+            self._report("No valid candidate schedule to approve.")
+            return
+        result = QMessageBox.question(
+            self,
+            "Approve gain schedule",
+            f"Approve this candidate (λ = {candidate.get('lambda_s')} s, "
+            f"{len(candidate.get('models', []))} operating points, CRC32 {candidate.get('crc32')})?\n"
+            "Approval only stores it on the HMI; it is transferred with Save & Activate "
+            "and must still be commissioned on hardware.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if result == QMessageBox.StandardButton.Yes:
+            self._post(
+                f"runs/{quote(identifier, safe='')}/schedule/approve",
+                {"lambda_s": self.lambda_s.value()},
+                "Gain schedule approved on the HMI (not yet transferred)",
+            )
+
+    def commission_schedule(self):
+        identifier = self.run_select.currentData()
+        approved = (self.schedule_view or {}).get("approved") or {}
+        if not identifier or not approved or not (self.schedule_view.get("active") or {}).get("matches_approved"):
+            self._report("The approved schedule must be the active ESP32 configuration first.")
+            return
+        result = QMessageBox.warning(
+            self,
+            "Commission gain schedule",
+            f"Mark schedule CRC32 {approved.get('crc32')} as commissioned?\n\n"
+            "Only confirm after every commissioning test in docs/control/GAIN-SCHEDULING.md "
+            "passed on the real tunnel. This enables AUTO frequency control with this schedule.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if result == QMessageBox.StandardButton.Yes:
+            self._post(
+                f"runs/{quote(identifier, safe='')}/schedule/commission",
+                {"crc32": approved.get("crc32")},
+                "Gain schedule commissioned and verified on the ESP32",
+            )
 
     def show_dynamic_transition(self, *args):
         index = self.transition_select.currentIndex()
@@ -568,7 +818,7 @@ class CalibrationPanel(QWidget):
         active = bool(self.snapshot.get("active"))
         state = self.snapshot.get("state", "IDLE")
         disabled = active or self._request_pending
-        for spin in (self.start_hz, self.end_hz, self.step_hz, self.average_s, self.window_s):
+        for spin in (self.start_hz, self.end_hz, self.step_hz, self.average_s, self.window_s, self.min_dwell_s):
             spin.setEnabled(not disabled)
         self.prepare_button.setEnabled(not disabled)
         self.cancel_button.setEnabled(active and not self._request_pending)
@@ -581,6 +831,14 @@ class CalibrationPanel(QWidget):
                 selected.get("completion_status") == "COMPLETED"
                 or (not selected_id and state == "COMPLETED" and bool(self.snapshot.get("run_id")))
             )
+        )
+        view = getattr(self, "schedule_view", {}) or {}
+        self.approve_button.setEnabled(not disabled and (view.get("candidate") or {}).get("status") == "CANDIDATE")
+        self.commission_button.setEnabled(
+            not disabled
+            and bool(view.get("approved"))
+            and bool((view.get("active") or {}).get("matches_approved"))
+            and (view.get("active") or {}).get("cal_commissioned") != 1
         )
 
     def render(self, status):
@@ -609,6 +867,25 @@ class CalibrationPanel(QWidget):
             f"CRC32: {crc if crc is not None else '—'} · "
             f"Saved: {verified.get('timestamp', '—') if verified else 'unverified'}"
         )
+        if stale:
+            self.controller_label.setText("ESP32 disconnected or telemetry stale; controller state unknown.")
+        else:
+            self.controller_label.setText(
+                f"Gain schedule: {'VALID' if esp.get('cal_schedule_valid') == 1 else 'NOT AVAILABLE'} · "
+                f"commissioned: {'YES' if esp.get('cal_commissioned') == 1 else 'NO'} · "
+                f"{esp.get('cal_models', '—')} operating points · "
+                f"range {number(esp.get('cal_range_min_mps'), 2)}–{number(esp.get('cal_range_max_mps'), 2)} m/s · "
+                f"λ = {number((esp.get('cal_lambda_ms') or 0) / 1000, 2)} s\n"
+                f"Controller: {'ACTIVE' if esp.get('sched_active') == 1 else 'INACTIVE'} · "
+                f"{'IN RANGE' if esp.get('sched_in_range') == 1 else 'FEEDFORWARD ONLY (outside range)'} · "
+                f"scheduling point {number(esp.get('sched_airspeed_mps'), 2)} m/s\n"
+                f"Kp = {number(esp.get('kp_hz_per_mps'), 4)} Hz/(m/s) · "
+                f"Ki = {number(esp.get('ki_hz_per_m'), 4)} Hz/m · Ti = {number(esp.get('ti_s'), 3)} s\n"
+                f"Feedforward {number(esp.get('ff_hz'), 2)} Hz + PI {number(esp.get('pi_hz'), 2)} Hz → "
+                f"applied {number(esp.get('applied_hz'), 2)} Hz · actual V20 {number(esp.get('actual_hz'), 2)} Hz\n"
+                f"Integration held (anti-windup): {'YES' if esp.get('aw_held') == 1 else 'NO'} · "
+                f"command saturated: {'YES' if esp.get('cmd_saturated') == 1 else 'NO'}"
+            )
         state = status.get("state", "IDLE")
         index = status.get("index", 0)
         total = status.get("total", 0)

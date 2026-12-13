@@ -444,7 +444,7 @@ These need measurement or hardware confirmation before anything is changed.
 | S-12a | `SetpointCurve.h:27-31` | Curve state is `double`. The ESP32-S3 FPU is single precision, so every step uses software double arithmetic at 100 Hz. Likely acceptable (≈ tens of µs); justify or convert after measuring accuracy over a long segment |
 | S-12b | `PiProtocol.c:66`, `ControlTask.c:488` | Operating mode travels as `float` in `PiCommand.values[0]` and is cast back. Safe because the parser only produces 0 or 1, but type-unsafe |
 | S-12c | `PiProtocol.c:85`, `:96`; `PiCommunicationTask.c:159`, `:180`; `PressureSensors.c:107` | SETPOINT and FILTER ranges are validated three times with literal limits (`1000`, `0.1f`, `10.0f`) |
-| S-12d | `ControlTask.c:473`, `PiCommunicationTask.c:133`, `TorqueModel.c:219`, `FrequencyModel.c:77` | Literal `0.2f` Hz "stopped" and tracking tolerances, unrelated to `STOP_CONFIRM_HZ` (0.1 Hz) |
+| S-12d | `ControlTask.c:473`, `PiCommunicationTask.c:133`, `TorqueModel.c:219`, `FrequencyModel.c:77` | Literal `0.2f` Hz "stopped" and tracking tolerances, unrelated to `STOP_CONFIRM_HZ` (0.1 Hz). Partly resolved: the frequency tracking tolerance is now `AUTO_TRACKING_TOLERANCE_HZ` (gain-scheduling change); `TorqueModel.c` and the stopped tolerances still use literals |
 | S-12e | `FanCalibration.c:122-141` | Gate acquisition polls 20 × 5 ms; acceptable but undocumented timing |
 | S-12f | `HMI/main.py:411-413` | HMI refuses remote STOP ("exclusively the physical pushbutton") while the firmware accepts `STOP` and treats it as safe. A remote STOP only ever reduces energy; consider allowing it |
 | S-12g | `InputHandlerTask.c:148-150` | Lamp colours come from `telemetry` without an age check; if ControlTask stalls the lamps keep the last state (DO1 is unaffected because it checks `motor_requests` age) |
@@ -461,6 +461,7 @@ No safety behaviour may change without explicit approval. These items are for Ro
 - **Problem:** The comments say "Bench release requested by operator, motor disconnected (2026-11-08). Physical installation validation remains outstanding." Anyone who builds and flashes `main` gets a firmware that permits RUN. The frequency-model flags claim "validated/commissioned" for a model with gain 0 (AUTO is still blocked by the gain check, so the flags are only misleading).
 - **Proposal (needs approval):** Keep the safe defaults (0) in `AppConfig.h` and add a separate PlatformIO environment, e.g. `[env:waveshare_s3_bench]`, that sets the bench overrides through `build_flags`. Set `FREQUENCY_MODEL_VALIDATED/COMMISSIONED` to 0 until identification is done.
 - **Impact:** A default build would no longer allow RUN until the bench environment is chosen explicitly. That is a behaviour change of the delivered binary, which is why it is a decision.
+- **Update (gain scheduling):** the `FREQUENCY_MODEL_*` flags and constants no longer exist. Frequency AUTO is now gated by the commissioning record stored with the gain schedule in NVS (bound to its CRC, cleared by every upload), see `docs/control/GAIN-SCHEDULING.md`. The safety and V20 flags above are unchanged and still need this decision.
 
 ### SA-02 Positive findings (keep)
 
