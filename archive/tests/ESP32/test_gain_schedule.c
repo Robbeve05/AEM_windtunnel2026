@@ -390,7 +390,7 @@ static void test_bumpless_crossing(void)
     for (float r = lo; r <= hi; r += 0.005f)
     {
         o = step(&c, r, r - 0.02f, false, 0);
-        assert(o.in_range && fabsf(o.tracking_error_hz) < 0.01f); /* unit delay only */
+        assert(o.in_range && fabsf(o.tracking_error_hz) < 1e-6f); /* unsaturated: TR = f_PI */
         assert(fabsf(o.command.frequency_hz - previous.command.frequency_hz) < 0.02f);
         assert(fabsf(o.correction_hz - previous.correction_hz) < 0.002f);
         assert(c.integral_hz > previous_integral);
@@ -508,33 +508,44 @@ static void test_saturation_and_tracking(void)
     near(o.command.requested_frequency_hz,
          FREQUENCY_MIN_RUNNING_HZ + o.gains.ki_hz_per_m * o.error_mps / kt, 0.01f);
     step_min_hz = 0;
-    /* Unit delay: the tracking signal of a cycle is f_actual - f_ff of the
-     * previous cycle; the first cycle after a reset has none. */
+    /* Tustin, no unit delay: the tracking signal of a sample is f_actual -
+     * f_ff of the same sample, from the first sample after a reset on. */
     FrequencyModel_ResetController(&c);
     const float mid = 20;
     o = step(&c, mid, mid, true, 23);
-    assert(o.tracking_source == FREQUENCY_TRACKING_NONE && o.tracking_rate_hz_per_s == 0);
-    const float ff_first = o.command.feedforward_hz;
-    o = step(&c, mid, mid, true, 0);
     assert(o.tracking_source == FREQUENCY_TRACKING_ACTUAL);
-    near(o.tracking_signal_hz, 23 - ff_first, 1e-5f);
-    /* Stale or invalid feedback: the limited command of the previous cycle
-     * is tracked (saturation-only fallback); unsaturated that is f_PI itself. */
-    const float pi_previous = o.correction_hz;
+    near(o.tracking_signal_hz, 23 - o.command.feedforward_hz, 1e-5f);
+    near(o.tracking_rate_hz_per_s, kt * (o.tracking_signal_hz - o.correction_hz), 1e-5f);
+    /* One Tustin step from I = S = 0, e = 0: I = h Kt TR / (1 + h Kt). */
+    const float h = 0.5f * schedule.sample_s;
+    near(o.integral_hz, h * kt * o.tracking_signal_hz / (1 + h * kt), 1e-6f);
+    o = step(&c, mid, mid, true, 30);
+    near(o.tracking_signal_hz, 30 - o.command.feedforward_hz, 1e-5f);
+    /* Stale or invalid feedback: the limited command of the same sample is
+     * tracked (saturation-only fallback); unsaturated that is f_PI itself. */
     o = step(&c, mid, mid, false, 1000);
-    assert(o.tracking_source == FREQUENCY_TRACKING_ACTUAL); /* previous cycle was fresh */
+    assert(o.tracking_source == FREQUENCY_TRACKING_COMMAND);
+    assert(!o.command.saturated && o.tracking_error_hz == 0 && o.tracking_rate_hz_per_s == 0);
     o = step(&c, mid, mid, true, NAN);
     assert(o.tracking_source == FREQUENCY_TRACKING_COMMAND);
-    o = step(&c, mid, mid, false, 0);
+    o = step(&c, mid, mid, true, -1);
     assert(o.tracking_source == FREQUENCY_TRACKING_COMMAND);
-    (void)pi_previous;
+    /* Saturated fallback: TR = limit - f_ff and the solution stays saturated
+     * at that limit (consistent implicit solution). */
+    FrequencyModel_ResetController(&c);
+    for (int n = 0; n < 3000; n++)
+        o = step(&c, mid, 0.5f * mid, false, 0);
+    assert(o.command.saturated && o.command.frequency_hz == MAX_HZ);
+    near(o.tracking_signal_hz, MAX_HZ - o.command.feedforward_hz, 1e-4f);
+    assert(o.command.requested_frequency_hz > MAX_HZ);
+    near(o.command.requested_frequency_hz, MAX_HZ + o.gains.ki_hz_per_m * o.error_mps / kt, 0.01f);
     /* Sensor failure: non-finite or negative measurement is refused. */
     FrequencyStepOutput dummy;
     assert(!FrequencyModel_Step(&c, &schedule, 0, MAX_HZ, mid, NAN, true, 10, &dummy));
     assert(!FrequencyModel_Step(&c, &schedule, 0, MAX_HZ, mid, -1, true, 10, &dummy));
     assert(!FrequencyModel_Step(&c, &schedule, 0, MAX_HZ, INFINITY, 10, true, 10, &dummy));
     puts("PASS tracking anti-windup at upper and lower saturation (bounded integral, fast "
-         "recovery), unit-delayed tracking signal, stale/invalid feedback fallback, invalid "
+         "recovery), Tustin tracking of the same sample, stale/invalid feedback fallback, invalid "
          "Pitot values refused");
 }
 

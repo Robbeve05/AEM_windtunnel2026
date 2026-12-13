@@ -378,7 +378,8 @@ _Static_assert(FREQUENCY_MODEL_KP_SCALE > 0.0f && FREQUENCY_MODEL_KI_SCALE > 0.0
 
 // [s, adjustable] Tracking time constant Tt_aw of the tracking anti-windup
 // (Simulink Tt_aw); Kt = 1/Tt. The integrator input is
-// Ki e + Kt (z^-1{f_actual - f_ff} - f_PI) (FrequencyModel_Step).
+// Ki e + Kt ((f_actual - f_ff) - f_PI), discretised with Tustin
+// (FrequencyModel_Step).
 #define AUTO_TRACKING_TIME_S 1.0f
 
 // [ms, adjustable] Oldest actual V20 frequency used as tracking signal. The
@@ -509,7 +510,8 @@ _Static_assert(AUTO_TRACKING_FEEDBACK_MAX_AGE_MS <= MOTOR_STATUS_TIMEOUT_MS,
 // pressure; increasing responds faster but passes more noise. 1.59 Hz is a
 // 0.1 s time constant, the windspeed filter of the tested Simulink model
 // (tau_wind_filter); small-signal, a first-order filter on pressure gives the
-// same time constant on airspeed. Must equal the HMI filter_cutoff_hz.
+// same time constant on airspeed. Discretised with Tustin on the real sample
+// interval (PressureSensors.c). Must equal the HMI filter_cutoff_hz.
 #define PITOT_FILTER_HZ 1.59f
 
 // [Pa, adjustable] Near-zero pressure deadband; increasing suppresses more

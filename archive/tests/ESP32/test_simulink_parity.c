@@ -5,9 +5,16 @@
  * (SetpointCurve + FrequencyModel_Step) with an independent double-precision
  * implementation of the tested Simulink model (Windtunnel_parameters.m and the
  * controller diagram): quintic SetpointCurve, three 1-D lookup tables with
- * linear interpolation and clipping, external-gain parallel PI(z) with
- * trapezoidal integration and signal tracking, 1/z in the tracking path
- * (f_actual - f_ff), saturation.
+ * linear interpolation and clipping, external-gain parallel PI with signal
+ * tracking (f_actual - f_ff), saturation.
+ *
+ * The Simulink PI is continuous (analog). The firmware discretises it with
+ * Tustin. Two references run beside the firmware:
+ *  - "Tustin": the continuous PI discretised independently with Tustin in
+ *    double precision. Exact parity is expected (float rounding only).
+ *  - "analog": the continuous PI integrated with 100 RK4 sub-steps per 10 ms
+ *    sample on linearly interpolated inputs. The difference is the Tustin
+ *    discretisation error; it is reported and bounded.
  *
  * Both controllers receive identical inputs every 10 ms (requested windspeed,
  * measured windspeed, actual V20 frequency). The plant is driven by the
@@ -164,8 +171,10 @@ typedef struct
     double v_bp[FAN_CAL_MAX_MODELS], kp_bp[FAN_CAL_MAX_MODELS], ki_bp[FAN_CAL_MAX_MODELS];
     unsigned n_bp;
     double ff_x[POINTS + 1], ff_y[POINTS + 1];
-    /* PI(z): trapezoidal integrator output and previous input; 1/z tracking */
-    double integral, previous_input, tracking_delayed;
+    /* Tustin PI: integrator output and previous integrator input */
+    double integral, previous_input;
+    /* Analog PI: integrator state and previous sample inputs */
+    double analog_integral, prev_e, prev_kp, prev_ki, prev_tr;
     int samples;
     double u_min, u_max;
 } Reference;
@@ -233,13 +242,50 @@ static double reference_curve(Reference *r, double v_requested)
     return r->v_current;
 }
 
-/* One sample of the Simulink controller. Discrete PI(z), parallel form,
- * external gains, trapezoidal integrator, tracking mode with gain Kt:
- *   x[k] = Ki e[k] + Kt (TR[k] - u[k]),  u[k] = Kp e[k] + I[k],
- *   I[k] = I[k-1] + Ts/2 (x[k] + x[k-1]),
- * solved for x[k] (algebraic loop through the trapezoidal feedthrough). */
+/* dI/dt of the analog PI at fraction q of the sample interval, inputs
+ * linearly interpolated between the previous and the current sample. */
+static double analog_rate(const Reference *r, double q, double integral, double e, double kp,
+                          double ki, double tr, double kt)
+{
+    const double ei = r->prev_e + q * (e - r->prev_e);
+    const double kpi = r->prev_kp + q * (kp - r->prev_kp);
+    const double kii = r->prev_ki + q * (ki - r->prev_ki);
+    const double tri = r->prev_tr + q * (tr - r->prev_tr);
+    return kii * ei + kt * (tri - kpi * ei - integral);
+}
+
+static double analog_integrate(Reference *r, double e, double kp, double ki, double tr,
+                               double kt)
+{
+    if (!r->samples)
+        return r->analog_integral; /* first sample: no previous interval */
+    enum
+    {
+        SUBSTEPS = 100
+    };
+    const double dt = TS / SUBSTEPS;
+    double x = r->analog_integral;
+    for (int n = 0; n < SUBSTEPS; n++)
+    {
+        const double q0 = (double)n / SUBSTEPS, q1 = (n + 1.0) / SUBSTEPS, qm = (q0 + q1) / 2;
+        const double k1 = analog_rate(r, q0, x, e, kp, ki, tr, kt);
+        const double k2 = analog_rate(r, qm, x + dt / 2 * k1, e, kp, ki, tr, kt);
+        const double k3 = analog_rate(r, qm, x + dt / 2 * k2, e, kp, ki, tr, kt);
+        const double k4 = analog_rate(r, q1, x + dt * k3, e, kp, ki, tr, kt);
+        x += dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
+    }
+    return x;
+}
+
+/* One sample of the Simulink controller. Continuous PI, parallel form,
+ * external gains, tracking mode with gain Kt:
+ *   dI/dt = Ki e + Kt (TR - u),  u = Kp e + I,  TR = f_actual - f_ff,
+ * discretised with Tustin:
+ *   x[k] = Ki e[k] + Kt (TR[k] - u[k]),  I[k] = I[k-1] + Ts/2 (x[k] + x[k-1]),
+ * solved for x[k] (direct feedthrough of the trapezoid). The analog
+ * integral is returned in *analog_i. */
 static Signals reference_step(Reference *r, double v_requested, double y, double f_actual,
-                              bool track)
+                              bool track, double *analog_i)
 {
     Signals s = {.v_ref = reference_curve(r, v_requested)};
     s.ff = lut(r->ff_x, r->ff_y, POINTS + 1, s.v_ref);
@@ -248,10 +294,12 @@ static Signals reference_step(Reference *r, double v_requested, double y, double
     const double e = s.v_ref - y;
     const double kt = track ? 1.0 / AUTO_TRACKING_TIME_S : 0.0;
     const double h = TS / 2;
+    const double tr = f_actual - s.ff;
     const double previous = r->samples ? r->previous_input : 0.0;
+    *analog_i = r->analog_integral = analog_integrate(r, e, s.kp, s.ki, tr, kt);
+    r->prev_e = e, r->prev_kp = s.kp, r->prev_ki = s.ki, r->prev_tr = tr;
     const double x =
-        (s.ki * e + kt * (r->tracking_delayed - s.kp * e - r->integral - h * previous)) /
-        (1 + kt * h);
+        (s.ki * e + kt * (tr - s.kp * e - r->integral - h * previous)) / (1 + kt * h);
     r->integral += h * (x + previous);
     r->previous_input = x;
     r->samples++;
@@ -260,9 +308,7 @@ static Signals reference_step(Reference *r, double v_requested, double y, double
     s.pi = s.p + s.i;
     s.raw = s.ff + s.pi;
     s.cmd = fmin(r->u_max, fmax(r->u_min, s.raw));
-    s.tracking_error = track ? r->tracking_delayed - s.pi : 0.0;
-    /* 1/z: f_actual - f_ff of this sample is next sample's tracking input. */
-    r->tracking_delayed = f_actual - s.ff;
+    s.tracking_error = track ? tr - s.pi : 0.0;
     return s;
 }
 
@@ -359,7 +405,7 @@ static void test_in_range_parity(const FanCalibrationData *d, const FrequencySch
         p.history[i] = ff0;
     const double requests[] = {20, 30, 20, 35, 10, 25};
     MaxDiff m = {0};
-    double overshoot = 0;
+    double overshoot = 0, analog_di = 0, analog_dcmd = 0;
     for (unsigned t = 0; t < sizeof(requests) / sizeof(requests[0]); t++)
     {
         for (int n = 0; n < 5000; n++)
@@ -373,8 +419,13 @@ static void test_in_range_parity(const FanCalibrationData *d, const FrequencySch
             assert(FrequencyModel_Step(&c, s, FREQUENCY_MIN_RUNNING_HZ, FREQUENCY_MAX_RUNNING_HZ,
                                        v_ref, (float)y, true, (float)actual, &o));
             assert(o.in_range);
-            const Signals r = reference_step(&ref, requests[t], y, actual, p.k > 0);
+            double analog_i;
+            const Signals r = reference_step(&ref, requests[t], y, actual, true, &analog_i);
             diff(&m, &r, v_ref, &o);
+            analog_di = fmax(analog_di, fabs(analog_i - o.integral_hz));
+            const double analog_cmd =
+                fmin(ref.u_max, fmax(ref.u_min, r.ff + r.p + analog_i));
+            analog_dcmd = fmax(analog_dcmd, fabs(analog_cmd - o.command.frequency_hz));
             plant_step(&p, o.command.frequency_hz);
             if (t && requests[t] > requests[t - 1])
                 overshoot = fmax(overshoot, p.airspeed - requests[t]);
@@ -385,11 +436,15 @@ static void test_in_range_parity(const FanCalibrationData *d, const FrequencySch
     }
     print_diff("A (in range)", &m);
     printf("A overshoot on rising requests: %.3f m/s\n", overshoot);
+    /* Tustin vs the analog Simulink PI on the same sampled signals. */
+    printf("A max |analog - firmware (Tustin)|: I %.2e Hz, f_cmd %.2e Hz\n", analog_di,
+           analog_dcmd);
+    assert(analog_di < 0.01 && analog_dcmd < 0.01);
     /* Exact parity up to float rounding and the float SetpointCurve. */
     assert(m.v_ref < 1e-4 && m.ff < 1e-3 && m.kp < 1e-4 && m.ki < 1e-4);
     assert(m.p < 2e-3 && m.i < 2e-3 && m.pi < 2e-3 && m.tracking < 2e-3 && m.cmd < 2e-3);
-    puts("PASS firmware equals the Simulink controller in range (reference, feedforward, Kp, "
-         "Ki, P, I, tracking, command)");
+    puts("PASS firmware equals the Tustin-discretised Simulink controller in range (reference, "
+         "feedforward, Kp, Ki, P, I, tracking, command) and stays within 0.01 Hz of the analog PI");
 }
 
 /* Scenario B: 10/20/30/40 m/s from start-up and back. The firmware starts
@@ -430,7 +485,8 @@ static void test_full_sequence(const FanCalibrationData *d, const FrequencySched
                                        v_ref, (float)y, true, (float)actual, &o));
             assert(o.command.frequency_hz >= FREQUENCY_MIN_RUNNING_HZ &&
                    o.command.frequency_hz <= FREQUENCY_MAX_RUNNING_HZ);
-            const Signals r = reference_step(&ref, requests[t], y, actual, p.k > 0);
+            double analog_i;
+            const Signals r = reference_step(&ref, requests[t], y, actual, true, &analog_i);
             diff(&all, &r, v_ref, &o);
             if (t < 3)
                 before_limit_ref = fmax(before_limit_ref, fabs(r.v_ref - v_ref));

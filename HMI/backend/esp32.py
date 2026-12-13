@@ -48,7 +48,7 @@ FLOATS = {
     "freq_min_hz",
     "freq_max_hz",
     # Simulink-aligned PI diagnostics: control error, P and I contributions,
-    # unit-delayed tracking signal, tracking error and integrator rate.
+    # tracking signal of the sample, tracking error and integrator rate.
     "err_mps",
     "p_hz",
     "i_hz",

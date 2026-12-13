@@ -41,7 +41,7 @@ static PitotDiagnostics diagnostics;
 static float filter_hz = PITOT_FILTER_HZ;
 static uint32_t error_count, sequence_count;
 static bool pitot_communication_ok;
-static float zero_pressure, filtered_pressure, pressure_pa, temperature_c;
+static float zero_pressure, filtered_pressure, previous_corrected_pa, pressure_pa, temperature_c;
 static double zero_sum;
 static uint32_t zero_samples, samples_in_window;
 static float window_pressure, window_temperature;
@@ -257,14 +257,22 @@ bool PressureSensors_PitotStep(PitotSample *out)
         {
             const float corrected = raw_average - zero_pressure;
             const int64_t now = esp_timer_get_time();
-            if (!previous_us)
+            /* First-order low-pass 1/(tau s + 1), discretised with Tustin
+             * (bilinear) on the actual sample interval dt:
+             *   y[k] = (dt (x[k] + x[k-1]) + (2 tau - dt) y[k-1]) / (2 tau + dt).
+             * Stable for every dt > 0. The first sample (and every sample after
+             * an invalid read, see ResetAveraging) seeds the filter. */
+            const float tau_s = 1.0f / (6.283185307f * PressureSensors_FilterHz());
+            const float dt = (float)(now - previous_us) / 1000000.0f;
+            if (!previous_us || !(dt > 0.0f))
                 filtered_pressure = corrected;
             else
             {
-                const float dt = (float)(now - previous_us) / 1000000.0f;
-                const float alpha = 1.0f - expf(-6.283185307f * PressureSensors_FilterHz() * dt);
-                filtered_pressure += alpha * (corrected - filtered_pressure);
+                filtered_pressure = (dt * (corrected + previous_corrected_pa) +
+                                     (2.0f * tau_s - dt) * filtered_pressure) /
+                                    (2.0f * tau_s + dt);
             }
+            previous_corrected_pa = corrected;
             previous_us = now;
             pressure_pa = fabsf(filtered_pressure) < PITOT_DEADBAND_PA ? 0.0f : filtered_pressure;
             accepted = true;

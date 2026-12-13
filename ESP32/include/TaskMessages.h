@@ -201,7 +201,7 @@ typedef struct
     float error_mps;      /* v_ref - v_measured, zero out of range. */
     float proportional_hz; /* Kp e */
     float integral_hz;     /* I */
-    float tracking_signal_hz;     /* Unit-delayed f_track - f_ff. */
+    float tracking_signal_hz;     /* f_track - f_ff of this sample (TR). */
     float tracking_error_hz;      /* Tracking signal - f_PI. */
     float tracking_rate_hz_per_s; /* Kt x tracking error (integrator input). */
     uint32_t v20_feedback_age_ms; /* Age of the actual V20 frequency used. */

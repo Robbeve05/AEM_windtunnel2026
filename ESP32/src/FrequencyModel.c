@@ -369,20 +369,53 @@ bool FrequencyModel_Step(FrequencyController *c, const FrequencySchedule *s, flo
             c->integral_hz = c->correction_hz - kp * e;
             c->integrator_state_hz = c->integral_hz;
         }
-        /* Trapezoidal integrator y[k] = S[k-1] + Ts/2 x[k], S[k] = y[k] + Ts/2 x[k]
-         * with x = Ki e + Kt (TR - Kp e - y): the algebraic loop through the
-         * tracking feedback is solved exactly. Ki[k-1] e[k-1] enters through
-         * S[k-1], so a gain change never resets or re-weights the integral. */
-        const bool tracking = c->tracking_source != FREQUENCY_TRACKING_NONE;
-        const float kt = tracking ? 1.0f / AUTO_TRACKING_TIME_S : 0.0f;
-        const float forcing = ki * e + kt * (c->tracking_hz - kp * e);
-        const float integral =
-            (c->integrator_state_hz + half_sample_s * forcing) / (1.0f + half_sample_s * kt);
+        /* Tustin (bilinear) discretisation of the continuous Simulink PI
+         *   dI/dt = Ki e + Kt (TR - f_PI),  f_PI = Kp e + I,  Kt = 1/Tt,
+         * with the tracking signal TR of this sample (no unit delay):
+         *   I[k] = S[k-1] + Ts/2 x[k],  S[k] = I[k] + Ts/2 x[k],
+         *   x[k] = Ki[k] e[k] + Kt (TR[k] - Kp[k] e[k] - I[k]).
+         * The implicit I[k] (direct feedthrough of the trapezoid) is solved
+         * exactly. Ki[k-1] e[k-1] enters through S[k-1], so a gain change
+         * never resets or re-weights the integral. */
+        const float kt = 1.0f / AUTO_TRACKING_TIME_S;
+        const bool use_actual = fresh && isfinite(actual_hz) && actual_hz >= 0;
+        float tracking_hz;
+        float integral;
+        if (use_actual)
+        {
+            /* TR = f_actual - f_ff: measured, so not part of the loop. */
+            tracking_hz = actual_hz - feedforward_hz;
+            integral = (c->integrator_state_hz +
+                        half_sample_s * (ki * e + kt * (tracking_hz - kp * e))) /
+                       (1.0f + half_sample_s * kt);
+        }
+        else
+        {
+            /* Fallback TR = f_cmd - f_ff = sat(f_ff + f_PI) - f_ff depends on
+             * I[k]. Unsaturated, TR = f_PI and the tracking term is zero.
+             * Saturated, TR is the constant limit - f_ff; the tracking term
+             * then moves f_PI towards it, so the solution stays saturated at
+             * the same limit (consistent piecewise-linear solution). */
+            integral = c->integrator_state_hz + half_sample_s * ki * e;
+            const float raw = feedforward_hz + kp * e + integral;
+            const float limited = fminf(max_hz, fmaxf(min_hz, raw));
+            tracking_hz = limited - feedforward_hz;
+            if (raw != limited)
+            {
+                integral = (c->integrator_state_hz +
+                            half_sample_s * (ki * e + kt * (tracking_hz - kp * e))) /
+                           (1.0f + half_sample_s * kt);
+            }
+            else
+            {
+                tracking_hz = kp * e + integral;
+            }
+        }
         const float pi = kp * e + integral;
-        const float rate = tracking ? kt * (c->tracking_hz - pi) : 0.0f;
+        const float rate = kt * (tracking_hz - pi);
         const float input = ki * e + rate;
         const float state = integral + half_sample_s * input;
-        if (!isfinite(integral) || !isfinite(pi) || !isfinite(state) ||
+        if (!isfinite(tracking_hz) || !isfinite(integral) || !isfinite(pi) || !isfinite(state) ||
             !FrequencyModel_Command(min_hz, max_hz, feedforward_hz, pi, &result.command))
         {
             return false;
@@ -394,9 +427,10 @@ bool FrequencyModel_Step(FrequencyController *c, const FrequencySchedule *s, flo
         result.error_mps = e;
         result.proportional_hz = kp * e;
         result.integral_hz = integral;
-        result.tracking_source = c->tracking_source;
-        result.tracking_signal_hz = tracking ? c->tracking_hz : 0.0f;
-        result.tracking_error_hz = tracking ? c->tracking_hz - pi : 0.0f;
+        result.tracking_source =
+            use_actual ? FREQUENCY_TRACKING_ACTUAL : FREQUENCY_TRACKING_COMMAND;
+        result.tracking_signal_hz = tracking_hz;
+        result.tracking_error_hz = tracking_hz - pi;
         result.tracking_rate_hz_per_s = rate;
     }
     else
@@ -420,12 +454,6 @@ bool FrequencyModel_Step(FrequencyController *c, const FrequencySchedule *s, flo
             return false;
         }
     }
-    /* Unit delay of the tracking path: f_track - f_ff of this cycle is used
-     * in the next one. Fresh actual V20 frequency, otherwise the limited
-     * command (saturation-only fallback); never a stale or invalid value. */
-    const bool use_actual = fresh && isfinite(actual_hz) && actual_hz >= 0;
-    c->tracking_source = use_actual ? FREQUENCY_TRACKING_ACTUAL : FREQUENCY_TRACKING_COMMAND;
-    c->tracking_hz = (use_actual ? actual_hz : result.command.frequency_hz) - feedforward_hz;
     c->previous_reference_mps = r;
     c->reference_valid = true;
     result.correction_hz = c->correction_hz;

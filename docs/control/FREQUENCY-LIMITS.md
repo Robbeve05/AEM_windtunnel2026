@@ -109,7 +109,7 @@ tolerance were removed. The integrator now follows the Simulink tracking law
 
 ```text
 dI/dt = Ki·e + Kt·(TR − f_PI),   Kt = 1 / AUTO_TRACKING_TIME_S
-TR    = f_actual − f_ff (fresh V20 status, age ≤ 250 ms), otherwise f_cmd − f_ff, one cycle delayed
+TR    = f_actual − f_ff (fresh V20 status, age ≤ 250 ms), otherwise f_cmd − f_ff, same sample (Tustin)
 ```
 
 - Stale or invalid Modbus feedback falls back to the limited command: then the

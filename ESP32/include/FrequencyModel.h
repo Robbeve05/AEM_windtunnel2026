@@ -100,7 +100,7 @@ typedef struct
 /* Source of the anti-windup tracking signal used in a cycle. */
 typedef enum
 {
-    FREQUENCY_TRACKING_NONE,    /* No previous cycle (engagement, reset). */
+    FREQUENCY_TRACKING_NONE,    /* No PI this cycle (outside the range). */
     FREQUENCY_TRACKING_ACTUAL,  /* Fresh, valid actual V20 frequency. */
     FREQUENCY_TRACKING_COMMAND  /* Fallback: limited command (saturation only). */
 } FrequencyTrackingSource;
@@ -116,8 +116,6 @@ typedef struct
     float previous_reference_mps;
     float integral_hz;         /* I[k], trapezoidal integrator output. */
     float integrator_state_hz; /* S[k] = I[k] + Ts/2 x[k] (trapezoidal state). */
-    float tracking_hz;         /* Unit-delayed tracking signal f_track - f_ff. */
-    FrequencyTrackingSource tracking_source;
 } FrequencyController;
 
 typedef struct
@@ -131,7 +129,7 @@ typedef struct
     FrequencyGains gains;     /* Zero when out of range. */
     bool in_range;
     FrequencyTrackingSource tracking_source;
-    float tracking_signal_hz; /* Unit-delayed f_track - f_ff used this cycle. */
+    float tracking_signal_hz; /* f_track - f_ff of this sample (TR). */
     float tracking_error_hz;  /* tracking signal - f_PI. */
     float tracking_rate_hz_per_s; /* Kt (tracking signal - f_PI), integrator input. */
 } FrequencyStepOutput;

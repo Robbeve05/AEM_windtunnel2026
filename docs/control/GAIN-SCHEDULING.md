@@ -22,7 +22,7 @@ Hz/m, Ti, τ, L and λ in s, K in (m/s)/Hz.
   and clipped at the first and last point. Outside the identified range there
   is no PI feedback at all.
 - Anti-windup is Simulink-style tracking (back-calculation with `Tt = 1 s` on
-  the unit-delayed `f_actual − f_ff`). Conditional integration was removed
+  `f_actual − f_ff` of the same sample, Tustin-discretised). Conditional integration was removed
   from the frequency path. See [SIMULINK-ALIGNMENT.md](SIMULINK-ALIGNMENT.md).
 - The ESP32 owns the schedule. The Raspberry Pi identifies candidates offline,
   lets the operator approve one, transfers the identified model parameters

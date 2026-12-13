@@ -100,11 +100,17 @@ int main(void)
     PressureSensors_GetPitotDiagnostics(&d);
     assert(fabsf(d.pitot_filtered_pressure_pa - d.pitot_corrected_pressure_pa) < 1);
     float previous = d.pitot_filtered_pressure_pa;
+    const float previous_input = d.pitot_corrected_pressure_pa;
+    pitot_count = 8092; /* input step, so the check is not trivially steady */
     now += 10000;
     PressureSensors_PitotStep(&s);
     PressureSensors_GetPitotDiagnostics(&d);
-    const float expected = previous + (1 - expf(-6.283185307f * 0.01012f)) *
-                                          (d.pitot_corrected_pressure_pa - previous);
+    /* Tustin low-pass 1/(tau s + 1) on the 10.12 ms interval. */
+    const float tau = 1.0f / (6.283185307f * PITOT_FILTER_HZ), dt = 0.01012f;
+    const float expected =
+        (dt * (d.pitot_corrected_pressure_pa + previous_input) + (2 * tau - dt) * previous) /
+        (2 * tau + dt);
+    assert(fabsf(d.pitot_corrected_pressure_pa - previous_input) > 1);
     assert(fabsf(expected - d.pitot_filtered_pressure_pa) < 0.01f);
     pitot_count = 8092;
     for (unsigned n = 0; n < 150; n++)
