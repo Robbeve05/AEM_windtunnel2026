@@ -86,7 +86,7 @@ static void set_calibration(bool enabled, bool schedule, bool commissioned)
     if (schedule)
     {
         mock_calibration.model_count = 2;
-        mock_calibration.lambda_ms = 1000;
+        mock_calibration.lambda_ms = FREQUENCY_MODEL_LAMBDA_MS;
         mock_calibration.range_min_mmps = 15000;
         mock_calibration.range_max_mmps = 25000;
         for (unsigned j = 0; j < 2; j++)
@@ -594,6 +594,15 @@ static void test_start_configuration(void)
     set_calibration(false, false, false);
     Control_UpdateConfiguration(&c);
     assert(!strcmp(c.status.configuration.failure_reason, "FAN_CALIBRATION_MISSING"));
+    /* A stored lambda other than FREQUENCY_MODEL_LAMBDA_S blocks AUTO. */
+    healthy_context(&c);
+    c.status.mode = MODE_AUTO;
+    set_calibration(true, true, true);
+    mock_calibration.lambda_ms = FREQUENCY_MODEL_LAMBDA_MS + 1u;
+    mock_generation++;
+    Control_UpdateConfiguration(&c);
+    assert(!strcmp(c.status.configuration.failure_reason, "GAIN_SCHEDULE_TUNING_MISMATCH"));
+    assert(!c.frequency_controller_ready && !c.schedule.valid);
     /* Commissioning is bound to exactly the loaded configuration. */
     healthy_context(&c);
     set_calibration(true, true, false);
@@ -1275,7 +1284,7 @@ int main(void)
         Control_UpdateController(&c);
         assert(c.machine.state == STATE_RUNNING);
     }
-    assert(c.status.frequency_control.in_range && c.controller.previous_valid &&
+    assert(c.status.frequency_control.in_range && c.frequency_controller.engaged &&
            c.status.frequency_control.kp_hz_per_mps > 0 &&
            fabsf(c.status.applied_hz - 18.5f) < 0.05f);
 #else

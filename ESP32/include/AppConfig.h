@@ -354,17 +354,40 @@ _Static_assert(FREQUENCY_STOP_HZ == 0.0f && FREQUENCY_MIN_RUNNING_HZ > FREQUENCY
 // [permille of (lambda + L), adjustable] Largest dead-time uncertainty.
 #define SCHEDULE_MAX_DELAY_UNCERTAINTY_PERMILLE 250u
 
-// [Hz, fixed] Actuator-tracking band of the anti-windup: integration that
-// would increase |command - actual V20 frequency| beyond this band is
-// rejected. Value unchanged from the former literal 0.2f (SOFTWARE_REVIEW
-// S-12d); independent of STOP_CONFIRM_HZ and CALIBRATION_STOPPED_HZ.
-#define AUTO_TRACKING_TOLERANCE_HZ 0.2f
+// SIMC tuning of every scheduled operating point (FrequencyModel_Design):
+// Kp_base = tau / (K (lambda + L)), Ti_base = min(tau, 4 (lambda + L)),
+// Kp = KP_SCALE Kp_base, Ki = KI_SCALE Kp_base / Ti_base. Values of the
+// tested Simulink configuration (Windtunnel_parameters.m); PROVISIONAL until
+// validated on the tunnel. Changing any of them changes the gains of a
+// stored schedule: re-run the commissioning tests (GAIN-SCHEDULING.md 11).
+// [s, adjustable] SIMC closed-loop time constant lambda. A stored schedule
+// must carry exactly this value (FREQUENCY_SCHEDULE_TUNING_MISMATCH otherwise),
+// so lambda stays bound to the schedule CRC and its commissioning.
+#define FREQUENCY_MODEL_LAMBDA_S 2.0f
+#define FREQUENCY_MODEL_LAMBDA_MS 2000u
+// [-, adjustable] Proportional and integral gain scaling, applied once.
+#define FREQUENCY_MODEL_KP_SCALE 1.0f
+#define FREQUENCY_MODEL_KI_SCALE 1.5f
+_Static_assert(FREQUENCY_MODEL_LAMBDA_MS == (unsigned)(FREQUENCY_MODEL_LAMBDA_S * 1000.0f),
+               "lambda in s and ms must agree");
+_Static_assert(FREQUENCY_MODEL_LAMBDA_MS >= SCHEDULE_MIN_LAMBDA_MS &&
+                   FREQUENCY_MODEL_LAMBDA_MS <= SCHEDULE_MAX_LAMBDA_MS,
+               "lambda outside the schedule plausibility limits");
+_Static_assert(FREQUENCY_MODEL_KP_SCALE > 0.0f && FREQUENCY_MODEL_KI_SCALE > 0.0f,
+               "gain scales must be positive");
 
-// [-, adjustable] Back-calculation tracking time Tt = factor x Ti of the
-// active scheduled gains (Kt = 1/Tt). Only the part of
-// (actual V20 Hz - unlimited command) beyond AUTO_TRACKING_TOLERANCE_HZ is fed
-// back, so tracking acts only on saturation and V20 ramp lag.
-#define AUTO_TRACKING_TIME_FACTOR 1.0f
+// [s, adjustable] Tracking time constant Tt_aw of the tracking anti-windup
+// (Simulink Tt_aw); Kt = 1/Tt. The integrator input is
+// Ki e + Kt (z^-1{f_actual - f_ff} - f_PI) (FrequencyModel_Step).
+#define AUTO_TRACKING_TIME_S 1.0f
+
+// [ms, adjustable] Oldest actual V20 frequency used as tracking signal. The
+// V20 status is polled every 100 ms; older or invalid feedback switches the
+// tracking signal to the limited command (saturation-only anti-windup). The
+// existing MOTOR_STATUS_TIMEOUT_MS communication fault is unaffected.
+#define AUTO_TRACKING_FEEDBACK_MAX_AGE_MS 250u
+_Static_assert(AUTO_TRACKING_FEEDBACK_MAX_AGE_MS <= MOTOR_STATUS_TIMEOUT_MS,
+               "tracking feedback must be at least as fresh as the communication timeout");
 
 // [m/s, safety-critical] Maximum requested airspeed; raising it requires
 // validated tunnel operating limits.
@@ -482,9 +505,12 @@ _Static_assert(FREQUENCY_STOP_HZ == 0.0f && FREQUENCY_MIN_RUNNING_HZ > FREQUENCY
 // extends calibration averaging time.
 #define PITOT_ZERO_SAMPLES 200
 
-// [Hz, adjustable] Default low-pass cutoff; increasing responds faster but
-// passes more noise.
-#define PITOT_FILTER_HZ 1.0f
+// [Hz, adjustable] Default first-order low-pass cutoff on the differential
+// pressure; increasing responds faster but passes more noise. 1.59 Hz is a
+// 0.1 s time constant, the windspeed filter of the tested Simulink model
+// (tau_wind_filter); small-signal, a first-order filter on pressure gives the
+// same time constant on airspeed. Must equal the HMI filter_cutoff_hz.
+#define PITOT_FILTER_HZ 1.59f
 
 // [Pa, adjustable] Near-zero pressure deadband; increasing suppresses more
 // small pressure readings.

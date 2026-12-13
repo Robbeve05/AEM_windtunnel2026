@@ -47,13 +47,18 @@ bool FrequencyModel_Design(const FrequencyModel *m, float sample_s, PidControlle
     {
         return false;
     }
+    /* SIMC base design, then the central tuning scales, each exactly once:
+     * Kp = KP_SCALE Kp_base, Ki = KI_SCALE Kp_base / Ti_base, Ti = Kp / Ki. */
     const float horizon_s = m->lambda_s + m->delay_s;
-    const PidControllerParameters p = {.kp = m->tau_s / (m->gain_mps_per_hz * horizon_s),
-                                       .ti_s =
-                                           fminf(m->tau_s, SIMC_TI_HORIZON_FACTOR * horizon_s),
-                                       .sample_s = sample_s,
-                                       .mode = PID_CONTROLLER_PI};
-    if (!isfinite(horizon_s) || !isfinite(p.kp) || p.kp <= 0 || !isfinite(p.ti_s) || p.ti_s <= 0)
+    const float kp_base = m->tau_s / (m->gain_mps_per_hz * horizon_s);
+    const float ti_base_s = fminf(m->tau_s, SIMC_TI_HORIZON_FACTOR * horizon_s);
+    const float kp = FREQUENCY_MODEL_KP_SCALE * kp_base;
+    const float ki = FREQUENCY_MODEL_KI_SCALE * kp_base / ti_base_s;
+    const PidControllerParameters p = {
+        .kp = kp, .ti_s = kp / ki, .sample_s = sample_s, .mode = PID_CONTROLLER_PI};
+    if (!isfinite(horizon_s) || !isfinite(kp_base) || !isfinite(ti_base_s) || ti_base_s <= 0 ||
+        !isfinite(p.kp) || p.kp <= 0 || !isfinite(ki) || ki <= 0 || !isfinite(p.ti_s) ||
+        p.ti_s <= 0)
     {
         return false;
     }
@@ -84,6 +89,12 @@ FrequencyScheduleResult FrequencyModel_BuildSchedule(const FanCalibrationData *d
     if (data->version != FAN_CAL_SCHEDULE_VERSION || data->model_count < SCHEDULE_MIN_MODELS)
     {
         return FREQUENCY_SCHEDULE_NO_MODELS;
+    }
+    /* lambda is a central design parameter; the stored (CRC- and
+     * commissioning-bound) value must be exactly that value. */
+    if (data->lambda_ms != FREQUENCY_MODEL_LAMBDA_MS)
+    {
+        return FREQUENCY_SCHEDULE_TUNING_MISMATCH;
     }
     /* Filled in place: the schedule is about 1.3 kB, too large for a task
      * stack copy. out stays invalid (zeroed) on every failure path. */
@@ -203,11 +214,12 @@ bool FrequencyModel_AirspeedAt(const FrequencySchedule *s, float hz, float *v)
 
 bool FrequencyModel_Gains(const FrequencySchedule *s, float v, FrequencyGains *out)
 {
-    if (!s || !out || !s->valid || s->model_count < SCHEDULE_MIN_MODELS || !isfinite(v) ||
-        v < s->min_airspeed_mps || v > s->max_airspeed_mps)
+    if (!s || !out || !s->valid || s->model_count < SCHEDULE_MIN_MODELS || !isfinite(v) || v < 0)
     {
         return false;
     }
+    /* Clipped extrapolation, as the Simulink 1-D lookup tables. */
+    v = fmaxf(s->model[0].airspeed_mps, fminf(s->model[s->model_count - 1u].airspeed_mps, v));
     for (unsigned i = 0; i + 1u < s->model_count; i++)
     {
         const FrequencyOperatingPoint *a = &s->model[i];
@@ -290,54 +302,6 @@ bool FrequencyModel_Command(float min_hz, float max_hz, float base, float correc
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// FrequencyModel_RejectIntegration()
-
-/* Rejects an increment that drives further into saturation (either limit of
- * the command) or further away from the frequency the V20 actually runs
- * (ramp, latency, P1080/P1082). */
-bool FrequencyModel_RejectIntegration(const FrequencyModelOutput *out, float increment, bool fresh,
-                                      float actual_hz)
-{
-    if (!out || !isfinite(increment))
-    {
-        return false;
-    }
-    return (increment > 0 &&
-            (out->requested_frequency_hz > out->max_hz ||
-             (fresh && isfinite(actual_hz) &&
-              out->frequency_hz > actual_hz + AUTO_TRACKING_TOLERANCE_HZ))) ||
-           (increment < 0 &&
-            (out->requested_frequency_hz < out->min_hz ||
-             (fresh && isfinite(actual_hz) &&
-              out->frequency_hz < actual_hz - AUTO_TRACKING_TOLERANCE_HZ)));
-}
-
-///////////////////////////////////////////////////////////////////////////////
-// FrequencyModel_TrackingError()
-
-/*
- * Back-calculation tracking error f_track - f_unlimited in Hz, where f_track
- * is the actual V20 frequency when that feedback is fresh and valid, and
- * otherwise the limited command (saturation only). Only the part beyond
- * AUTO_TRACKING_TOLERANCE_HZ counts, so normal operation is unaffected.
- */
-float FrequencyModel_TrackingError(const FrequencyModelOutput *out, bool fresh, float actual_hz)
-{
-    if (!out)
-    {
-        return 0;
-    }
-    const bool use_actual = fresh && isfinite(actual_hz) && actual_hz >= 0;
-    const float tracked = use_actual ? actual_hz : out->frequency_hz;
-    const float error = tracked - out->requested_frequency_hz;
-    if (!isfinite(error) || fabsf(error) <= AUTO_TRACKING_TOLERANCE_HZ)
-    {
-        return 0;
-    }
-    return error > 0 ? error - AUTO_TRACKING_TOLERANCE_HZ : error + AUTO_TRACKING_TOLERANCE_HZ;
-}
-
-///////////////////////////////////////////////////////////////////////////////
 // FrequencyModel_ResetController()
 
 void FrequencyModel_ResetController(FrequencyController *c)
@@ -372,11 +336,11 @@ bool FrequencyModel_InitializeCorrection(FrequencyController *c, const Frequency
 ///////////////////////////////////////////////////////////////////////////////
 // FrequencyModel_Step()
 
-bool FrequencyModel_Step(FrequencyController *c, PidController *pid, const FrequencySchedule *s,
-                         float min_hz, float max_hz, float r, float y, bool fresh, float actual_hz,
+bool FrequencyModel_Step(FrequencyController *c, const FrequencySchedule *s, float min_hz,
+                         float max_hz, float r, float y, bool fresh, float actual_hz,
                          FrequencyStepOutput *out)
 {
-    if (!c || !pid || !s || !out || !s->valid || !isfinite(r) || r < 0 || !isfinite(y) || y < 0 ||
+    if (!c || !s || !out || !s->valid || !isfinite(r) || r < 0 || !isfinite(y) || y < 0 ||
         !isfinite(c->correction_hz) || !isfinite(max_hz) || max_hz > s->max_hz)
     {
         return false;
@@ -387,67 +351,60 @@ bool FrequencyModel_Step(FrequencyController *c, PidController *pid, const Frequ
     {
         return false;
     }
-    result.in_range = FrequencyModel_Gains(s, r, &result.gains);
+    result.in_range = r >= s->min_airspeed_mps && r <= s->max_airspeed_mps;
     if (result.in_range)
     {
-        const PidControllerParameters p = {.kp = result.gains.kp_hz_per_mps,
-                                           .ti_s = result.gains.ti_s,
-                                           .sample_s = s->sample_s,
-                                           .mode = PID_CONTROLLER_PI};
-        /* The integral is stored in Hz: new gains keep it (no reset). */
-        const bool updated = PidController_UpdateParameters(pid, &p) || PidController_Init(pid, &p);
-        if (!updated)
+        if (!FrequencyModel_Gains(s, r, &result.gains))
         {
             return false;
         }
+        const float kp = result.gains.kp_hz_per_mps;
+        const float ki = result.gains.ki_hz_per_m;
+        const float e = r - y;
+        const float half_sample_s = 0.5f * s->sample_s;
         if (!c->engaged)
         {
-            /* Bumpless engagement: Kp e + I equals the held correction. */
-            if (!PidController_SetIntegral(pid, c->correction_hz - p.kp * (r - y)))
-            {
-                return false;
-            }
+            /* Bumpless engagement: Kp e + I equals the held correction, and
+             * the trapezoid starts without a previous integrator input. */
+            c->integral_hz = c->correction_hz - kp * e;
+            c->integrator_state_hz = c->integral_hz;
         }
-        PidControllerOutput pi;
-        if (!PidController_Step(pid, r, y, &pi) ||
-            !FrequencyModel_Command(min_hz, max_hz, feedforward_hz, pi.value, &result.command))
+        /* Trapezoidal integrator y[k] = S[k-1] + Ts/2 x[k], S[k] = y[k] + Ts/2 x[k]
+         * with x = Ki e + Kt (TR - Kp e - y): the algebraic loop through the
+         * tracking feedback is solved exactly. Ki[k-1] e[k-1] enters through
+         * S[k-1], so a gain change never resets or re-weights the integral. */
+        const bool tracking = c->tracking_source != FREQUENCY_TRACKING_NONE;
+        const float kt = tracking ? 1.0f / AUTO_TRACKING_TIME_S : 0.0f;
+        const float forcing = ki * e + kt * (c->tracking_hz - kp * e);
+        const float integral =
+            (c->integrator_state_hz + half_sample_s * forcing) / (1.0f + half_sample_s * kt);
+        const float pi = kp * e + integral;
+        const float rate = tracking ? kt * (c->tracking_hz - pi) : 0.0f;
+        const float input = ki * e + rate;
+        const float state = integral + half_sample_s * input;
+        if (!isfinite(integral) || !isfinite(pi) || !isfinite(state) ||
+            !FrequencyModel_Command(min_hz, max_hz, feedforward_hz, pi, &result.command))
         {
             return false;
         }
-        if (FrequencyModel_RejectIntegration(&result.command, pi.integral_increment, fresh,
-                                             actual_hz))
-        {
-            if (!PidController_RejectLatestIntegration(pid, &pi) ||
-                !FrequencyModel_Command(min_hz, max_hz, feedforward_hz, pi.value,
-                                        &result.command))
-            {
-                return false;
-            }
-            result.integration_held = true;
-        }
-        /* Back-calculation tracking, dI/dt = Ki e + Kt (f_track - f_unlimited),
-         * Kt = 1 / (AUTO_TRACKING_TIME_FACTOR Ti); acts on the next step. */
-        result.tracking_error_hz = FrequencyModel_TrackingError(&result.command, fresh, actual_hz);
-        if (result.tracking_error_hz != 0)
-        {
-            if (!PidController_TrackIntegral(
-                    pid, result.tracking_error_hz,
-                    1.0f / (AUTO_TRACKING_TIME_FACTOR * result.gains.ti_s)))
-            {
-                return false;
-            }
-            result.tracking_active = true;
-        }
+        c->integral_hz = integral;
+        c->integrator_state_hz = state;
         c->engaged = true;
-        c->correction_hz = pi.value;
+        c->correction_hz = pi;
+        result.error_mps = e;
+        result.proportional_hz = kp * e;
+        result.integral_hz = integral;
+        result.tracking_source = c->tracking_source;
+        result.tracking_signal_hz = tracking ? c->tracking_hz : 0.0f;
+        result.tracking_error_hz = tracking ? c->tracking_hz - pi : 0.0f;
+        result.tracking_rate_hz_per_s = rate;
     }
     else
     {
-        /* Outside the identified range there is no feedback and no
+        /* Outside the validated range there is no feedback and no
          * integration. Below it the held correction fades monotonically with
          * the reference: zero at 0 m/s, never growing again. */
         c->engaged = false;
-        result.gains = (FrequencyGains){0};
         if (r <= 0)
         {
             c->correction_hz = 0;
@@ -463,6 +420,12 @@ bool FrequencyModel_Step(FrequencyController *c, PidController *pid, const Frequ
             return false;
         }
     }
+    /* Unit delay of the tracking path: f_track - f_ff of this cycle is used
+     * in the next one. Fresh actual V20 frequency, otherwise the limited
+     * command (saturation-only fallback); never a stale or invalid value. */
+    const bool use_actual = fresh && isfinite(actual_hz) && actual_hz >= 0;
+    c->tracking_source = use_actual ? FREQUENCY_TRACKING_ACTUAL : FREQUENCY_TRACKING_COMMAND;
+    c->tracking_hz = (use_actual ? actual_hz : result.command.frequency_hz) - feedforward_hz;
     c->previous_reference_mps = r;
     c->reference_valid = true;
     result.correction_hz = c->correction_hz;

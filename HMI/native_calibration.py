@@ -55,6 +55,12 @@ SCHEDULE_COLUMNS = (
     "Schedule",
 )
 RUN_ID = re.compile(r"^[0-9]{8}T[0-9]{6}-[0-9a-f]{8}$")
+# ESP32 trk_src values (FrequencyTrackingSource) and their operator text.
+TRACKING_SOURCE_TEXT = {
+    "NONE": "INACTIVE (no previous cycle)",
+    "ACTUAL": "ACTIVE (actual V20 frequency)",
+    "COMMAND": "FALLBACK (V20 feedback stale; limited command)",
+}
 # ESP32 run_phase values (RunPhase in TaskMessages.h) and their operator text.
 RUN_PHASE_TEXT = {
     "STOPPED": "STOPPED",
@@ -416,7 +422,7 @@ class CalibrationPanel(QWidget):
         self.lambda_s = QDoubleSpinBox()
         self.lambda_s.setRange(0.05, 60)
         self.lambda_s.setDecimals(2)
-        self.lambda_s.setValue(1.0)
+        self.lambda_s.setValue(2.0)  # ESP32 FREQUENCY_MODEL_LAMBDA_S
         self.lambda_s.setSuffix(" s")
         self.lambda_s.editingFinished.connect(self.refresh_dynamics)
         dynamics.addWidget(text_label("SIMC lambda (candidate tuning; stored on approval)", "fieldLabel"))
@@ -900,8 +906,11 @@ class CalibrationPanel(QWidget):
                 f"(band {number(esp.get('freq_min_hz'), 1)}–{number(esp.get('freq_max_hz'), 1)} Hz) · "
                 f"actual V20 {number(esp.get('actual_hz'), 2)} Hz\n"
                 f"PI active: {'YES' if esp.get('pi_active') == 1 else 'NO'} · "
-                f"integration held (anti-windup): {'YES' if esp.get('aw_held') == 1 else 'NO'} · "
-                f"tracking anti-windup: {'ACTIVE' if esp.get('aw_tracking') == 1 else 'INACTIVE'} · "
+                f"error {number(esp.get('err_mps'), 3)} m/s · P {number(esp.get('p_hz'), 2)} Hz · "
+                f"I {number(esp.get('i_hz'), 2)} Hz\n"
+                f"Tracking anti-windup: {TRACKING_SOURCE_TEXT.get(esp.get('trk_src'), 'UNKNOWN')} · "
+                f"tracking error {number(esp.get('trk_err_hz'), 3)} Hz · "
+                f"V20 feedback age {esp.get('v20_age_ms', '—')} ms · "
                 f"command saturated: {'YES' if esp.get('cmd_saturated') == 1 else 'NO'}"
             )
         state = status.get("state", "IDLE")

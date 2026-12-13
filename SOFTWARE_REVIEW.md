@@ -444,7 +444,7 @@ These need measurement or hardware confirmation before anything is changed.
 | S-12a | `SetpointCurve.h:27-31` | Curve state is `double`. The ESP32-S3 FPU is single precision, so every step uses software double arithmetic at 100 Hz. Likely acceptable (≈ tens of µs); justify or convert after measuring accuracy over a long segment |
 | S-12b | `PiProtocol.c:66`, `ControlTask.c:488` | Operating mode travels as `float` in `PiCommand.values[0]` and is cast back. Safe because the parser only produces 0 or 1, but type-unsafe |
 | S-12c | `PiProtocol.c:85`, `:96`; `PiCommunicationTask.c:159`, `:180`; `PressureSensors.c:107` | SETPOINT and FILTER ranges are validated three times with literal limits (`1000`, `0.1f`, `10.0f`) |
-| S-12d | `ControlTask.c:473`, `PiCommunicationTask.c:133`, `TorqueModel.c:219`, `FrequencyModel.c:77` | Literal `0.2f` Hz "stopped" and tracking tolerances, unrelated to `STOP_CONFIRM_HZ` (0.1 Hz). Partly resolved: the frequency tracking tolerance is now `AUTO_TRACKING_TOLERANCE_HZ` (gain-scheduling change); `TorqueModel.c` and the stopped tolerances still use literals |
+| S-12d | `ControlTask.c:473`, `PiCommunicationTask.c:133`, `TorqueModel.c:219`, `FrequencyModel.c:77` | Literal `0.2f` Hz "stopped" and tracking tolerances, unrelated to `STOP_CONFIRM_HZ` (0.1 Hz). Partly resolved: the frequency tracking tolerance was removed with conditional integration (Simulink alignment); `TorqueModel.c` and the stopped tolerances still use literals |
 | S-12e | `FanCalibration.c:122-141` | Gate acquisition polls 20 × 5 ms; acceptable but undocumented timing |
 | S-12f | `HMI/main.py:411-413` | HMI refuses remote STOP ("exclusively the physical pushbutton") while the firmware accepts `STOP` and treats it as safe. A remote STOP only ever reduces energy; consider allowing it |
 | S-12g | `InputHandlerTask.c:148-150` | Lamp colours come from `telemetry` without an age check; if ControlTask stalls the lamps keep the last state (DO1 is unaffected because it checks `motor_requests` age) |
@@ -562,7 +562,7 @@ Four event groups carry six used bits. `handle_SystemEventGroup` is dead (D-08) 
 | Max frequency 50 Hz | `MANUAL_MAX_HZ` | `max_manual_frequency_hz` |
 | Min manual frequency 10 Hz | not enforced in firmware | `min_manual_frequency_hz` |
 | Air density 1.225 | `AIR_DENSITY` | `air_density` |
-| Pitot filter 1 Hz | `PITOT_FILTER_HZ` | `filter_cutoff_hz` |
+| Pitot filter 1.59 Hz (τ 0.1 s) | `PITOT_FILTER_HZ` | `filter_cutoff_hz` |
 | ESP32 IP / port | `ETH_STATIC_IP`, `PI_TCP_PORT` | `esp32_host`, `esp32_port` |
 | Stopped threshold 0.2 Hz | literal in firmware | literal in HMI calibration |
 | Simulation constants | MATLAB scripts (`Ts = 0.005`) | n/a; firmware runs at 0.01 s |

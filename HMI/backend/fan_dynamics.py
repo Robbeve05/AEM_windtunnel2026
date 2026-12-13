@@ -161,9 +161,10 @@ def simc_parameters(gain, tau_s, delay_s, lambda_s):
         or delay_s < 0
     ):
         raise ValueError("SIMC requires positive K/tau/lambda and nonnegative L")
+    gains = _simc_gains(gain, tau_s, delay_s, lambda_s)
     return dict(
-        kp=tau_s / (gain * (lambda_s + delay_s)),
-        ti_s=min(tau_s, 4 * (lambda_s + delay_s)),
+        kp=gains['kp_hz_per_mps'],
+        ti_s=gains['ti_s'],
         td_s=0.0,
         tf_s=0.0,
         lambda_s=lambda_s,
@@ -542,7 +543,7 @@ def identify(rows, points):
                 for t, f, v, y in zip(times, frequencies, airspeeds, predicted, strict=True)
             ],
         )
-        item["candidate_pi"] = simc_parameters(gain, tau_s, delay_s, 1.0)
+        item["candidate_pi"] = simc_parameters(gain, tau_s, delay_s, FREQUENCY_MODEL_LAMBDA_MS / 1000)
         item["simulation"] = simulate_candidate(gain, tau_s, delay_s, item["candidate_pi"])
 
     return dict(
@@ -599,6 +600,11 @@ SCHEDULE_MAX_DELAY_MS = 10000
 SCHEDULE_MIN_FIT_R2_PERMILLE = 800
 SCHEDULE_MAX_UNCERTAINTY_PERMILLE = 250
 SCHEDULE_MAX_DELAY_UNCERTAINTY_PERMILLE = 250
+# ESP32 SIMC tuning (AppConfig.h FREQUENCY_MODEL_*; a host test checks parity).
+# lambda is fixed: the ESP32 refuses a stored schedule with any other lambda.
+FREQUENCY_MODEL_LAMBDA_MS = 2000
+FREQUENCY_MODEL_KP_SCALE = 1.0
+FREQUENCY_MODEL_KI_SCALE = 1.5
 
 
 def schedule_crc32(points, models, lambda_ms, range_min_mmps, range_max_mmps):
@@ -644,11 +650,17 @@ def model_rejections(model, lambda_ms):
 
 
 def _simc_gains(gain, tau_s, delay_s, lambda_s):
-    """Same arithmetic as FrequencyModel_Design(); for display and review only."""
+    """Same arithmetic as FrequencyModel_Design(); for display and review only.
+
+    SIMC base design, then the ESP32's central tuning scales, each exactly once:
+    Kp = KP_SCALE * Kp_base, Ki = KI_SCALE * Kp_base / Ti_base, Ti = Kp / Ki.
+    """
     horizon = lambda_s + delay_s
-    kp = tau_s / (gain * horizon)
-    ti = min(tau_s, 4 * horizon)
-    return dict(kp_hz_per_mps=kp, ti_s=ti, ki_hz_per_m=kp / ti)
+    kp_base = tau_s / (gain * horizon)
+    ti_base = min(tau_s, 4 * horizon)
+    kp = FREQUENCY_MODEL_KP_SCALE * kp_base
+    ki = FREQUENCY_MODEL_KI_SCALE * kp_base / ti_base
+    return dict(kp_hz_per_mps=kp, ti_s=kp / ki, ki_hz_per_m=ki)
 
 
 def build_schedule(dynamics, points, lambda_s):

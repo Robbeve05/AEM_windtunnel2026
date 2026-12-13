@@ -64,10 +64,6 @@ bool PidController_UpdateParameters(PidController *, const PidControllerParamete
 /* Bumpless transfer: sets the integral contribution (output units) and starts
  * a new error history, so the next step adds no Tustin increment. */
 bool PidController_SetIntegral(PidController *, float integral);
-/* Back-calculation tracking: integral += sample_s * gain_per_s * tracking_error,
- * after the step (forward Euler). Keeps the error history; rejects non-finite
- * input and modes without integral action. Output units of tracking_error. */
-bool PidController_TrackIntegral(PidController *, float tracking_error, float gain_per_s);
 void PidController_Reset(PidController *);
 bool PidController_Step(PidController *, float reference, float measurement, PidControllerOutput *);
 /* Reject once, retaining error/measurement/derivative history. Re-run the model. */

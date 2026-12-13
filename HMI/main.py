@@ -839,7 +839,7 @@ async def fan_file(identifier: str, filename: str):
 
 
 @app.get('/api/calibration/fan/runs/{identifier}/dynamics')
-async def fan_dynamics(identifier: str, lambda_s: float = 1.0):
+async def fan_dynamics(identifier: str, lambda_s: float = 2.0):
     """Read offline fits and simulate candidate ISA tuning. Never sends a command."""
     import json
 
@@ -865,7 +865,7 @@ async def fan_dynamics(identifier: str, lambda_s: float = 1.0):
 
 
 @app.get('/api/calibration/fan/runs/{identifier}/schedule')
-async def fan_schedule(identifier: str, lambda_s: float = 1.0):
+async def fan_schedule(identifier: str, lambda_s: float = 2.0):
     """Candidate, approved and ESP32-active gain schedule. Never sends a command."""
     return await asyncio.to_thread(control().calibration.schedule_view, identifier, lambda_s)
 

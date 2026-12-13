@@ -30,6 +30,7 @@
 // Application includes
 
 #include "DigitalOutputs.h"
+#include "FrequencyModel.h"
 #include "PiProtocol.h"
 #include "SafetyIO.h"
 #include "StateMachine.h"
@@ -189,15 +190,21 @@ typedef struct
 {
     bool active;           /* Scheduled frequency control computed this cycle. */
     bool in_range;         /* Reference inside the identified range: PI feedback on. */
-    bool integration_held; /* Anti-windup rejected this cycle's integration. */
-    bool tracking_active;  /* Back-calculation tracking changed the integral. */
     bool saturated;        /* Command limited to the state's frequency band. */
+    FrequencyTrackingSource tracking_source; /* Anti-windup tracking signal source. */
     float scheduling_airspeed_mps; /* Shaped reference used for scheduling. */
     float feedforward_hz;
     float correction_hz;  /* PI correction (or faded held value), Hz. */
     float kp_hz_per_mps;  /* Active Kp, zero out of range. */
     float ki_hz_per_m;    /* Active Ki, zero out of range. */
     float ti_s;           /* Active Ti, zero out of range. */
+    float error_mps;      /* v_ref - v_measured, zero out of range. */
+    float proportional_hz; /* Kp e */
+    float integral_hz;     /* I */
+    float tracking_signal_hz;     /* Unit-delayed f_track - f_ff. */
+    float tracking_error_hz;      /* Tracking signal - f_PI. */
+    float tracking_rate_hz_per_s; /* Kt x tracking error (integrator input). */
+    uint32_t v20_feedback_age_ms; /* Age of the actual V20 frequency used. */
 } FrequencyControlStatus;
 
 /* Start and stop progress for the HMI (derived from the machine state). */

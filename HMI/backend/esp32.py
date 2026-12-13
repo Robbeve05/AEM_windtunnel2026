@@ -47,6 +47,14 @@ FLOATS = {
     "unlimited_hz",
     "freq_min_hz",
     "freq_max_hz",
+    # Simulink-aligned PI diagnostics: control error, P and I contributions,
+    # unit-delayed tracking signal, tracking error and integrator rate.
+    "err_mps",
+    "p_hz",
+    "i_hz",
+    "trk_sig_hz",
+    "trk_err_hz",
+    "trk_rate_hz_s",
 }
 INTS = {
     "diag_v20_run_locked",
@@ -64,8 +72,8 @@ INTS = {
     "cal_schedule_valid",
     "sched_active",
     "sched_in_range",
-    "aw_held",
     "aw_tracking",
+    "v20_age_ms",
     "pi_active",
     "sp_limited",
     "cmd_saturated",

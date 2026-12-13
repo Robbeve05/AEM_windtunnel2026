@@ -14,7 +14,7 @@ hardware before use.
 | `FREQUENCY_STARTUP_HZ` | `FREQUENCY_MIN_RUNNING_HZ` | Command during the start ramp |
 | `STARTUP_FREQUENCY_TOLERANCE_HZ` | 0.2 Hz | RUNNING is entered at `actual ≥ 10 − 0.2 Hz` |
 | `STARTUP_FREQUENCY_TIMEOUT_MS` | 20 000 ms | Whole STARTING phase, RUN acknowledgement included |
-| `AUTO_TRACKING_TIME_FACTOR` | 1.0 | Back-calculation time `Tt = factor × Ti` |
+| `AUTO_TRACKING_TIME_S` | 1.0 s | Tracking time `Tt` (Simulink `Tt_aw`), `Kt = 1/Tt` |
 
 0–10 Hz is only passed through while the drive starts or stops. Continuous
 operation is only allowed inside 10–50 Hz, in MANUAL and AUTO alike.
@@ -104,24 +104,21 @@ f_cmd       = clamp(f_unlimited, min_hz, max_hz) (RUNNING: 10..50 Hz)
 
 ## 5. Anti-windup
 
-The existing conditional integration stays. A back-calculation term is added,
-applied after the conditional check in the same cycle:
+Superseded by the Simulink alignment: conditional integration and the 0.2 Hz
+tolerance were removed. The integrator now follows the Simulink tracking law
 
 ```text
-tracking_error = f_track − f_unlimited
-f_track        = actual V20 frequency if fresh and valid, otherwise f_cmd (the limited command)
-dI/dt          = Ki·e + Kt·tracking_error,      Kt = 1 / (AUTO_TRACKING_TIME_FACTOR · Ti)
+dI/dt = Ki·e + Kt·(TR − f_PI),   Kt = 1 / AUTO_TRACKING_TIME_S
+TR    = f_actual − f_ff (fresh V20 status, age ≤ 250 ms), otherwise f_cmd − f_ff, one cycle delayed
 ```
 
-- Only the part of the tracking error beyond `AUTO_TRACKING_TOLERANCE_HZ`
-  (0.2 Hz, the existing tolerance) is used, so normal operation inside the
-  tolerance is unchanged.
 - Stale or invalid Modbus feedback falls back to the limited command: then the
   term acts only on saturation and never on a V20 frequency that is not known.
 - Outside RUNNING the PI and the frequency controller are reset every cycle, so
   nothing accumulates while starting, stopping, stopped or in FAULT.
-- Diagnostics: `aw_held` (conditional integration rejected the increment),
-  `aw_tracking` (back-calculation active this cycle).
+- Diagnostics: `aw_tracking`, `trk_src`, `trk_sig_hz`, `trk_err_hz`,
+  `trk_rate_hz_s`, `v20_age_ms`. Details in
+  [SIMULINK-ALIGNMENT.md](SIMULINK-ALIGNMENT.md).
 
 ## 6. Bumpless transfer
 
@@ -161,13 +158,13 @@ P1120. Confirm it against the real P1120 during commissioning.
 | `unlimited_hz` | Unrestricted command `f_ff + Δf_PI`, or `manual_hz` |
 | `freq_min_hz`, `freq_max_hz` | Band of the current state |
 | `pi_active` | Scheduled PI feedback active this cycle |
-| `aw_tracking` | Back-calculation anti-windup active |
+| `aw_tracking` | Tracking anti-windup active (source not NONE) |
 | `run_phase` | `STOPPED`, `STARTING_RUN_ACK`, `STARTING_RAMP`, `RUNNING`, `STOPPING` |
 
 Existing keys still give the requested setpoint (`sp`), measured airspeed
 (`pv`), feedforward (`ff_hz`), PI correction (`pi_hz`), limited command
-(`applied_hz`), actual frequency (`actual_hz`), saturation (`cmd_saturated`)
-and `aw_held`. The calibration panel shows all of them in words; the main
+(`applied_hz`), actual frequency (`actual_hz`), saturation (`cmd_saturated`).
+`aw_held` was removed with conditional integration. The calibration panel shows all of them in words; the main
 window names the start and stop phase in words.
 
 ## 9. Hardware validation still required

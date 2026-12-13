@@ -92,7 +92,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         candidate = result.json()['transitions'][0]['candidate_pi']
         self.assertEqual(candidate['kp'], 2.5)
-        self.assertEqual(candidate['ti_s'], 2)
+        # Ti = Ti_base / KI_SCALE (Ki scale 1.5 in AppConfig.h and fan_dynamics).
+        self.assertAlmostEqual(candidate['ti_s'], 2 / 1.5)
         self.assertEqual(json.loads(path.read_text()), fit)
         for value in ('nan', 'inf', '0', '-1', '61'):
             self.assertEqual(

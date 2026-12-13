@@ -15,13 +15,15 @@ Hz/m, Ti, τ, L and λ in s, K in (m/s)/Hz.
   `f_cmd = clamp(f_ff(r) + u_PI, 0, FREQUENCY_MAX_HZ)`.
 - The PI gains come from local first-order-plus-dead-time (FOPDT) models, one
   per calibration segment, designed with SIMC on the ESP32 itself:
-  `Kp = τ / (K (λ + L))`, `Ti = min(τ, 4 (λ + L))`, `Ki = Kp / Ti`.
-- Kp and Ki are interpolated linearly between the validated operating points.
-  There is no extrapolation: outside the identified range there is no PI
-  feedback at all.
-- The quintic reference, the 50 Hz saturation, the conditional-integration
-  anti-windup with V20 tracking (0.2 Hz) and the filtered Pitot feedback are
-  unchanged.
+  `Kp = KP_SCALE·τ / (K (λ + L))`, `Ki = KI_SCALE·Kp_base / min(τ, 4 (λ + L))`,
+  `Ti = Kp / Ki`, with λ = 2 s, KP_SCALE 1.0 and KI_SCALE 1.5 fixed in
+  `AppConfig.h`.
+- Kp and Ki are interpolated linearly between the validated operating points
+  and clipped at the first and last point. Outside the identified range there
+  is no PI feedback at all.
+- Anti-windup is Simulink-style tracking (back-calculation with `Tt = 1 s` on
+  the unit-delayed `f_actual − f_ff`). Conditional integration was removed
+  from the frequency path. See [SIMULINK-ALIGNMENT.md](SIMULINK-ALIGNMENT.md).
 - The ESP32 owns the schedule. The Raspberry Pi identifies candidates offline,
   lets the operator approve one, transfers the identified model parameters
   once while the machine is stopped and displays what the ESP32 reports. The
@@ -37,19 +39,17 @@ Hz/m, Ti, τ, L and λ in s, K in (m/s)/Hz.
 1. `f_ff = FrequencyModel_Feedforward(r)`: linear interpolation in the static
    characteristic, blended from 0 Hz below the first point and held above the
    last point (unchanged behaviour).
-2. If `r` lies inside `[range_min, range_max]`, the gains are looked up at `r`,
-   applied with `PidController_UpdateParameters()` (no reset) and one ISA PI
-   step with Tustin integration runs on `e = r - y`.
-3. The command is limited to 0–50 Hz. An integral increment that would drive
-   further into saturation, or further away from the frequency the V20
-   actually runs, is rejected (unchanged rule, now named
-   `AUTO_TRACKING_TOLERANCE_HZ`).
+2. If `r` lies inside `[range_min, range_max]`, the gains are looked up at `r`
+   and one parallel PI step with a Ki-aware trapezoidal tracking integrator
+   runs on `e = r - y` (equations in
+   [SIMULINK-ALIGNMENT.md](SIMULINK-ALIGNMENT.md) section 2).
+3. The command is limited to the state band (RUNNING 10–50 Hz). The tracking
+   term `Kt·(TR − f_PI)` pulls the integral back towards the frequency the V20
+   actually runs (or the limited command when the V20 status is stale).
 4. Outside the range see section 4.
 
-`PidController` stays generic. Two functions were added:
-`PidController_UpdateParameters()` (changes Kp/Ti without touching the state;
-refuses a mode or sample-time change) and `PidController_SetIntegral()` (used
-only for bumpless engagement).
+The frequency controller keeps its own state (`FrequencyController`) and no
+longer uses `PidController`; the torque path still does.
 
 ## 3. Scheduling variable: shaped reference, not measured airspeed
 
@@ -167,7 +167,9 @@ New STATUS keys (the HMI shows these and never its own assumptions):
 `cal_models`, `cal_lambda_ms`, `cal_range_min_mps`, `cal_range_max_mps`,
 `cal_commissioned`, `cal_schedule_valid`, `sched_active`, `sched_in_range`,
 `sched_airspeed_mps`, `ff_hz`, `pi_hz`, `kp_hz_per_mps`, `ki_hz_per_m`,
-`ti_s`, `aw_held`, `cmd_saturated` and `sample_ms` (ESP32 Pitot sample time).
+`ti_s`, `cmd_saturated` and `sample_ms` (ESP32 Pitot sample time). The
+Simulink alignment replaced `aw_held` with the tracking diagnostics listed in
+[SIMULINK-ALIGNMENT.md](SIMULINK-ALIGNMENT.md) section 6.
 `cal_version` now reports 0 when no calibration is stored.
 
 FIRST_FAULT records replace `model_gain`, `model_tau_s` and `model_delay_s`
@@ -176,7 +178,9 @@ with `schedule_models`, `schedule_min_mps` and `schedule_max_mps`
 
 New configuration failure reasons: `FAN_CALIBRATION_MISSING`,
 `GAIN_SCHEDULE_MISSING`, `GAIN_SCHEDULE_INVALID`,
-`FREQUENCY_CONTROLLER_INVALID`, `GAIN_SCHEDULE_NOT_COMMISSIONED`.
+`FREQUENCY_CONTROLLER_INVALID`, `GAIN_SCHEDULE_NOT_COMMISSIONED`, and
+`GAIN_SCHEDULE_TUNING_MISMATCH` (stored λ differs from
+`FREQUENCY_MODEL_LAMBDA_MS`).
 
 ## 8. Identification (HMI, offline)
 
@@ -250,8 +254,8 @@ frequency, range state, anti-windup and saturation.
 
 | Item | Finding and handling |
 | --- | --- |
-| V20 minimum frequency (P1080) | Not verified on this drive. Firmware RUNNING band is 10–50 Hz (`FREQUENCY_MIN_RUNNING_HZ`); P1080 must be ≤ 10 Hz. If P1080 > command, the V20 runs faster than commanded: conditional integration and back-calculation tracking keep the integral consistent. The calibration start frequency must be ≥ P1080. **Verify P1080 before commissioning.** |
-| 10 Hz minimum, 50 Hz maximum | State-dependent band from `StateMachine_FrequencyLimits()`; the final command is clamped once; integration into saturation is rejected and back-calculation tracking bleeds the integral back (`aw_tracking`). |
+| V20 minimum frequency (P1080) | Not verified on this drive. Firmware RUNNING band is 10–50 Hz (`FREQUENCY_MIN_RUNNING_HZ`); P1080 must be ≤ 10 Hz. If P1080 > command, the V20 runs faster than commanded: tracking on the actual frequency keeps the integral consistent. The calibration start frequency must be ≥ P1080. **Verify P1080 before commissioning.** |
+| 10 Hz minimum, 50 Hz maximum | State-dependent band from `StateMachine_FrequencyLimits()`; the final command is clamped once; tracking anti-windup bounds the integral (`trk_src`, `trk_err_hz`). |
 | Range ends | Targets limited to the identified range; feedforward only below it with a fading correction; no extrapolation of gains. |
 | Invalid or corrupt data | ESP32 validates every field and the CRC; invalid data gives `GAIN_SCHEDULE_INVALID` and AUTO frequency cannot start. Interrupted updates recover to an uncommissioned configuration. |
 | Uncommissioned data | AUTO frequency blocked with `GAIN_SCHEDULE_NOT_COMMISSIONED`, except in an explicit `FREQUENCY_SCHEDULE_COMMISSIONING_BUILD=1` firmware or `SIMULATION_MODE`. |
@@ -269,11 +273,11 @@ with the safety chain commissioned and a person at the physical STOP.
    and the calibration start frequency ≥ P1080.
 2. Run a calibration with the default 20 s dwell. Check that every transition
    used `ESP32_SAMPLE_MS` timing and review all warnings.
-3. Choose λ (start conservatively, for example λ ≥ 2 × the largest L), approve
+3. Approve with λ = 2 s (the central value; check λ ≥ 2 × the largest L)
    and transfer. Confirm `cal_schedule_valid=1` and `cal_commissioned=0`.
 4. Small setpoint steps (for example ±1 m/s) at the lower end, middle and
-   upper end of the range. Check overshoot, settling and that `aw_held` only
-   appears during V20 ramps.
+   upper end of the range. Check overshoot, settling and that `trk_err_hz` is
+   only large during V20 ramps and saturation.
 5. A ramp through the whole range. Check the command has no visible jumps at
    the operating points (gain changes).
 6. Start-up from 0 and stop to 0. Check STARTING ramps to 10 Hz, RUNNING
@@ -311,6 +315,10 @@ The frequency-limits change (see [FREQUENCY-LIMITS.md](FREQUENCY-LIMITS.md))
 added back-calculation tracking; the same closed loop now gives steady error
 0.003 m/s, overshoot 0.51 m/s, largest command step 0.093 Hz. The engage/fade
 figure is unchanged (0.044 Hz).
+
+The Simulink alignment (tracking anti-windup, KI_SCALE 1.5, λ = 2 s) changes
+these figures to overshoot 1.15 m/s and largest command step 0.075 Hz; see
+[SIMULINK-ALIGNMENT.md](SIMULINK-ALIGNMENT.md) sections 8 and 9.
 
 Not run here: the PlatformIO ESP32 build and the Windows host runner. Neither
 replaces the hardware commissioning above.

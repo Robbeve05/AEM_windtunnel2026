@@ -29,7 +29,7 @@ class FakeESP:
             pressure_pa=0.0,
             temperature_c=20.0,
             sample_seq=0,
-            filter_hz=1.0,
+            filter_hz=1.59,
             air_density=1.225,
             estop_pressed=0,
             reset_required=0,
@@ -295,13 +295,13 @@ class GainScheduleWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.tmp.cleanup()
 
     async def test_candidate_approve_transfer_commission(self):
-        view = self.cal.schedule_view(self.RUN_ID, 1.5)
+        view = self.cal.schedule_view(self.RUN_ID, 2.0)
         self.assertEqual(view["candidate"]["status"], "CANDIDATE")
         self.assertIsNone(view["approved"])
         self.assertFalse(view["active"]["matches_approved"])
         self.assertEqual(self.esp.commands, [], "Viewing a candidate must not send anything")
 
-        approved = await self.cal.approve(self.RUN_ID, 1.5)
+        approved = await self.cal.approve(self.RUN_ID, 2.0)
         self.assertEqual(approved["approval_status"], "APPROVED")
         self.assertEqual(approved["commissioning_status"], "NOT_COMMISSIONED")
         self.assertEqual(self.esp.commands, [], "Approval is HMI-only")
@@ -314,13 +314,13 @@ class GainScheduleWorkflowTests(unittest.IsolatedAsyncioTestCase):
         begin = next(c for c in self.esp.commands if c.startswith("CAL_BEGIN"))
         self.assertEqual(
             begin,
-            f"CAL_BEGIN 2 5 4 1500 {approved['range_min_mmps']} {approved['range_max_mmps']} {crc}",
+            f"CAL_BEGIN 2 5 4 2000 {approved['range_min_mmps']} {approved['range_max_mmps']} {crc}",
         )
         self.assertEqual(len(self.esp.upload_models), 4)
         self.assertEqual([m[1] for m in self.esp.upload_models], [0, 1, 2, 3])
         self.assertEqual(self.esp.frame["cal_version"], 2)
         self.assertEqual(self.esp.frame["cal_commissioned"], 0)
-        view = self.cal.schedule_view(self.RUN_ID, 1.5)
+        view = self.cal.schedule_view(self.RUN_ID, 2.0)
         self.assertTrue(view["active"]["matches_approved"])
         self.assertEqual(view["approved"]["deployment_status"], "VERIFIED")
 
@@ -342,9 +342,9 @@ class GainScheduleWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_tampered_or_invalid_schedule_is_never_transferred(self):
         with self.assertRaises(ValueError):
-            await self.cal.approve(self.RUN_ID, 0.1)  # Lambda below L: no valid schedule.
+            await self.cal.approve(self.RUN_ID, 1.5)  # Only the ESP32 central lambda (2 s).
         self.assertFalse((self.folder / "schedule.json").exists())
-        await self.cal.approve(self.RUN_ID, 1.5)
+        await self.cal.approve(self.RUN_ID, 2.0)
         path = self.folder / "schedule.json"
         schedule = json.loads(path.read_text(encoding="utf-8"))
         schedule["models"][0]["tau_ms"] += 1
@@ -361,7 +361,7 @@ class GainScheduleWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.esp.frame["cal_schedule_valid"], 0)
 
     async def test_schedule_changes_require_ready_and_stopped(self):
-        await self.cal.approve(self.RUN_ID, 1.5)
+        await self.cal.approve(self.RUN_ID, 2.0)
         self.esp.frame["state"] = "RUNNING"
         with self.assertRaises(ValueError):
             await self.cal.deploy(self.RUN_ID)

@@ -402,7 +402,7 @@ class NativeHMITests(unittest.TestCase):
             self.assertEqual(window.setpoint_spin.maximum(), 40.0)
             self.assertTrue(panel.prepare_button.text())
             self.assertTrue(panel.reset_button.text())
-            self.assertEqual(panel.lambda_s.value(), 1.0)
+            self.assertEqual(panel.lambda_s.value(), 2.0)
             panel.dynamic_transitions = [
                 dict(
                     K_ms_per_hz=0.8,
@@ -528,7 +528,6 @@ class NativeHMITests(unittest.TestCase):
                         pi_hz=0.5,
                         applied_hz=20.5,
                         actual_hz=20.4,
-                        aw_held=0,
                         cmd_saturated=0,
                         run_phase="RUNNING",
                         sp=5.0,
@@ -540,6 +539,12 @@ class NativeHMITests(unittest.TestCase):
                         freq_max_hz=50.0,
                         pi_active=1,
                         aw_tracking=1,
+                        trk_src="ACTUAL",
+                        trk_err_hz=-0.125,
+                        v20_age_ms=40,
+                        err_mps=0.1,
+                        p_hz=0.25,
+                        i_hz=0.25,
                     ),
                 )
             )
@@ -548,7 +553,9 @@ class NativeHMITests(unittest.TestCase):
             self.assertIn("requested 5.00 m/s → effective 12.00 m/s (LIMITED to calibrated range)", live)
             self.assertIn("unrestricted 20.50 Hz → limited 20.50 Hz (band 10.0–50.0 Hz)", live)
             self.assertIn("PI active: YES", live)
-            self.assertIn("tracking anti-windup: ACTIVE", live)
+            self.assertIn("Tracking anti-windup: ACTIVE (actual V20 frequency)", live)
+            self.assertIn("tracking error -0.125 Hz · V20 feedback age 40 ms", live)
+            self.assertIn("P 0.25 Hz · I 0.25 Hz", live)
             self.assertIn("commissioned: NO", live)
             self.assertIn("Kp = 1.2900 Hz/(m/s)", live)
             self.assertIn("IN RANGE", live)

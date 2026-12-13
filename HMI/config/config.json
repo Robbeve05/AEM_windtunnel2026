@@ -4,7 +4,7 @@
   "esp32_host": "192.168.50.2",
   "esp32_port": 5000,
   "sample_rate_hz": 20.0,
-  "filter_cutoff_hz": 1.0,
+  "filter_cutoff_hz": 1.59,
   "air_density": 1.225,
   "max_airspeed_ms": 40.0,
   "graph_max_airspeed_ms": 50.0,

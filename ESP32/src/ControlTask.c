@@ -569,21 +569,9 @@ static void Control_RefreshSchedule(ControlContext *ctx)
         ctx->schedule_result = FrequencyModel_BuildSchedule(
             &ctx->calibration_data, MANUAL_MAX_HZ, CONTROL_CLOCK_PERIOD_S, &ctx->schedule);
         ctx->schedule_loaded = true;
-        PidController_Reset(&ctx->controller);
         FrequencyModel_ResetController(&ctx->frequency_controller);
-        if (ctx->schedule_result == FREQUENCY_SCHEDULE_OK)
-        {
-            const PidControllerParameters first = {
-                .kp = ctx->schedule.model[0].kp_hz_per_mps,
-                .ti_s = ctx->schedule.model[0].ti_s,
-                .sample_s = CONTROL_CLOCK_PERIOD_S,
-                .mode = PID_CONTROLLER_PI};
-            ctx->frequency_controller_ready = PidController_Init(&ctx->controller, &first);
-        }
-        else
-        {
-            ctx->frequency_controller_ready = false;
-        }
+        /* The scheduled PI state lives in frequency_controller. */
+        ctx->frequency_controller_ready = ctx->schedule_result == FREQUENCY_SCHEDULE_OK;
     }
     /* Commissioning is bound to the CRC of exactly this schedule. */
     ctx->schedule_commissioned = status.commissioned && ctx->schedule.valid &&
@@ -647,6 +635,8 @@ static void Control_UpdateConfiguration(ControlContext *ctx)
             d->failure_reason = "FAN_CALIBRATION_MISSING";
         else if (ctx->schedule_result == FREQUENCY_SCHEDULE_NO_MODELS)
             d->failure_reason = "GAIN_SCHEDULE_MISSING";
+        else if (ctx->schedule_result == FREQUENCY_SCHEDULE_TUNING_MISMATCH)
+            d->failure_reason = "GAIN_SCHEDULE_TUNING_MISMATCH";
         else if (!d->model_identified)
             d->failure_reason = "GAIN_SCHEDULE_INVALID";
         else if (!d->controller_ready)
@@ -951,11 +941,17 @@ static void Control_UpdateController(ControlContext *ctx)
                 valid = valid && FrequencyModel_InitializeCorrection(
                                      &ctx->frequency_controller, &ctx->schedule,
                                      curve_start_mps, FREQUENCY_STARTUP_HZ);
+            /* Tracking uses the actual V20 frequency only while it is valid and
+             * at most AUTO_TRACKING_FEEDBACK_MAX_AGE_MS old (status every 100 ms). */
+            const uint32_t feedback_age_ms =
+                (uint32_t)(ctx->now_tick - ctx->motor.tick) * portTICK_PERIOD_MS;
+            const bool tracking_feedback =
+                fresh_feedback && feedback_age_ms <= AUTO_TRACKING_FEEDBACK_MAX_AGE_MS;
             valid = valid && ctx->frequency_controller_ready && Control_FrequencyPermitted(ctx) &&
-                    FrequencyModel_Step(&ctx->frequency_controller, &ctx->controller,
-                                        &ctx->schedule, limits.min_hz, limits.max_hz,
-                                        ctx->status.control_setpoint, ctx->sample.value,
-                                        fresh_feedback, ctx->motor.actual_hz, &result);
+                    FrequencyModel_Step(&ctx->frequency_controller, &ctx->schedule, limits.min_hz,
+                                        limits.max_hz, ctx->status.control_setpoint,
+                                        ctx->sample.value, tracking_feedback,
+                                        ctx->motor.actual_hz, &result);
             if (valid)
             {
                 ctx->status.unlimited_hz = result.command.requested_frequency_hz;
@@ -964,15 +960,21 @@ static void Control_UpdateController(ControlContext *ctx)
                 ctx->status.frequency_control = (FrequencyControlStatus){
                     .active = true,
                     .in_range = result.in_range,
-                    .integration_held = result.integration_held,
-                    .tracking_active = result.tracking_active,
                     .saturated = result.command.saturated,
+                    .tracking_source = result.tracking_source,
                     .scheduling_airspeed_mps = result.scheduling_airspeed_mps,
                     .feedforward_hz = result.command.feedforward_hz,
                     .correction_hz = result.correction_hz,
                     .kp_hz_per_mps = result.gains.kp_hz_per_mps,
                     .ki_hz_per_m = result.gains.ki_hz_per_m,
-                    .ti_s = result.gains.ti_s};
+                    .ti_s = result.gains.ti_s,
+                    .error_mps = result.error_mps,
+                    .proportional_hz = result.proportional_hz,
+                    .integral_hz = result.integral_hz,
+                    .tracking_signal_hz = result.tracking_signal_hz,
+                    .tracking_error_hz = result.tracking_error_hz,
+                    .tracking_rate_hz_per_s = result.tracking_rate_hz_per_s,
+                    .v20_feedback_age_ms = feedback_age_ms};
             }
 #endif
             if (!valid)

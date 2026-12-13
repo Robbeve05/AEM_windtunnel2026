@@ -63,9 +63,19 @@ static void disconnect_client(void);
 static void reply(const char *text);
 static void process(const char *line);
 static const char *run_phase_name(RunPhase phase);
+static const char *tracking_source_name(FrequencyTrackingSource source);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Module-specific functionality
+
+///////////////////////////////////////////////////////////////////////////////
+// tracking_source_name()
+
+static const char *tracking_source_name(FrequencyTrackingSource source)
+{
+    static const char *const names[] = {"NONE", "ACTUAL", "COMMAND"};
+    return (unsigned)source < sizeof(names) / sizeof(names[0]) ? names[source] : "UNKNOWN";
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // run_phase_name()
@@ -428,7 +438,7 @@ void PiCommunicationTask(void *argument)
                 PitotDiagnostics pitot;
                 PressureSensors_GetPitotDiagnostics(&pitot);
                 const TickType_t pitot_diagnostics_now = xTaskGetTickCount();
-                if (length > 0 && length < (int)sizeof(buffer) - 768)
+                if (length > 0 && length < (int)sizeof(buffer) - 1024)
                     length += snprintf(
                         buffer + length, sizeof(buffer) - length,
                         " pitot_raw_count=%u pitot_status_bits=%u pitot_raw_pressure_pa=%.3f "
@@ -448,7 +458,7 @@ void PiCommunicationTask(void *argument)
                             ? (unsigned long)PressureSensors_TicksToMilliseconds(
                                   (TickType_t)(pitot_diagnostics_now - pitot.pitot_tick))
                             : (unsigned long)UINT32_MAX);
-                if (length > 0 && length < (int)sizeof(buffer) - 768)
+                if (length > 0 && length < (int)sizeof(buffer) - 1024)
                 {
                     /* pitot_valid/pitot_age_ms above describe the held measurement;
                      * pitot_read_ok and these keys describe the latest attempt. */
@@ -532,7 +542,7 @@ void PiCommunicationTask(void *argument)
                                        AIR_DENSITY, cal.valid, cal.valid, cal.points,
                                        (unsigned long)cal.crc, cal.version,
                                        cal.valid ? "CALIBRATED" : "DEFAULT");
-                if (length > 0 && length < (int)sizeof(buffer) - 768)
+                if (length > 0 && length < (int)sizeof(buffer) - 1024)
                 {
                     /* Stored configuration and the ESP32's own active
                      * frequency-control operating point (HMI shows these,
@@ -544,21 +554,28 @@ void PiCommunicationTask(void *argument)
                         " cal_range_max_mps=%.3f cal_commissioned=%d cal_schedule_valid=%d"
                         " sched_active=%d sched_in_range=%d sched_airspeed_mps=%.3f"
                         " ff_hz=%.3f pi_hz=%.3f kp_hz_per_mps=%.5f ki_hz_per_m=%.5f ti_s=%.4f"
-                        " aw_held=%d cmd_saturated=%d sample_ms=%lu aw_tracking=%d"
+                        " cmd_saturated=%d sample_ms=%lu aw_tracking=%d"
                         " pi_active=%d sp_effective=%.3f sp_limited=%d unlimited_hz=%.3f"
-                        " freq_min_hz=%.3f freq_max_hz=%.3f run_phase=%s",
+                        " freq_min_hz=%.3f freq_max_hz=%.3f run_phase=%s err_mps=%.4f"
+                        " p_hz=%.4f i_hz=%.4f trk_src=%s trk_sig_hz=%.4f trk_err_hz=%.4f"
+                        " trk_rate_hz_s=%.4f v20_age_ms=%lu",
                         cal.models, (unsigned long)cal.lambda_ms,
                         (double)cal.range_min_mmps / 1000.0, (double)cal.range_max_mmps / 1000.0,
                         cal.commissioned, cal.schedule_valid,
                         fc->active, fc->in_range, (double)fc->scheduling_airspeed_mps,
                         (double)fc->feedforward_hz, (double)fc->correction_hz,
                         (double)fc->kp_hz_per_mps, (double)fc->ki_hz_per_m, (double)fc->ti_s,
-                        fc->integration_held, fc->saturated,
-                        (unsigned long)((uint32_t)sample.tick * portTICK_PERIOD_MS),
-                        fc->tracking_active, fc->active && fc->in_range,
+                        fc->saturated, (unsigned long)((uint32_t)sample.tick * portTICK_PERIOD_MS),
+                        fc->tracking_source != FREQUENCY_TRACKING_NONE,
+                        fc->active && fc->in_range,
                         (double)t.effective_setpoint, t.setpoint_limited,
                         (double)t.unlimited_hz, (double)t.frequency_min_hz,
-                        (double)t.frequency_max_hz, run_phase_name(t.run_phase));
+                        (double)t.frequency_max_hz, run_phase_name(t.run_phase),
+                        (double)fc->error_mps, (double)fc->proportional_hz,
+                        (double)fc->integral_hz, tracking_source_name(fc->tracking_source),
+                        (double)fc->tracking_signal_hz, (double)fc->tracking_error_hz,
+                        (double)fc->tracking_rate_hz_per_s,
+                        (unsigned long)fc->v20_feedback_age_ms);
                 }
                 if (length > 0 && length < (int)sizeof(buffer) - 192)
                     length += snprintf(buffer + length, sizeof(buffer) - length,

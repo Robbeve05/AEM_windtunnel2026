@@ -589,6 +589,13 @@ class FanCharacteristicCalibrator:
     async def approve(self, identifier, lambda_s):
         """Store the operator-approved candidate. Sends nothing to the ESP32."""
         self.require_idle()
+        from .fan_dynamics import FREQUENCY_MODEL_LAMBDA_MS
+
+        if round(lambda_s * 1000) != FREQUENCY_MODEL_LAMBDA_MS:
+            raise ValueError(
+                f'Only λ = {FREQUENCY_MODEL_LAMBDA_MS / 1000:g} s can be approved: '
+                'the ESP32 uses this central value and refuses any other'
+            )
         async with self.lock:
             candidate = self.schedule_candidate(identifier, lambda_s)
             if candidate['status'] != 'CANDIDATE':

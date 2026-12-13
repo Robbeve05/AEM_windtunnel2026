@@ -198,7 +198,8 @@ class OfflineIdentificationTests(unittest.TestCase):
     def test_simc_units_validation_and_simulation(self):
         pi = simc_parameters(0.8, 2, 0.2, 0.8)
         self.assertAlmostEqual(pi['kp'], 2.5)
-        self.assertEqual(pi['ti_s'], 2)
+        # Ti = Kp / Ki with Ki = KI_SCALE * Kp_base / Ti_base, so Ti = Ti_base / KI_SCALE.
+        self.assertAlmostEqual(pi['ti_s'], 2 / fan_dynamics.FREQUENCY_MODEL_KI_SCALE)
         self.assertEqual(pi['td_s'], 0)
         for args in ((0, 2, 0, 1), (1, 0, 0, 1), (1, 2, -1, 1), (1, 2, 0, 0), (1, math.nan, 0, 1)):
             with self.assertRaises(ValueError):
@@ -221,6 +222,19 @@ class GainScheduleTests(unittest.TestCase):
         self.assertEqual(len(defines), 11)
         for name, value in defines.items():
             self.assertEqual(getattr(fan_dynamics, name), int(value), name)
+
+    def test_tuning_equals_esp32_app_config(self):
+        text = APP_CONFIG.read_text(encoding="utf-8")
+        lambda_ms = re.search(r"#define FREQUENCY_MODEL_LAMBDA_MS ([0-9]+)u", text)
+        kp_scale = re.search(r"#define FREQUENCY_MODEL_KP_SCALE ([0-9.]+)f", text)
+        ki_scale = re.search(r"#define FREQUENCY_MODEL_KI_SCALE ([0-9.]+)f", text)
+        self.assertEqual(fan_dynamics.FREQUENCY_MODEL_LAMBDA_MS, int(lambda_ms.group(1)))
+        self.assertEqual(fan_dynamics.FREQUENCY_MODEL_KP_SCALE, float(kp_scale.group(1)))
+        self.assertEqual(fan_dynamics.FREQUENCY_MODEL_KI_SCALE, float(ki_scale.group(1)))
+        # MATLAB point 1 (v = 20 m/s): K 0.80, tau 3.8 s, L 0.4 s, lambda 2 s.
+        gains = fan_dynamics._simc_gains(0.80, 3.8, 0.4, 2.0)
+        self.assertAlmostEqual(gains["kp_hz_per_mps"], 1.9791667, places=6)
+        self.assertAlmostEqual(gains["ki_hz_per_m"], 0.78125, places=6)
 
     def test_crc_matches_firmware_vector(self):
         # Same configuration and value as test_fan_calibration.c synthetic_v2().
@@ -303,8 +317,12 @@ class GainScheduleTests(unittest.TestCase):
                 model["tau_ms"] / 1000,
                 model["delay_ms"] / 1000,
             )
-            self.assertAlmostEqual(gains["kp_hz_per_mps"], tau / (k * (1.5 + delay)))
-            self.assertAlmostEqual(gains["ti_s"], min(tau, 4 * (1.5 + delay)))
+            kp_base = tau / (k * (1.5 + delay))
+            ti_base = min(tau, 4 * (1.5 + delay))
+            ki = fan_dynamics.FREQUENCY_MODEL_KI_SCALE * kp_base / ti_base
+            self.assertAlmostEqual(gains["kp_hz_per_mps"], fan_dynamics.FREQUENCY_MODEL_KP_SCALE * kp_base)
+            self.assertAlmostEqual(gains["ki_hz_per_m"], ki)
+            self.assertAlmostEqual(gains["ti_s"], gains["kp_hz_per_mps"] / ki)
             self.assertAlmostEqual(gains["ki_hz_per_m"], gains["kp_hz_per_mps"] / gains["ti_s"])
         # Operating points ascend; Kp falls with airspeed here (tau falls faster than K).
         self.assertLess(schedule["gains"][0]["airspeed_ms"], schedule["gains"][-1]["airspeed_ms"])
