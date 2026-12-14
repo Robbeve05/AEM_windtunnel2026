@@ -178,9 +178,8 @@ void vTaskDelayUntil(TickType_t *wake, TickType_t period)
     *wake += period;
     fake_us = (int64_t)*wake * 1000;
 }
-bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
+bool DigitalOutputs_Set(StatusIndicator indicators)
 {
-    (void)enabled;
     (void)indicators;
     return true;
 }
@@ -673,17 +672,14 @@ static void test_connection_and_first_fault(void)
     assert(!c.status.pi_ok);
     c.safety.tick_ms = c.now_ms;
     c.status.sensor_ok = true;
-    output_status = (DigitalOutputStatus){.initialized = true,
-                                          .vfd_requested = true,
-                                          .vfd_acknowledged = true,
-                                          .confirmed_valid = true};
+    output_status = (DigitalOutputStatus){.initialized = true, .confirmed_valid = true};
     Control_CheckSafety(&c);
     Control_UpdateStateMachine(&c);
     assert(c.machine.fault == FAULT_PI_CONNECTION && !c.machine.permissive);
     assert(c.status.first_fault.valid && c.status.first_fault.code == FAULT_PI_CONNECTION);
     assert(c.status.first_fault.previous_state == STATE_RUNNING);
     assert(c.status.first_fault.heartbeat_age_ms == COMMAND_TIMEOUT_MS);
-    assert(c.status.first_fault.do1_acknowledged && c.status.first_fault.do1_requested);
+    assert(c.status.first_fault.do_ack_valid);
     const FirstFaultSnapshot first = c.status.first_fault;
     /* Concurrent/later Modbus failures and even emergency priority must not rewrite evidence. */
     Control_Fault(&c, FAULT_MODBUS, "later_modbus");
@@ -693,19 +689,18 @@ static void test_connection_and_first_fault(void)
     MotorRequest request;
     xQueuePeek(motor_requests, &request, 0);
     assert(!request.run && !request.permissive && request.coast && request.output == 0);
-    output_status.vfd_requested = output_status.vfd_acknowledged = false;
     fake_us += 10000;
     Control_RecordEvent(&c);
-    assert(c.status.fault_do1_off_observed_ms && !c.status.fault_off2_observed_ms);
+    assert(!c.status.fault_off2_observed_ms);
     c.motor.off2_active = true;
     c.motor.status_valid = true;
     fake_us += 10000;
     Control_RecordEvent(&c);
-    assert(c.status.fault_off2_observed_ms > c.status.fault_do1_off_observed_ms);
+    assert(c.status.fault_off2_observed_ms);
     char formatted[4096];
     assert(FaultSnapshot_Format(&first, formatted, sizeof(formatted)) > 0);
     assert(strstr(formatted, "first_fault_code=PI_CONNECTION") &&
-           strstr(formatted, "do1_acknowledged=1"));
+           strstr(formatted, "do_ack_valid=1"));
     assert(FaultSnapshot_Format(&first, formatted, 16) == 0);
     FirstFaultSnapshot largest = first;
     largest.history_count = FAULT_HISTORY_SIZE;
@@ -714,9 +709,7 @@ static void test_connection_and_first_fault(void)
                                           .state = STATE_STOPPED_PREPARE,
                                           .statusword = UINT16_MAX,
                                           .status_valid = true,
-                                          .do1_requested = true,
-                                          .do1_acknowledged = true,
-                                          .do1_valid = true,
+                                          .do_ack_valid = true,
                                           .tcp_connected = true,
                                           .heartbeat_valid = true};
     largest.motor.transaction.tx_bytes = 13;
@@ -798,8 +791,8 @@ static void test_connection_and_first_fault(void)
     drive.status = 0x0231;
     output_status = (DigitalOutputStatus){0};
     fake_us = 0;
-    puts("PASS 10min RUN, heartbeat race/deadline/wrap, disconnect/reconnect, first-fault before "
-         "DO1, no restart");
+    puts("PASS 10min RUN, heartbeat race/deadline/wrap, disconnect/reconnect, first-fault "
+         "evidence, no restart");
 }
 
 static void test_bounded_write_verification(void)
@@ -1057,16 +1050,13 @@ int main(void)
     Control_Init(&c);
     output_status = (DigitalOutputStatus){
         .initialized = true,
-        .vfd_requested = true,
-        .vfd_acknowledged = true,
         .confirmed_valid = true,
     };
     Control_PublishStatus(&c);
     Telemetry output_diagnostic;
     xQueuePeek(telemetry, &output_diagnostic, 0);
-    assert(output_diagnostic.ready_diag.do1_requested &&
-           output_diagnostic.ready_diag.do1_acknowledged &&
-           output_diagnostic.ready_diag.do1_ack_valid);
+    assert(output_diagnostic.ready_diag.digital_outputs_initialized &&
+           output_diagnostic.ready_diag.digital_outputs_healthy);
     output_status = (DigitalOutputStatus){0};
     thread_bits = EVT_ALL_TASKS_READY;
     Control_WaitForTasks(&c);
@@ -1407,8 +1397,6 @@ int main(void)
     c.machine.state = STATE_RUNNING;
     c.inputs = (MachineInputs){.now_ms = c.now_ms,
                                .safety = {.valid = false, .raw_levels = 0x35},
-                               .do1_requested = true,
-                               .do1_acknowledged = true,
                                .do_ack_valid = true,
                                .motor_hz = 31.5f,
                                .v20_status = 0x1234,
@@ -1424,7 +1412,7 @@ int main(void)
     assert(c.status.first_fault.interlock_reason ==
            (SAFETY_SNAPSHOT_INVALID | DIGITAL_OUTPUT_UNHEALTHY));
     assert(!memcmp(&c.status.first_fault.triggering_inputs, &triggering, sizeof(triggering)));
-    assert(!c.status.first_fault.safety.valid && c.status.first_fault.do1_requested);
+    assert(!c.status.first_fault.safety.valid && c.status.first_fault.do_ack_valid);
     FirstFaultSnapshot immutable = c.status.first_fault;
     c.inputs.safety = (SafetySnapshot){.valid = true,
                                        .commissioned = true,

@@ -162,8 +162,7 @@ void vTaskDelay(TickType_t ticks) { (void)ticks; }
 void DigitalOutputs_GetStatus(DigitalOutputStatus *s) {
   *s = (DigitalOutputStatus){.initialized = true};
 }
-bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators) {
-  assert(!enabled); /* DO1 de-energise image is still requested. */
+bool DigitalOutputs_Set(StatusIndicator indicators) {
   (void)indicators;
   output_writes++;
   return output_ok;
@@ -222,9 +221,9 @@ int main(void) {
     InputHandlerTask(NULL);
   assert((*handle_ThreadEventGroup & EVT_INPUT_TASK_READY) && output_ok);
   retry_output = false;
-  /* Owner decision 2026-12-09: with OUTPUT_ACK_INTERLOCK_ENABLED 0 a missing
-   * DO ACK after initialization keeps the safety snapshot healthy (no 0303);
-   * with 1 it marks it unhealthy. The DO write is attempted either way. */
+  /* The expander drives indicator lamps only (DO1/relay 11K3 removed): a
+   * missing DO ACK after initialization keeps the safety snapshot healthy
+   * (no 0303). The write is still attempted. */
   lose_ack = true;
   output_writes = 0;
   if (!setjmp(task_finished))
@@ -232,7 +231,7 @@ int main(void) {
   SafetySnapshot after_ack_loss;
   assert(xQueuePeek(safety_status, &after_ack_loss, 0));
   assert(output_writes == 2 && !output_ok);
-  assert(after_ack_loss.outputs_ok == !OUTPUT_ACK_INTERLOCK_ENABLED);
+  assert(after_ack_loss.outputs_ok);
   lose_ack = false;
   output_ok = true;
   if (!setjmp(task_finished))
@@ -248,9 +247,7 @@ int main(void) {
   puts("PASS readiness independent of sensor calibration and physical health; "
        "failed init "
        "remains inhibited");
-  printf("PASS missing DO ACK after init: outputs_ok=%d "
-         "(OUTPUT_ACK_INTERLOCK_ENABLED=%d), "
-         "DO write still attempted\n",
-         (int)!OUTPUT_ACK_INTERLOCK_ENABLED, (int)OUTPUT_ACK_INTERLOCK_ENABLED);
+  puts("PASS missing DO ACK after init keeps outputs_ok; DO write still "
+       "attempted");
   return 0;
 }

@@ -589,12 +589,9 @@ void PiCommunicationTask(void *argument)
                 if (length > 0 && length < (int)sizeof(buffer) - 224)
                     length += snprintf(buffer + length, sizeof(buffer) - length,
                                        " first_fault_valid=%d first_fault_sequence=%lu"
-                                       " fault_do1_off_observed_ms=%lu fault_off2_observed_ms=%lu "
-                                       "fault_do1_shutdown_requested_us=%llu",
+                                       " fault_off2_observed_ms=%lu",
                                        t.first_fault.valid, (unsigned long)t.first_fault.sequence,
-                                       (unsigned long)t.fault_do1_off_observed_ms,
-                                       (unsigned long)t.fault_off2_observed_ms,
-                                       (unsigned long long)t.fault_do1_shutdown_requested_us);
+                                       (unsigned long)t.fault_off2_observed_ms);
                 if (length > 0 && length < (int)sizeof(buffer) - 448)
                     length += snprintf(
                         buffer + length, sizeof(buffer) - length,
@@ -665,8 +662,6 @@ void PiCommunicationTask(void *argument)
                         " diag_safety_outputs_healthy=%d"
                         " diag_digital_outputs_initialized=%d "
                         "diag_digital_outputs_healthy=%d"
-                        " diag_do1_requested=%d diag_do1_acknowledged=%d"
-                        " diag_do1_ack_valid=%d diag_11k3_feedback_ok=%d"
                         " diag_modbus_initialized=%d diag_modbus_response_received=%d"
                         " diag_v20_status_word=%u diag_v20_status_healthy=%d "
                         "diag_v20_ready=%d"
@@ -701,14 +696,13 @@ void PiCommunicationTask(void *argument)
                         diag->safety_inputs_valid, diag->safety_inputs_fresh,
                         diag->safety_commissioned, diag->safety_relay_ok,
                         diag->safety_outputs_healthy, outputs.initialized,
-                        outputs.initialized && outputs.confirmed_valid, diag->do1_requested,
-                        diag->do1_acknowledged, diag->do1_ack_valid, diag->relay_feedback_ok,
-                        diag->modbus_initialized, diag->modbus_response_received,
-                        diag->v20_status_word, diag->v20_status_healthy, diag->v20_ready,
-                        diag->v20_ready_to_switch_on, diag->v20_ready_to_operate,
-                        diag->v20_operation_enabled, diag->v20_off2_active, diag->v20_off3_active,
-                        diag->v20_switch_on_inhibited, diag->v20_control_word_requested,
-                        diag->v20_control_word_requested_valid, diag->v20_control_word_acknowledged,
+                        outputs.initialized && outputs.confirmed_valid, diag->modbus_initialized,
+                        diag->modbus_response_received, diag->v20_status_word,
+                        diag->v20_status_healthy, diag->v20_ready, diag->v20_ready_to_switch_on,
+                        diag->v20_ready_to_operate, diag->v20_operation_enabled,
+                        diag->v20_off2_active, diag->v20_off3_active, diag->v20_switch_on_inhibited,
+                        diag->v20_control_word_requested, diag->v20_control_word_requested_valid,
+                        diag->v20_control_word_acknowledged,
                         diag->v20_control_word_acknowledged_valid, diag->drive_communication_ok,
                         (unsigned long)diag->modbus_errors, (unsigned long)diag->modbus_timeouts,
                         diag->v20_run_commissioned, diag->drive_fault_free, diag->operational_ready,

@@ -223,7 +223,7 @@ typedef struct
     uint32_t timestamp_ms;
     MachineState state;
     uint16_t statusword;
-    bool status_valid, do1_requested, do1_acknowledged, do1_valid;
+    bool status_valid, do_ack_valid;
     bool tcp_connected, heartbeat_valid;
 } FaultEvent;
 
@@ -240,8 +240,8 @@ typedef struct
     uint32_t pi_last_message_ms;
     MotorStatus motor;
     SafetySnapshot safety;
-    bool do1_requested, do1_acknowledged, do1_valid;
-    uint64_t timestamp_us, interlock_decision_us, do1_shutdown_requested_us;
+    bool do_ack_valid;
+    uint64_t timestamp_us, interlock_decision_us;
     uint32_t interlock_reason, safety_age_ms;
     MachineInputs triggering_inputs;
     OutputDiagnosticEvent output_event, output_unhealthy_event;
@@ -266,7 +266,6 @@ typedef struct
     bool v20_ready_to_switch_on, v20_ready_to_operate, v20_operation_enabled;
     bool v20_off2_active, v20_off3_active, v20_switch_on_inhibited;
     bool v20_control_word_requested_valid, v20_control_word_acknowledged_valid;
-    bool do1_requested, do1_acknowledged, do1_ack_valid, relay_feedback_ok;
     bool drive_fault_free, operational_ready, run_authorized, diagnostics_complete;
     bool reference_valid, reference_config_valid, watchdog_valid, watchdog_config_known;
     bool watchdog_config_valid;
@@ -310,6 +309,5 @@ typedef struct
     ConfigurationDiagnostics configuration;
     FrequencyControlStatus frequency_control;
     /* First observed post-fault samples; not physical relay edge timestamps. */
-    uint32_t fault_do1_off_observed_ms, fault_off2_observed_ms;
-    uint64_t fault_do1_shutdown_requested_us;
+    uint32_t fault_off2_observed_ms;
 } Telemetry;

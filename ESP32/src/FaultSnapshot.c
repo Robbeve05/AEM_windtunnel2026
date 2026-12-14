@@ -154,13 +154,11 @@ size_t FaultSnapshot_Format(const FirstFaultSnapshot *f, char *buffer, size_t si
     if (n < 0 || (size_t)n >= size - used)
         return 0;
     used += (size_t)n;
-    n = snprintf(
-        buffer + used, size - used,
-        " contactor_available=%d contactor_ok=%d start_pressed=%d reset_pressed=%d"
-        " raw_di=%lu do1_requested=%d do1_acknowledged=%d do1_ack_valid=%d history_count=%u",
-        s->contactor_available, s->contactor_ok, s->start_pressed, s->reset_pressed,
-        (unsigned long)s->raw_levels, f->do1_requested, f->do1_acknowledged, f->do1_valid,
-        f->history_count);
+    n = snprintf(buffer + used, size - used,
+                 " contactor_available=%d contactor_ok=%d start_pressed=%d reset_pressed=%d"
+                 " raw_di=%lu do_ack_valid=%d history_count=%u",
+                 s->contactor_available, s->contactor_ok, s->start_pressed, s->reset_pressed,
+                 (unsigned long)s->raw_levels, f->do_ack_valid, f->history_count);
     if (n < 0 || (size_t)n >= size - used)
         return 0;
     used += (size_t)n;
@@ -169,8 +167,8 @@ size_t FaultSnapshot_Format(const FirstFaultSnapshot *f, char *buffer, size_t si
     n = snprintf(
         buffer + used, size - used,
         " trigger_us=%llu interlock_reason_mask=%lu interlock_decision_us=%llu"
-        " trigger_safety_us=%llu trigger_safety_age_ms=%lu do1_shutdown_requested_us=%llu"
-        " output_event=%d,%llu,%lu,%u,%u,%u,%d,%u,%u,%d,%u,%d,%u,%lu,%d,%d"
+        " trigger_safety_us=%llu trigger_safety_age_ms=%lu"
+        " output_event=%d,%llu,%lu,%u,%u,%u,%d,%u,%u,%d,%u,%d,%u,%lu"
         " do_last_ack_us=%llu output_event_confirmed_image=%u trigger_motor_hz=%.3f "
         "trigger_v20_status=%u trigger_v20_valid=%d"
         " output_unhealthy_event=%d,%llu,%u"
@@ -180,11 +178,10 @@ size_t FaultSnapshot_Format(const FirstFaultSnapshot *f, char *buffer, size_t si
         (unsigned long long)f->timestamp_us, (unsigned long)f->interlock_reason,
         (unsigned long long)f->interlock_decision_us,
         (unsigned long long)f->triggering_inputs.safety.timestamp_us,
-        (unsigned long)f->safety_age_ms, (unsigned long long)f->do1_shutdown_requested_us, o->valid,
-        (unsigned long long)o->timestamp_us, (unsigned long)o->sequence, o->reason, o->address,
-        o->operation, o->driver_error, o->bus_result, o->requested_image, o->last_written_valid,
-        o->last_written_image, o->ack_valid, o->confirmed_image, (unsigned long)o->duration_us,
-        o->do1_requested, o->do1_acknowledged,
+        (unsigned long)f->safety_age_ms, o->valid, (unsigned long long)o->timestamp_us,
+        (unsigned long)o->sequence, o->reason, o->address, o->operation, o->driver_error,
+        o->bus_result, o->requested_image, o->last_written_valid, o->last_written_image,
+        o->ack_valid, o->confirmed_image, (unsigned long)o->duration_us,
         (unsigned long long)f->triggering_inputs.do_last_ack_us, o->confirmed_image,
         (double)f->triggering_inputs.motor_hz, f->triggering_inputs.v20_status,
         f->triggering_inputs.v20_status_valid, f->output_unhealthy_event.valid,
@@ -204,11 +201,10 @@ size_t FaultSnapshot_Format(const FirstFaultSnapshot *f, char *buffer, size_t si
     used += (size_t)n;
     o = &f->output_unhealthy_event;
     n = snprintf(buffer + used, size - used,
-                 " unhealthy_output_detail=%lu,%u,%u,%d,%u,%u,%u,%d,%u,%d,%lu,%d,%d",
+                 " unhealthy_output_detail=%lu,%u,%u,%d,%u,%u,%u,%d,%u,%d,%lu",
                  (unsigned long)o->sequence, o->address, o->operation, o->driver_error,
                  o->bus_result, o->requested_image, o->last_written_image, o->last_written_valid,
-                 o->confirmed_image, o->ack_valid, (unsigned long)o->duration_us, o->do1_requested,
-                 o->do1_acknowledged);
+                 o->confirmed_image, o->ack_valid, (unsigned long)o->duration_us);
     if (n < 0 || (size_t)n >= size - used)
         return 0;
     used += (size_t)n;
@@ -242,10 +238,9 @@ size_t FaultSnapshot_Format(const FirstFaultSnapshot *f, char *buffer, size_t si
     for (unsigned i = 0; i < f->history_count && i < FAULT_HISTORY_SIZE; ++i)
     {
         const FaultEvent *e = &f->history[i];
-        n = snprintf(buffer + used, size - used, " event%u=%lu,%s,%u,%d,%d,%d,%d,%d,%d", i,
+        n = snprintf(buffer + used, size - used, " event%u=%lu,%s,%u,%d,%d,%d,%d", i,
                      (unsigned long)e->timestamp_ms, StateMachine_Name(e->state), e->statusword,
-                     e->status_valid, e->do1_requested, e->do1_acknowledged, e->do1_valid,
-                     e->tcp_connected, e->heartbeat_valid);
+                     e->status_valid, e->do_ack_valid, e->tcp_connected, e->heartbeat_valid);
         if (n < 0 || (size_t)n >= size - used)
             return 0;
         used += (size_t)n;

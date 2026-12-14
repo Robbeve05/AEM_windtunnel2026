@@ -21,7 +21,7 @@ flags, all existing controller design parameters and V20 settings; values and mo
 | V20 fault | DI6 | GPIO9 | Optional fault feedback |
 | K2 feedback | DI7 | GPIO10 | Optional contactor feedback |
 | Spare input | DI8 | GPIO11 | Reserved |
-| K2 | DO1 | Bit 0 | Existing operational permissive |
+| Spare output | DO1 | Bit 0 | Spare, held inactive. Relay 11K3 (former V20 In1/OFF2 enable) removed from the hardware 2026-12-14 |
 | Green lamp | DO2 | Bit 1 | Proposed READY / RUNNING indication |
 | Red lamp | DO3 | Bit 2 | Current firmware FAULT indication; verify installed wiring |
 | Yellow lamp | DO4 | Bit 3 | Current firmware INIT / WAIT / PREPARE / STARTING / STOP indication; verify installed wiring |
@@ -83,18 +83,18 @@ lamp command or manual fault-indication override exists. HMI indication works wi
 ## Electrical verification still required
 
 EXTERNAL_STATUS_LEDS_ENABLED remains 0. STATUS_LED_ACTIVE_LEVEL defaults to 1 solely as a configurable
-software setting. SAFETY_IO_COMMISSIONED and V20_RUN_COMMISSIONED are now 1 by explicit operator request for the motor-disconnected bench setup. This does not establish independent installation verification. DO1 supplies the intended V20 In1/OFF2 permission after RESET and an acknowledged OFF1 in STOPPED_PREPARE, and stays enabled in healthy READY/STARTING/RUNNING/STOP. Live safety gates remain mandatory. See the updated V20 audit for outstanding as-built checks.
+software setting. SAFETY_IO_COMMISSIONED and V20_RUN_COMMISSIONED are now 1 by explicit operator request for the motor-disconnected bench setup. This does not establish independent installation verification. DO1 and relay 11K3 no longer exist as a V20 enable path (removed 2026-12-14); the V20 is commanded over Modbus only (OFF1/RUN control word), and the hardwired E-stop chain remains authoritative. Live safety gates remain mandatory. See the updated V20 audit for outstanding as-built checks.
 
 The vendor documents EXIO1..8 output numbering, GPIO4..11 isolated inputs and optocoupler/Darlington
 sinking outputs. The current official Resources page does not provide a board schematic. Therefore this
 integration does not claim schematic-level polarity confirmation for the purchased revision. Keep the new
 external lamps disabled until the real schematic/revision or manufacturer confirmation and measurements
-establish inactive/active behavior, including power-up/reset and failed-I2C cases. Inability to guarantee K2's
-inactive image blocks motor commissioning; do not bypass existing gates to test lamps with motor power.
+establish inactive/active behavior, including power-up/reset and failed-I2C cases. Do not bypass existing
+gates to test lamps with motor power.
 
 Follow Waveshare documentation for physical output circuits, common terminals, external lamp supply,
-load voltage/current, isolation and lamp wiring. Verify K2 DO1 remains inactive during startup and all
-fault tests with motor energy independently isolated. No installation was flashed or physically tested.
+load voltage/current, isolation and lamp wiring. Verify that nothing is wired to the spare DO1 terminal
+and that the lamps behave as expected with motor energy independently isolated. No installation was flashed or physically tested.
 
 Primary references checked 2026-10-30:
 

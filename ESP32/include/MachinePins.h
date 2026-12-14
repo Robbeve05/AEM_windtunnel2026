@@ -33,8 +33,9 @@
 #define BOARD_DI_FIRST_GPIO 4
 #define BOARD_DI_COUNT 8
 // DIGITAL OUTPUTS - zero-based expander bits, NOT ESP32 GPIOs
-// DO1 drives relay 11K3; its contact supplies the VFD In1 Enable signal.
-#define VFD_ENABLE_DO_BIT 0
+// DO1 is a spare: relay 11K3 (former VFD In1 Enable) is removed from the
+// hardware (owner, 2026-12-14). Firmware holds DO1 inactive.
+#define SPARE_DO1_BIT 0
 // Installed lamp test: DO2 is green and DO3 is red; DO4 is yellow.
 #define GREEN_INDICATOR_DO_BIT 1
 #define RED_INDICATOR_DO_BIT 2

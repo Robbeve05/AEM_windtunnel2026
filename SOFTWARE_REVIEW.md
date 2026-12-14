@@ -86,8 +86,8 @@ The complete list follows in sections 4 to 13.
 | Component | Role | Safety ownership |
 |---|---|---|
 | Hardwired E-stop circuit and safety relay | Removes power independently of software | **Authoritative.** Software only monitors it |
-| Waveshare ESP32-S3 (ESP-IDF 5 via PlatformIO `espressif32@6.12.0`, FreeRTOS, 1 kHz tick, 240 MHz) | Machine state, interlocks, Pitot acquisition, airspeed/frequency control, V20 Modbus master, DO1 VFD-enable relay | Owns machine state and the software interlocks |
-| Siemens SINAMICS V20 | Fan drive. Modbus RTU 38 400 baud, even parity, slave 1. OFF1 by STW, In1/OFF2 through relay 11K3 driven by DO1 | OFF2 through DO1 is an operational permissive, **not** certified STO |
+| Waveshare ESP32-S3 (ESP-IDF 5 via PlatformIO `espressif32@6.12.0`, FreeRTOS, 1 kHz tick, 240 MHz) | Machine state, interlocks, Pitot acquisition, airspeed/frequency control, V20 Modbus master, indicator lamps (DO1/relay 11K3 removed 2026-12-14) | Owns machine state and the software interlocks |
+| Siemens SINAMICS V20 | Fan drive. Modbus RTU 38 400 baud, even parity, slave 1. OFF1/RUN by STW only; the In1/OFF2 relay 11K3 (DO1) was removed from the hardware on 2026-12-14 | Modbus OFF1/OFF2 is **not** certified STO |
 | Raspberry Pi or Windows PC | FastAPI backend (`HMI/main.py`, localhost:8000) and native PySide6 UI (`HMI/desktop.py`) | Never drives safety outputs. Cannot START or RESET |
 | MS4525DO-type Pitot sensor at I2C 0x28 | Airspeed feedback | Stale or invalid data is rejected in firmware |
 | Optional ABP2 sensors behind two TCA9548A multiplexers | Airfoil pressure taps | Disabled (`PRESSURE_TAPS_ENABLED=0`) |
@@ -99,7 +99,7 @@ The complete list follows in sections 4 to 13.
 | ISR `ControlClockInterrupt` | 1 (timer) | ISR | n/a | GPTimer, every 5 ms | Alternately notifies SensorTask and ControlTask | n/a |
 | ISR `input_isr` | 0 | ISR | n/a | Any edge on E-stop, relay, STOP | Latches E-stop, relay and STOP; records GPIO event | n/a |
 | ModbusTask | 1 | 6 | 4 096 | `vTaskDelayUntil` 1 ms | Sole UART owner. One RTU step per cycle; arm/disarm mailbox; publishes `MotorStatus` | Yes |
-| InputHandlerTask | 0 | 5 | 3 072 | `vTaskDelayUntil` 10 ms | Reads DI1..DI8, debounces START/RESET, publishes `SafetySnapshot`, writes DO image (DO1 + lamps) | Yes |
+| InputHandlerTask | 0 | 5 | 3 072 | `vTaskDelayUntil` 10 ms | Reads DI1..DI8, debounces START/RESET, publishes `SafetySnapshot`, writes DO image (lamps only; DO1 held inactive) | Yes |
 | ControlTask | 1 | 4 | 6 144 | Task notification every 10 ms | Pitot acquisition, command processing, state machine, setpoint curves, PI controller, motor request, telemetry | Yes |
 | SensorTask | 0 | 3 | 4 096 | Task notification every 10 ms | Pressure-tap sweep, one I2C transaction per call (no-op while taps are disabled) | No |
 | PiCommunicationTask | 0 | 2 | 8 192 | Blocking `recv` with 10 ms timeout | Ethernet init, TCP server port 5000, command parsing, 50 Hz telemetry text, fan-calibration commands | No |
@@ -214,9 +214,9 @@ Sizes are host-measured (x86-64); ESP32 sizes are slightly smaller.
 | Channel | Mechanism | Producer | Consumers | Length × item | Update rate | Send / receive timeout | Overflow policy | Max data age (check) | Failure behaviour |
 |---|---|---|---|---|---|---|---|---|---|
 | `safety_status` | Queue, `xQueueOverwrite` / `xQueuePeek` | InputHandlerTask | ControlTask, ModbusTask | 1 × 56 B | 100 Hz | 0 / 0 | Latest value | `INPUT_TIMEOUT_MS` = 100 ms on `tick_ms` (`SafetyTime_Fresh`) | Stale → INTERLOCK fault; ModbusTask disarms |
-| `motor_requests` | Queue, overwrite / peek | ControlTask (twice per cycle) | ModbusTask, InputHandlerTask | 1 × 16 B | 200 Hz | 0 / 0 | Latest value | Modbus: `V20_MAX_REQUEST_AGE_MS` = 50 ms. InputHandler: `CONTROL_CLOCK_TIMEOUT_MS` = 50 ms | Stale → no RUN, DO1 released |
+| `motor_requests` | Queue, overwrite / peek | ControlTask (twice per cycle) | ModbusTask | 1 × 16 B | 200 Hz | 0 / 0 | Latest value | Modbus: `V20_MAX_REQUEST_AGE_MS` = 50 ms | Stale → no RUN |
 | `motor_status` | Queue, overwrite / peek | ModbusTask | ControlTask (via `ModbusTask_GetStatus`), PiCommunicationTask, FaultDiagnosticsTask | 1 × 608 B | **1 000 Hz** | 0 / 0 | Latest value | Publication age < 50 ms (`task_published_ms`); status age < `MOTOR_STATUS_TIMEOUT_MS` = 600 ms | Stale → communication not OK, run locked |
-| `telemetry` | Queue, overwrite / peek | ControlTask (twice per cycle) | InputHandlerTask (lamps), HeartbeatTask, PiCommunicationTask, FaultDiagnosticsTask | 1 × 1 728 B | 200 Hz | 0 / 0 | Latest value | **None** for lamps; HeartbeatTask checks `control_cycle_count` progress | Lamps show last published state if ControlTask stalls (DO1 is not affected) |
+| `telemetry` | Queue, overwrite / peek | ControlTask (twice per cycle) | InputHandlerTask (lamps), HeartbeatTask, PiCommunicationTask, FaultDiagnosticsTask | 1 × 1 728 B | 200 Hz | 0 / 0 | Latest value | **None** for lamps; HeartbeatTask checks `control_cycle_count` progress | Lamps show last published state if ControlTask stalls |
 | `pitot_samples` | Queue, overwrite / peek | ControlTask | PiCommunicationTask, FaultDiagnosticsTask | 1 × 92 B | 100 Hz | 0 / 0 | Latest value | `SENSOR_TIMEOUT_MS` = 150 ms from last valid measurement | ControlTask itself owns the sample; consumers are diagnostic |
 | `pressure_taps` | Queue, overwrite / peek | SensorTask | PiCommunicationTask | 1 × 144 B | Per completed channel (~1 per 70 ms) | 0 / 0 | Latest value | `TAP_TIMEOUT_MS` = 2 000 ms per channel | Stale channel removed from valid mask |
 | `pi_heartbeat` | Queue, overwrite / peek | PiCommunicationTask | ControlTask, PiCommunicationTask | 1 × 20 B | Per received line | 0 / 0 | Latest value | `COMMAND_TIMEOUT_MS` = 2 000 ms; disconnect sequence | `PI_CONNECTION` fault |
@@ -398,7 +398,7 @@ These need measurement or hardware confirmation before anything is changed.
 ### S-05 READY does not react to STOP like STOPPED_PREPARE does (Low, question)
 
 - **Location:** `StateMachine.c:380-390` versus `:367-379`.
-- **Observation:** In STOPPED_PREPARE a STOP or open stop circuit returns to WAIT and clears `reset_accepted`. In READY nothing happens; the machine stays READY. This is safe because the DO1 permissive requires `stop_ok` (`:416-420`) and START requires `stop_ok`, but the behaviour is asymmetric and not documented.
+- **Observation:** In STOPPED_PREPARE a STOP or open stop circuit returns to WAIT and clears `reset_accepted`. In READY nothing happens; the machine stays READY. This is safe because the RUN path re-checks `stop_ok` in ModbusTask and START requires `stop_ok`, but the behaviour is asymmetric and not documented.
 - **Proposal:** Decide the intended behaviour and document it; no change without approval.
 
 ### S-06 `MotorStatus.tick` is a publication time, not a measurement time (Low)
@@ -447,7 +447,7 @@ These need measurement or hardware confirmation before anything is changed.
 | S-12d | `ControlTask.c:473`, `PiCommunicationTask.c:133`, `TorqueModel.c:219`, `FrequencyModel.c:77` | Literal `0.2f` Hz "stopped" and tracking tolerances, unrelated to `STOP_CONFIRM_HZ` (0.1 Hz). Partly resolved: the frequency tracking tolerance was removed with conditional integration (Simulink alignment); `TorqueModel.c` and the stopped tolerances still use literals |
 | S-12e | `FanCalibration.c:122-141` | Gate acquisition polls 20 × 5 ms; acceptable but undocumented timing |
 | S-12f | `HMI/main.py:411-413` | HMI refuses remote STOP ("exclusively the physical pushbutton") while the firmware accepts `STOP` and treats it as safe. A remote STOP only ever reduces energy; consider allowing it |
-| S-12g | `InputHandlerTask.c:148-150` | Lamp colours come from `telemetry` without an age check; if ControlTask stalls the lamps keep the last state (DO1 is unaffected because it checks `motor_requests` age) |
+| S-12g | `InputHandlerTask.c:148-150` | Lamp colours come from `telemetry` without an age check; if ControlTask stalls the lamps keep the last state |
 
 ---
 
@@ -472,16 +472,16 @@ No safety behaviour may change without explicit approval. These items are for Ro
 | INIT always faults with STARTUP_RESET_REQUIRED; RESET never starts | `StateMachine.c:342-347` | Correct; matches "never auto-restart" |
 | E-stop, relay and STOP latched in ISR; latches cleared only by acknowledged RESET with healthy levels | `SafetyIO.c:119-155`, `:263-280` | Correct; generation counter prevents an edge during acknowledgement from being lost |
 | Independent safety evaluation in ModbusTask before any RUN telegram | `ModbusTask.c:263-268` | Good redundancy; do not remove |
-| DO1 requires fresh motor request, permissive, commissioned I/O and live `SafetyIO_Inhibited()` | `InputHandlerTask.c:142-143`, `DigitalOutputs.c:213` | Good redundancy; do not remove |
+| DO1 authorization (fresh request, permissive, commissioned I/O, `SafetyIO_Inhibited()`) | removed 2026-12-14 | Relay 11K3 removed from the hardware by the owner; the RUN telegram gate in ModbusTask keeps the same live checks |
 | Command queue cleared and STOP requested on every connect/disconnect | `PiCommunicationTask.c:74-79`, `:253-254` | Correct |
 | Timestamp ordering checks fail closed on future timestamps | `SafetyTime.h` | Correct |
 | Compile-time validation of polarities, addresses, OTA prerequisites | `AppConfig.h` section 18, `DigitalOutputs.c:37-56` | Good practice |
 
 ### SA-03 Items that need hardware validation regardless of software changes
 
-- Relay 11K3 contact state is not read back; the DO "acknowledgement" is an I2C write ACK only (documented in the code).
-- **Safety change, owner decision 2026-12-09:** the DO acknowledgement interlock (fault 0303) is disabled with `OUTPUT_ACK_INTERLOCK_ENABLED 0` because shared-I2C interference caused nuisance trips while RUNNING. A failed DO expander is no longer detected by software; software may believe DO1 is off while relay 11K3 still enables the V20, and only the hardware E-stop chain protects then. DO writes, the immediate DO1 de-energise, the first-initialization requirement and the output diagnostics are unchanged. Root-cause the I2C interference (wiring, shielding, pull-ups) and re-enable the interlock afterwards. Details: `docs/FAULT_INTERLOCK_DIAGNOSTICS.md`.
-- OFF2 through DO1 is not a certified STO; the hardwired E-stop remains authoritative.
+- The DO "acknowledgement" is an I2C write ACK of the lamp image only (documented in the code).
+- **Safety change, owner decisions 2026-12-09 and 2026-12-14:** the DO acknowledgement interlock (fault 0303) was disabled on 2026-12-09 because shared-I2C interference caused nuisance trips while RUNNING. On 2026-12-14 relay 11K3 was removed from the hardware, so the DO1 drive and acknowledgement logic and the `OUTPUT_ACK_INTERLOCK_ENABLED` switch were deleted. The DO expander drives indicator lamps only; the first-initialization requirement and the output diagnostics remain. Details: `docs/FAULT_INTERLOCK_DIAGNOSTICS.md`.
+- There is no hardware V20 enable path any more; Modbus OFF1/OFF2 is not a certified STO and the hardwired E-stop remains authoritative.
 - Input polarities are "provisional observed".
 - V20 watchdog parameter P2014 mapping to register 40001 is unconfirmed (`V20_WATCHDOG_REGISTER_MAPPING_CONFIRMED 0`).
 
@@ -647,8 +647,8 @@ What is worth doing (Phase 3, each item separately approved):
 | Reset deterministic | Reset accepted on release of a debounced press, only with healthy, fresh inputs; reset window 5 s |
 | Communication failure | Pi heartbeat loss → PI_CONNECTION fault; Modbus loss → MODBUS fault; drive fault bit → VFD |
 | Stale sensor data | Pitot rejected after 150 ms or on diagnostic status; only required in AUTO |
-| Unintended VFD enable | DO1 needs fresh request + permissive + commissioned + live inputs; RUN telegram needs arm with matching epoch + fresh request + safety |
-| Duplicate state variables | `Telemetry.running`, `.reset_required`, `.reason` are derived each cycle from `machine.state` (acceptable as published copies). `StateMachine.permissive` is the single source for DO1. `last_fault` vs `fault` are distinct by design |
+| Unintended VFD enable | RUN telegram needs arm with matching epoch + fresh request + safety |
+| Duplicate state variables | `Telemetry.running`, `.reset_required`, `.reason` are derived each cycle from `machine.state` (acceptable as published copies). `StateMachine.permissive` is the single source for the RUN permissive. `last_fault` vs `fault` are distinct by design |
 | Contradictory variables | None found. `interlock_decision_valid` reset rules are subtle but tested |
 
 Redundant safety checks that look duplicated but are **independent** and must stay: `safety_healthy()` in the state machine, the `safe` expression in `ModbusTask.c:263`, `SafetyIO_Inhibited()` in `DigitalOutputs_Set`, and the RUN gating inside `V20Modbus_Service`.

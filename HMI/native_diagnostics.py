@@ -93,7 +93,7 @@ class DiagnosticsPanel(QWidget):
                 continue
             if any(word in key for word in ('estop', 'stop_ok', 'reset', 'safety')):
                 group = 'Safety'
-            elif any(word in key for word in ('digital_outputs', 'do1', '11k3')):
+            elif 'digital_outputs' in key:
                 group = 'Outputs'
             elif any(word in key for word in ('modbus', 'drive_communication', 'ethernet', 'pi_')):
                 group = 'Connection'
@@ -105,7 +105,6 @@ class DiagnosticsPanel(QWidget):
                 group = 'V20 drive'
             short = label.removeprefix('V20 ').removeprefix('Overall ')
             short = short.replace(' (not a RUN command)', '').replace(' this cycle', '')
-            short = short.replace('DO1/11K3 output-driver acknowledgement', 'DO1 driver acknowledgement')
             self._row(group, key, short, label)
         for key, label, group in (
             ('diag_v20_status_word', 'Status word', 'V20 drive'),

@@ -39,7 +39,7 @@ Principles: consistency over preference, explicit over implicit, simple over cle
 6. The state machine is explicit (INIT, WAIT, STOPPED_PREPARE, READY, STARTING, RUNNING, STOP, FAULT). The machine never restarts automatically. RESET is never START.
 7. Do not remove a redundant-looking safety check unless it is proven not to be an independent check (see SOFTWARE_REVIEW.md section 10).
 8. Never flash firmware or operate hardware from automation. A successful compile or host test is not a hardware validation.
-9. OFF2 through DO1 is an operational permissive, not certified STO. Do not describe it as a safety function.
+9. Relay 11K3 / DO1 (the former V20 In1/OFF2 enable) is removed from the hardware (2026-12-14). The V20 is commanded over Modbus only; neither OFF1 nor OFF2 by control word is certified STO. Do not describe software or Modbus stopping as a safety function; the hardwired E-stop chain remains authoritative.
 
 ---
 

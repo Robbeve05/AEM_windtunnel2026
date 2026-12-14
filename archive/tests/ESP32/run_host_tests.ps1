@@ -35,7 +35,7 @@ $cases = @(
     @{ Name = 'outputs_default'; Sources = @('tests\test_outputs.c', 'src\DigitalOutputs.c'); Flags = '/DHOST_OUTPUT_LOCKS /DSAFETY_IO_COMMISSIONED=0' },
     @{ Name = 'outputs_disabled'; Sources = @('tests\test_outputs.c', 'src\DigitalOutputs.c'); Flags = '/DHOST_OUTPUT_LOCKS /DSAFETY_IO_COMMISSIONED=1 /DSAFETY_RELAY_OK_ACTIVE_LEVEL=1 /DESTOP_PRESSED_ACTIVE_LEVEL=1 /DSTOP_BUTTON_OK_ACTIVE_LEVEL=1 /DSTART_BUTTON_ACTIVE_LEVEL=1 /DRESET_BUTTON_ACTIVE_LEVEL=1' },
     @{ Name = 'outputs_enabled'; Sources = @('tests\test_outputs.c', 'src\DigitalOutputs.c'); Flags = '/DHOST_OUTPUT_LOCKS /DSAFETY_IO_COMMISSIONED=1 /DSAFETY_RELAY_OK_ACTIVE_LEVEL=1 /DESTOP_PRESSED_ACTIVE_LEVEL=1 /DSTOP_BUTTON_OK_ACTIVE_LEVEL=1 /DSTART_BUTTON_ACTIVE_LEVEL=1 /DRESET_BUTTON_ACTIVE_LEVEL=1 /DEXTERNAL_STATUS_LEDS_ENABLED=1' },
-    @{ Name = 'outputs_active_low'; Sources = @('tests\test_outputs.c', 'src\DigitalOutputs.c'); Flags = '/DHOST_OUTPUT_LOCKS /DSAFETY_IO_COMMISSIONED=1 /DSAFETY_RELAY_OK_ACTIVE_LEVEL=1 /DESTOP_PRESSED_ACTIVE_LEVEL=1 /DSTOP_BUTTON_OK_ACTIVE_LEVEL=1 /DSTART_BUTTON_ACTIVE_LEVEL=1 /DRESET_BUTTON_ACTIVE_LEVEL=1 /DEXTERNAL_STATUS_LEDS_ENABLED=1 /DSTATUS_LED_ACTIVE_LEVEL=0 /DVFD_ENABLE_ACTIVE_LEVEL=0' },
+    @{ Name = 'outputs_active_low'; Sources = @('tests\test_outputs.c', 'src\DigitalOutputs.c'); Flags = '/DHOST_OUTPUT_LOCKS /DSAFETY_IO_COMMISSIONED=1 /DSAFETY_RELAY_OK_ACTIVE_LEVEL=1 /DESTOP_PRESSED_ACTIVE_LEVEL=1 /DSTOP_BUTTON_OK_ACTIVE_LEVEL=1 /DSTART_BUTTON_ACTIVE_LEVEL=1 /DRESET_BUTTON_ACTIVE_LEVEL=1 /DEXTERNAL_STATUS_LEDS_ENABLED=1 /DSTATUS_LED_ACTIVE_LEVEL=0' },
     @{ Name = 'ota_safety'; Sources = @('tests\test_ota_safety.c'); Flags = '' },
     @{ Name = 'sensors'; Sources = @('tests\test_sensors.c', 'src\PressureSensors.c'); Flags = '/DPRESSURE_TAPS_ENABLED=1 /DABP2_ADDRESS=0x29 /DABP2_MIN_PA=0 /DABP2_MAX_PA=1000 /DABP2_OUTPUT_MIN=1677722 /DABP2_OUTPUT_MAX=15099494' },
     @{ Name = 'core'; Sources = @('tests\test_core.c', 'src\PiProtocol.c'); Flags = '' },
@@ -54,7 +54,6 @@ $cases = @(
     @{ Name = 'v20_fault_ack'; Sources = @('tests\test_v20_recovery.c', 'src\V20Modbus.c', 'src\V20Simulation.c', 'src\StateMachine.c'); Flags = '/DV20_RUN_COMMISSIONED=1 /DV20_FAULT_ACK_VERIFIED=1' },
     @{ Name = 'v20_simulation'; Sources = @('tests\test_v20_simulation.c', 'src\V20Modbus.c', 'src\V20Simulation.c', 'src\StateMachine.c'); Flags = '/DSIMULATION_MODE=1 /DV20_FAULT_ACK_VERIFIED=1' },
     @{ Name = 'startup'; Sources = @('tests\test_startup.c', 'src\StatusIndicators.c', 'src\StateMachine.c'); Flags = '/DSIMULATION_MODE=1' },
-    @{ Name = 'startup_output_ack_interlock'; Sources = @('tests\test_startup.c', 'src\StatusIndicators.c', 'src\StateMachine.c'); Flags = '/DSIMULATION_MODE=1 /DOUTPUT_ACK_INTERLOCK_ENABLED=1' },
     @{ Name = 'manual_pitot_policy'; Sources = @('tests\test_manual_pitot_policy.c', 'src\StateMachine.c', 'tests\host\safety_sim.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DMOTOR_MODEL_TORQUE_TO_V20_ENABLED=1 /DCONTROL_TYPE=0' },
     @{ Name = 'control_pitot'; Sources = @('tests\test_control_pitot.c', 'src\PressureSensors.c', 'src\StateMachine.c', 'tests\host\safety_sim.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DHOST_PITOT_INTEGRATION /DMOTOR_MODEL_TORQUE_TO_V20_ENABLED=1 /DCONTROL_TYPE=0' },
     @{ Name = 'control'; Sources = @('tests\test_control.c', 'src\StateMachine.c', 'src\SafetyIO.c', 'src\StatusIndicators.c', 'src\TorqueModel.c', 'src\PidController.c', 'src\SetpointCurve.c', 'src\FaultSnapshot.c'); Flags = '/DSIMULATION_MODE=1 /DCONTROL_TYPE=0' },
@@ -67,7 +66,7 @@ if ($Case.Count) {
 }
 $failed = @()
 foreach ($testCase in $cases) {
-    if ($testCase.Name -in @('control','control_frequency','control_pitot','manual_pitot_policy','startup','startup_output_ack_interlock','startup_heartbeat_large','fault_recorder','fault_console','safety_handoff')) {
+    if ($testCase.Name -in @('control','control_frequency','control_pitot','manual_pitot_policy','startup','startup_heartbeat_large','fault_recorder','fault_console','safety_handoff')) {
         $testCase.Sources += @('src\FaultCodes.c', 'src\FaultRecorder.c')
     }
     $sources = ($testCase.Sources | ForEach-Object {
