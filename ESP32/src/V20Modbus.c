@@ -206,9 +206,10 @@ bool V20Modbus_Init(void)
     memset(&d, 0, sizeof(d));
 #if SIMULATION_MODE
     V20Simulation_Init(&simulated_drive);
-    /* Intended operational relay -> In1/OFF2 chain; configurable independently
-     * for fault-injection tests. This is a model, not as-built evidence. */
-    simulation_inputs = simulation_previous_inputs = 32u;
+    /* Serial-only V20: relay 11K3 -> In1/OFF2 is removed from the hardware.
+     * Input bit 32 still models a relay-dependent V20 for fault-injection
+     * tests. This is a model, not as-built evidence. */
+    simulation_inputs = simulation_previous_inputs = 0u;
     simulation_previous_us = esp_timer_get_time();
     d.uart_ok = true;
 #else

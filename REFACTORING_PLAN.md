@@ -114,7 +114,7 @@ Not proposed, on purpose:
 | Protocol compatibility | Simulation build telemetry and command replies compared with the previous build | Local |
 | Safety logic intact | Review of `StateMachine.c`, `SafetyIO.c`, `ModbusTask.c`, `DigitalOutputs.c` diffs; safety host tests | Reviewer |
 | Diff hygiene | No unrelated files; no generated files | Reviewer |
-| Hardware (**HW** items) | E-stop, relay feedback, STOP, START, RESET sequence; DO1 relay; V20 OFF1/RUN/stop confirmation; Pitot zero; timing counters in telemetry | Robbe on the bench, motor isolated first |
+| Hardware (**HW** items) | E-stop, relay feedback, STOP, START, RESET sequence; V20 starts and stops over Modbus only (no DO1 relay since 2026-12-14); V20 OFF1/RUN/stop confirmation; Pitot zero; timing counters in telemetry | Robbe on the bench, motor isolated first |
 
 ---
 

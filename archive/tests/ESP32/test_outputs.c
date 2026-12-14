@@ -10,7 +10,7 @@
 static CRITICAL_SECTION critical;
 static __declspec(thread) int critical_depth;
 static LONG entered, exited, writes;
-static bool no_mutex, inhibited;
+static bool no_mutex;
 static LONG fail_write;
 static uint8_t output_latch;
 static uint8_t registers[256], images[256];
@@ -49,10 +49,6 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t mutex)
 {
     return ReleaseMutex(mutex) ? pdTRUE : pdFALSE;
 }
-bool SafetyIO_Inhibited(void)
-{
-    return inhibited;
-}
 bool I2CBus_Write(uint8_t address, const uint8_t *data, size_t size)
 {
     assert(critical_depth == 0 && address == BOARD_DO_I2C_ADDRESS && size == 2);
@@ -82,36 +78,44 @@ bool I2CBus_WriteObserved(uint8_t a, const uint8_t *d, size_t n, I2CTransactionE
                                .result = ok ? I2C_RESULT_OK : I2C_RESULT_DRIVER};
     return ok;
 }
-static bool vfd_on(uint8_t image)
+/* DO1 (former relay 11K3) is removed from the hardware: every written image
+ * must hold it at the inactive board level. */
+static bool do1_inactive(uint8_t image)
 {
-    return !!(image & (1u << VFD_ENABLE_DO_BIT)) == (VFD_ENABLE_ACTIVE_LEVEL != 0);
+    return !!(image & (1u << SPARE_DO1_BIT)) == (BOARD_DO_ACTIVE_LEVEL == 0);
 }
-static DWORD WINAPI enable_thread(LPVOID unused)
+static void assert_all_images_keep_do1_inactive(void)
+{
+    for (LONG i = 0; i < writes; i++)
+        if (registers[i] == 1)
+            assert(do1_inactive(images[i]));
+}
+static DWORD WINAPI red_thread(LPVOID unused)
 {
     (void)unused;
-    assert(DigitalOutputs_Set(true, (StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){.red = true}));
     return 0;
 }
-static DWORD WINAPI disable_thread(LPVOID unused)
+static DWORD WINAPI green_thread(LPVOID unused)
 {
     (void)unused;
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){.green = true}));
     return 0;
 }
 static LONG holder_result = -1;
 static DWORD WINAPI holder_thread(LPVOID unused)
 {
     (void)unused;
-    InterlockedExchange(&holder_result, DigitalOutputs_Set(true, (StatusIndicator){.red = true}));
+    InterlockedExchange(&holder_result, DigitalOutputs_Set((StatusIndicator){.red = true}));
     return 0;
 }
-/* P3-08: the writer mutex wait is bounded. A timeout reports failure, still
- * writes the DO1 de-energise image, drops an energise request, and the writer
- * that held the lock does not report its image as acknowledged. */
+/* P3-08: the writer mutex wait is bounded. A timeout reports failure without a
+ * second write, and the writer that held the lock does not report its image
+ * as acknowledged. */
 static void test_writer_lock_timeout(void)
 {
     DigitalOutputStatus s;
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){0}));
     write_started = CreateEvent(NULL, TRUE, FALSE, NULL);
     release_write = CreateEvent(NULL, TRUE, FALSE, NULL);
     InterlockedExchange(&pause_write, 1);
@@ -119,35 +123,30 @@ static void test_writer_lock_timeout(void)
     assert(WaitForSingleObject(write_started, 5000) == WAIT_OBJECT_0);
     const LONG holder_write = writes;
     const DWORD started = GetTickCount();
-    assert(!DigitalOutputs_Set(false, (StatusIndicator){0}));
+    assert(!DigitalOutputs_Set((StatusIndicator){.green = true}));
     assert(GetTickCount() - started < 1000u); /* bounded, not portMAX_DELAY */
-    assert(writes == holder_write + 1 && registers[writes - 1] == 1);
-    assert(!vfd_on(images[writes - 1]));
+    assert(writes == holder_write);
     DigitalOutputs_GetStatus(&s);
-    assert(!s.confirmed_valid && !s.write_ack_valid && !s.vfd_acknowledged && !s.vfd_requested);
+    assert(!s.confirmed_valid && !s.write_ack_valid);
     assert(s.last_event.reason == OUTPUT_ACK_MISSING);
-    /* An energise request is dropped while the lock is unavailable. */
-    const LONG before_energise = writes;
-    assert(!DigitalOutputs_Set(true, (StatusIndicator){0}));
-    assert(writes == before_energise + (SAFETY_IO_COMMISSIONED ? 0 : 1));
     SetEvent(release_write);
     assert(WaitForSingleObject(holder, 5000) == WAIT_OBJECT_0);
     assert(holder_result == 0);
     DigitalOutputs_GetStatus(&s);
-    assert(!s.confirmed_valid && !s.vfd_acknowledged && !s.vfd_requested);
+    assert(!s.confirmed_valid);
     CloseHandle(holder);
     CloseHandle(write_started);
     CloseHandle(release_write);
-    /* The next uncontended call rewrites and confirms the safe image. */
+    /* The next uncontended call rewrites and confirms the image. */
     const LONG before_recovery = writes;
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}) && writes == before_recovery + 1);
+    assert(DigitalOutputs_Set((StatusIndicator){0}) && writes == before_recovery + 1);
     DigitalOutputs_GetStatus(&s);
-    assert(s.confirmed_valid && !s.vfd_requested && !vfd_on(s.confirmed_image));
+    assert(s.confirmed_valid && s.confirmed_image == 0xffu);
 }
 int main(void)
 {
     InitializeCriticalSection(&critical);
-    const unsigned bits[] = {VFD_ENABLE_DO_BIT,       GREEN_INDICATOR_DO_BIT, RED_INDICATOR_DO_BIT,
+    const unsigned bits[] = {SPARE_DO1_BIT,           GREEN_INDICATOR_DO_BIT, RED_INDICATOR_DO_BIT,
                              YELLOW_INDICATOR_DO_BIT, SPARE_DO5_BIT,          SPARE_DO6_BIT,
                              SPARE_DO7_BIT,           SPARE_DO8_BIT};
     for (unsigned i = 0; i < 8; i++)
@@ -156,7 +155,7 @@ int main(void)
         for (unsigned j = 0; j < i; j++)
             assert(bits[i] != bits[j]);
     }
-    assert(VFD_ENABLE_DO_BIT == 0 && GREEN_INDICATOR_DO_BIT == 1 && RED_INDICATOR_DO_BIT == 2 &&
+    assert(SPARE_DO1_BIT == 0 && GREEN_INDICATOR_DO_BIT == 1 && RED_INDICATOR_DO_BIT == 2 &&
            YELLOW_INDICATOR_DO_BIT == 3);
     DigitalOutputStatus s;
     no_mutex = true;
@@ -164,118 +163,104 @@ int main(void)
     no_mutex = false;
     assert(DigitalOutputs_Init());
     assert(writes == 2 && registers[0] == 1 && registers[1] == 3 && images[1] == 0);
-    assert(!vfd_on(images[0]) && images[0] == 0xffu);
+    assert(do1_inactive(images[0]) && images[0] == 0xffu);
     DigitalOutputs_GetStatus(&s);
-    assert(s.initialized && s.confirmed_valid && !s.vfd_requested && !s.vfd_acknowledged);
-    assert(DigitalOutputs_Set(true, (StatusIndicator){0}));
+    assert(s.initialized && s.confirmed_valid && s.confirmed_image == 0xffu);
+    assert(DigitalOutputs_Set((StatusIndicator){0}));
     DigitalOutputs_GetStatus(&s);
-    assert(s.vfd_requested == (SAFETY_IO_COMMISSIONED != 0));
-    assert(s.vfd_acknowledged == (SAFETY_IO_COMMISSIONED != 0) && s.confirmed_valid);
-    assert(vfd_on(s.confirmed_image) == (SAFETY_IO_COMMISSIONED != 0));
-    assert((s.confirmed_image & 0xfeu) == 0xfeu);
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
-    DigitalOutputs_GetStatus(&s);
-    assert(!s.vfd_requested && !s.vfd_acknowledged && !vfd_on(s.confirmed_image));
-    assert(s.confirmed_image == 0xffu);
-    assert(DigitalOutputs_Set(false, (StatusIndicator){.red = true, .amber = true}));
+    assert(s.confirmed_valid && s.confirmed_image == 0xffu);
+    assert(DigitalOutputs_Set((StatusIndicator){.red = true, .amber = true}));
     DigitalOutputs_GetStatus(&s);
     assert(s.confirmed_image == 0xf3u);
-    assert(DigitalOutputs_Set(false, (StatusIndicator){.green = true}));
+    assert(DigitalOutputs_Set((StatusIndicator){.green = true}));
     DigitalOutputs_GetStatus(&s);
     assert(s.confirmed_image == 0xfdu);
-    // A concurrent disable waits for the current I2C image write to finish.
+    assert(DigitalOutputs_Set((StatusIndicator){.red = true, .green = true, .amber = true}));
+    DigitalOutputs_GetStatus(&s);
+    assert(s.confirmed_image == 0xf1u && do1_inactive(s.confirmed_image));
+    // A concurrent writer waits for the current I2C image write to finish.
     lock_wait_floor_ms = 5000;
     write_started = CreateEvent(NULL, TRUE, FALSE, NULL);
     release_write = CreateEvent(NULL, TRUE, FALSE, NULL);
     InterlockedExchange(&pause_write, 1);
-    HANDLE enable = CreateThread(NULL, 0, enable_thread, NULL, 0, NULL);
+    HANDLE first = CreateThread(NULL, 0, red_thread, NULL, 0, NULL);
     assert(WaitForSingleObject(write_started, 5000) == WAIT_OBJECT_0);
     DigitalOutputs_GetStatus(&s);
-    assert(!s.vfd_requested && !s.vfd_acknowledged && s.confirmed_valid &&
-           s.requested_image == 0xfdu && s.confirmed_image == 0xfdu);
-    HANDLE disable = CreateThread(NULL, 0, disable_thread, NULL, 0, NULL);
+    assert(s.confirmed_valid && s.requested_image == 0xf1u && s.confirmed_image == 0xf1u);
+    HANDLE second = CreateThread(NULL, 0, green_thread, NULL, 0, NULL);
     SetEvent(release_write);
-    assert(WaitForSingleObject(enable, 5000) == WAIT_OBJECT_0 &&
-           WaitForSingleObject(disable, 5000) == WAIT_OBJECT_0);
+    assert(WaitForSingleObject(first, 5000) == WAIT_OBJECT_0 &&
+           WaitForSingleObject(second, 5000) == WAIT_OBJECT_0);
     DigitalOutputs_GetStatus(&s);
-    assert(!s.vfd_requested && !vfd_on(s.confirmed_image));
-    assert(s.confirmed_image == 0xffu);
+    assert(s.confirmed_image == 0xfdu);
     lock_wait_floor_ms = 0;
-    CloseHandle(enable);
-    CloseHandle(disable);
+    CloseHandle(first);
+    CloseHandle(second);
     CloseHandle(write_started);
     CloseHandle(release_write);
-    inhibited = true;
-    assert(DigitalOutputs_Set(true, (StatusIndicator){0}));
-    DigitalOutputs_GetStatus(&s);
-    assert(!s.vfd_requested && !vfd_on(s.confirmed_image));
-    assert(s.confirmed_image == 0xffu);
-    inhibited = false;
     fail_write = writes + 1;
-    assert(!DigitalOutputs_Set(true, (StatusIndicator){.red = true}));
+    assert(!DigitalOutputs_Set((StatusIndicator){.red = true}));
     DigitalOutputs_GetStatus(&s);
-    assert(!s.confirmed_valid && !s.vfd_acknowledged && s.write_errors == 1);
+    assert(!s.confirmed_valid && s.write_errors == 1);
     assert(s.last_event.reason == OUTPUT_I2C_FAILURE && s.last_event.driver_error == 77);
     assert(s.last_event.operation == OUTPUT_OP_WRITE && s.last_event.duration_us == 123);
     assert(s.last_event.last_written_valid && !s.last_event.ack_valid);
     assert(s.last_event.confirmed_image == s.confirmed_image);
     const OutputDiagnosticEvent original_failure = s.last_unhealthy_event;
     fail_write = 0;
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){0}));
     DigitalOutputs_GetStatus(&s);
-    assert(s.confirmed_valid && !vfd_on(s.confirmed_image));
+    assert(s.confirmed_valid && s.confirmed_image == 0xffu);
     assert(s.last_unhealthy_event.sequence == original_failure.sequence);
     LONG before = writes;
     const uint64_t last_ack_us = s.last_ack_us;
     for (int i = 0; i < 100; i++)
-        assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
+        assert(DigitalOutputs_Set((StatusIndicator){0}));
     DigitalOutputs_GetStatus(&s);
     assert(writes == before && s.last_ack_us == last_ack_us);
     fake_time_us += (int64_t)OUTPUT_ACK_HEARTBEAT_MS * 1000 - 1;
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}) && writes == before);
+    assert(DigitalOutputs_Set((StatusIndicator){0}) && writes == before);
     fake_time_us++;
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}) && writes == before + 1);
+    assert(DigitalOutputs_Set((StatusIndicator){0}) && writes == before + 1);
     DigitalOutputs_GetStatus(&s);
     assert(s.last_ack_us == (uint64_t)fake_time_us);
     fake_time_us += (int64_t)OUTPUT_ACK_TIMEOUT_MS * 1000;
     DigitalOutputs_GetStatus(&s);
-    assert(!s.confirmed_valid && !s.write_ack_valid && !s.vfd_acknowledged);
+    assert(!s.confirmed_valid && !s.write_ack_valid);
     before = writes;
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}) && writes == before + 1);
+    assert(DigitalOutputs_Set((StatusIndicator){0}) && writes == before + 1);
     for (unsigned transition = 0; transition < 20; transition++)
     {
-        assert(DigitalOutputs_Set(true, (StatusIndicator){0}));
+        assert(DigitalOutputs_Set((StatusIndicator){.green = true}));
         DigitalOutputs_GetStatus(&s);
-        assert(s.confirmed_valid && s.write_ack_valid &&
-               s.vfd_requested == (SAFETY_IO_COMMISSIONED != 0) &&
-               s.vfd_acknowledged == s.vfd_requested);
-        assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
+        assert(s.confirmed_valid && s.write_ack_valid && s.confirmed_image == 0xfdu);
+        assert(DigitalOutputs_Set((StatusIndicator){0}));
         DigitalOutputs_GetStatus(&s);
-        assert(s.confirmed_valid && s.write_ack_valid && !s.vfd_requested && !s.vfd_acknowledged);
+        assert(s.confirmed_valid && s.write_ack_valid && s.confirmed_image == 0xffu);
     }
-    assert(DigitalOutputs_Set(true, (StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){.amber = true}));
     fake_time_us += (int64_t)OUTPUT_ACK_HEARTBEAT_MS * 1000;
     fail_write = writes + 1;
-    assert(!DigitalOutputs_Set(true, (StatusIndicator){0}));
+    assert(!DigitalOutputs_Set((StatusIndicator){.amber = true}));
     DigitalOutputs_GetStatus(&s);
-    assert(!s.confirmed_valid && !s.write_ack_valid && !s.vfd_acknowledged);
+    assert(!s.confirmed_valid && !s.write_ack_valid);
     assert(s.last_unhealthy_event.reason == OUTPUT_I2C_FAILURE &&
            s.last_unhealthy_event.requested_image == s.requested_image &&
            !s.last_unhealthy_event.ack_valid);
     fail_write = 0;
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){0}));
     DigitalOutputs_GetStatus(&s);
-    assert(s.confirmed_valid && !s.vfd_requested && !s.vfd_acknowledged &&
-           !vfd_on(s.confirmed_image));
+    assert(s.confirmed_valid && s.confirmed_image == 0xffu);
     test_writer_lock_timeout();
+    assert_all_images_keep_do1_inactive();
     // Failing direction setup never publishes initialized/confirmed outputs.
     fail_write = writes + 2;
     assert(!DigitalOutputs_Init());
     DigitalOutputs_GetStatus(&s);
     assert(!s.initialized && !s.confirmed_valid && s.write_errors == 1 &&
-           !DigitalOutputs_Set(true, (StatusIndicator){0}));
+           !DigitalOutputs_Set((StatusIndicator){0}));
     assert(entered == exited && entered > 20);
-    puts("PASS pin uniqueness, inactive output startup, DO1-only authorization, unassigned "
-         "DO2-DO4, serialized requests, initialization/write failures, bounded writer lock");
+    puts("PASS pin uniqueness, inactive output startup, DO1 always inactive, lamp images, "
+         "serialized requests, initialization/write failures, bounded writer lock");
     return 0;
 }

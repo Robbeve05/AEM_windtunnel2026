@@ -415,8 +415,7 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
             transition(m, STATE_STOPPED_PREPARE, i->now_ms);
         break;
     case STATE_STOPPED_PREPARE:
-        /* Serial OFF1 throughout. Relay release of intended In1/OFF2 requires
-         * separate as-built verification; no software safety override. */
+        /* Serial OFF1 throughout; no software safety override. */
         if (i->stop || !i->safety.stop_ok)
         {
             m->reset_accepted = false;
@@ -465,7 +464,8 @@ void StateMachine_Step(StateMachine *m, const MachineInputs *i)
         StateMachine_Fault(m, FAULT_INTERNAL, i->now_ms);
         break;
     }
-    /* Keep the non-safety OFF2 permissive through a healthy normal OFF1 ramp. */
+    /* Machine permissive for V20 RUN telegrams; kept through a healthy normal
+     * OFF1 ramp. Not a safety function. */
     m->permissive =
         healthy && process && m->fault == FAULT_NONE &&
         (m->state == STATE_STARTING || m->state == STATE_RUNNING || m->state == STATE_STOP);

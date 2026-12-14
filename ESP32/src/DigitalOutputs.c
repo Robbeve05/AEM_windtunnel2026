@@ -28,14 +28,13 @@
 #include "AppConfig.h"
 #include "DigitalOutputs.h"
 #include "I2CBus.h"
-#include "SafetyIO.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Local definitions
 
 #define OUTPUT_BIT(n) (1u << (n))
 #define CHECK_BIT(n) _Static_assert((n) >= 0 && (n) <= 7, "Output index must be 0..7")
-CHECK_BIT(VFD_ENABLE_DO_BIT);
+CHECK_BIT(SPARE_DO1_BIT);
 CHECK_BIT(RED_INDICATOR_DO_BIT);
 CHECK_BIT(GREEN_INDICATOR_DO_BIT);
 CHECK_BIT(YELLOW_INDICATOR_DO_BIT);
@@ -43,15 +42,13 @@ CHECK_BIT(SPARE_DO5_BIT);
 CHECK_BIT(SPARE_DO6_BIT);
 CHECK_BIT(SPARE_DO7_BIT);
 CHECK_BIT(SPARE_DO8_BIT);
-_Static_assert((OUTPUT_BIT(VFD_ENABLE_DO_BIT) | OUTPUT_BIT(RED_INDICATOR_DO_BIT) |
+_Static_assert((OUTPUT_BIT(SPARE_DO1_BIT) | OUTPUT_BIT(RED_INDICATOR_DO_BIT) |
                 OUTPUT_BIT(GREEN_INDICATOR_DO_BIT) | OUTPUT_BIT(YELLOW_INDICATOR_DO_BIT) |
                 OUTPUT_BIT(SPARE_DO5_BIT) | OUTPUT_BIT(SPARE_DO6_BIT) | OUTPUT_BIT(SPARE_DO7_BIT) |
                 OUTPUT_BIT(SPARE_DO8_BIT)) == 0xffu,
                "All eight output assignments must be unique");
 _Static_assert(BOARD_DO_ACTIVE_LEVEL == 0 || BOARD_DO_ACTIVE_LEVEL == 1,
                "Invalid board output polarity");
-_Static_assert(VFD_ENABLE_ACTIVE_LEVEL == 0 || VFD_ENABLE_ACTIVE_LEVEL == 1,
-               "Invalid VFD relay polarity");
 _Static_assert(OUTPUT_ACK_HEARTBEAT_MS < OUTPUT_ACK_TIMEOUT_MS,
                "Output ACK heartbeat must precede its expiry threshold");
 _Static_assert(OUTPUT_WRITER_LOCK_TIMEOUT_MS > 0u &&
@@ -74,9 +71,9 @@ static uint32_t lock_timeout_generation;
 
 static void missing_ack_event(void);
 static void set_output(uint8_t *image, unsigned bit, bool active, int active_level);
-static uint8_t compose(bool vfd_requested, StatusIndicator indicators);
+static uint8_t compose(StatusIndicator indicators);
 static bool write_image(uint8_t image, I2CTransactionEvent *event);
-static void writer_lock_timeout(bool enabled, StatusIndicator indicators);
+static void writer_lock_timeout(void);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Initialization
@@ -96,11 +93,10 @@ bool DigitalOutputs_Init(void)
     }
     portENTER_CRITICAL(&state_lock);
     state = (DigitalOutputStatus){0};
-    const uint8_t inactive = compose(state.vfd_requested, status_indicators);
+    const uint8_t inactive = compose(status_indicators);
     state.requested_image = inactive;
     portEXIT_CRITICAL(&state_lock);
-    // Load inactive latches before enabling any output direction, including relay
-    // 11K3.
+    // Load inactive latches before enabling any output direction.
     I2CTransactionEvent transaction = {0};
     bool ok = write_image(inactive, &transaction);
     const bool image_written = ok;
@@ -115,7 +111,6 @@ bool DigitalOutputs_Init(void)
     state.last_written_valid = image_written;
     state.last_written_image = inactive;
     state.last_ack_us = ok ? transaction.timestamp_us : 0;
-    state.vfd_acknowledged = false;
     if (!ok)
     {
         state.write_errors++;
@@ -159,13 +154,13 @@ static void set_output(uint8_t *image, unsigned bit, bool active, int active_lev
 ///////////////////////////////////////////////////////////////////////////////
 // compose()
 
-static uint8_t compose(bool vfd_requested, StatusIndicator indicators)
+/* Starts from the all-inactive image, so DO1 and the other spares stay off. */
+static uint8_t compose(StatusIndicator indicators)
 {
     uint8_t image = BOARD_DO_ACTIVE_LEVEL ? 0x00u : 0xffu;
     set_output(&image, RED_INDICATOR_DO_BIT, indicators.red, BOARD_DO_ACTIVE_LEVEL);
     set_output(&image, GREEN_INDICATOR_DO_BIT, indicators.green, BOARD_DO_ACTIVE_LEVEL);
     set_output(&image, YELLOW_INDICATOR_DO_BIT, indicators.amber, BOARD_DO_ACTIVE_LEVEL);
-    set_output(&image, VFD_ENABLE_DO_BIT, vfd_requested, VFD_ENABLE_ACTIVE_LEVEL);
     return image;
 }
 
@@ -188,7 +183,7 @@ static bool write_image(uint8_t image, I2CTransactionEvent *event)
 ///////////////////////////////////////////////////////////////////////////////
 // missing_ack_event()
 
-/* Missing software acknowledgement is not a physical relay observation. */
+/* Missing software acknowledgement is not a physical lamp observation. */
 static void missing_ack_event(void)
 {
     portENTER_CRITICAL(&state_lock);
@@ -203,9 +198,7 @@ static void missing_ack_event(void)
                                    .operation = OUTPUT_OP_NONE,
                                    .requested_image = state.requested_image,
                                    .last_written_image = state.last_written_image,
-                                   .last_written_valid = state.last_written_valid,
-                                   .do1_requested = state.vfd_requested,
-                                   .do1_acknowledged = state.vfd_acknowledged};
+                                   .last_written_valid = state.last_written_valid};
         state.last_event = state.last_unhealthy_event = e;
     }
     portEXIT_CRITICAL(&state_lock);
@@ -216,47 +209,26 @@ static void missing_ack_event(void)
 
 /*
  * The writer mutex was not obtained within OUTPUT_WRITER_LOCK_TIMEOUT_MS. The
- * call reports failure, so the caller takes the existing output-failure path.
- * A de-energise request is never skipped: the inactive DO1 image is written
- * directly, serialized on the wire by the I2C bus mutex. An energise request
- * is dropped.
+ * call reports failure and records a missing acknowledgement; the next call
+ * rewrites the lamp image.
  */
-static void writer_lock_timeout(bool enabled, StatusIndicator indicators)
+static void writer_lock_timeout(void)
 {
-    const bool authorized = enabled && SAFETY_IO_COMMISSIONED && !SafetyIO_Inhibited();
     portENTER_CRITICAL(&state_lock);
-    const bool ready = state.initialized;
     state.confirmed_valid = false;
     state.write_ack_valid = false;
-    state.vfd_acknowledged = false;
     state.write_errors++;
     lock_timeout_generation++;
     portEXIT_CRITICAL(&state_lock);
     missing_ack_event();
-    if (authorized || !ready)
-        return;
-    const uint8_t image = compose(false, indicators);
-    I2CTransactionEvent transaction = {0};
-    const bool ok = write_image(image, &transaction);
-    portENTER_CRITICAL(&state_lock);
-    if (state.vfd_requested)
-        state.shutdown_requested_us = transaction.timestamp_us;
-    state.vfd_requested = false;
-    state.requested_image = image;
-    if (ok)
-    {
-        state.last_written_image = image;
-        state.last_written_valid = true;
-    }
-    portEXIT_CRITICAL(&state_lock);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // DigitalOutputs_Set()
 
-bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
+bool DigitalOutputs_Set(StatusIndicator indicators)
 {
-    // Only VFD-enable relay writers take this mutex. FreeRTOS priority
+    // Only output-image writers take this mutex. FreeRTOS priority
     // inheritance applies. The wait is bounded (SOFTWARE_REVIEW.md, P3-08).
     if (!writer_lock)
     {
@@ -265,7 +237,7 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
     }
     if (xSemaphoreTake(writer_lock, pdMS_TO_TICKS(OUTPUT_WRITER_LOCK_TIMEOUT_MS)) != pdTRUE)
     {
-        writer_lock_timeout(enabled, indicators);
+        writer_lock_timeout();
         return false;
     }
     portENTER_CRITICAL(&state_lock);
@@ -277,15 +249,12 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
         xSemaphoreGive(writer_lock);
         return false;
     }
-    const bool authorized = enabled && SAFETY_IO_COMMISSIONED && !SafetyIO_Inhibited();
     portENTER_CRITICAL(&state_lock);
-    const bool shutdown = state.vfd_requested && !authorized;
     const bool was_healthy = state.confirmed_valid;
-    const uint8_t image = compose(authorized, indicators);
+    const uint8_t image = compose(indicators);
     const uint32_t generation = lock_timeout_generation;
     portEXIT_CRITICAL(&state_lock);
     const uint64_t now_us = (uint64_t)esp_timer_get_time();
-    const uint64_t shutdown_requested_us = shutdown ? now_us : 0;
 
     portENTER_CRITICAL(&state_lock);
     const bool write_required =
@@ -300,22 +269,18 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
     }
 
     /* Changes write immediately; unchanged images get a periodic ACK heartbeat.
-     * The ACK confirms communication, not relay-contact position. */
+     * The ACK confirms communication, not lamp state. */
     I2CTransactionEvent transaction = {0};
     const bool written = write_image(image, &transaction);
 
     portENTER_CRITICAL(&state_lock);
-    /* A lock timeout during this write forced or attempted a de-energise
-     * image; the wire order is then unknown, so nothing is acknowledged and
-     * the next call rewrites the image. */
+    /* A lock timeout during this write already reported a missing ACK; the
+     * write is then not acknowledged and the next call rewrites the image. */
     const bool superseded = lock_timeout_generation != generation;
     const bool ok = written && !superseded;
-    state.vfd_requested = authorized && !superseded;
     status_indicators = indicators;
     if (!superseded)
         state.requested_image = image;
-    if (shutdown)
-        state.shutdown_requested_us = shutdown_requested_us;
     state.confirmed_valid = ok;
     state.write_ack_valid = ok;
     if (superseded)
@@ -323,19 +288,14 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
     if (ok)
     {
         state.confirmed_image = image;
-        state.vfd_acknowledged = authorized;
         state.last_ack_us = transaction.timestamp_us;
         state.last_written_image = image;
         state.last_written_valid = true;
     }
-    else
-    {
-        state.vfd_acknowledged = false;
-        if (!written)
-            state.write_errors++;
-    }
+    else if (!written)
+        state.write_errors++;
     /* A superseded write was already recorded as OUTPUT_ACK_MISSING. */
-    if (!superseded && ((was_healthy && !ok) || shutdown))
+    if (!superseded && was_healthy && !ok)
     {
         OutputDiagnosticEvent e = {.valid = true,
                                    .timestamp_us = transaction.timestamp_us,
@@ -350,12 +310,8 @@ bool DigitalOutputs_Set(bool enabled, StatusIndicator indicators)
                                    .last_written_valid = state.last_written_valid,
                                    .confirmed_image = state.confirmed_image,
                                    .ack_valid = ok,
-                                   .do1_requested = authorized,
-                                   .do1_acknowledged = state.vfd_acknowledged,
-                                   .reason = !ok ? OUTPUT_I2C_FAILURE : OUTPUT_SOFTWARE_SHUTDOWN};
-        state.last_event = e;
-        if (!ok)
-            state.last_unhealthy_event = e;
+                                   .reason = OUTPUT_I2C_FAILURE};
+        state.last_event = state.last_unhealthy_event = e;
     }
     portEXIT_CRITICAL(&state_lock);
     xSemaphoreGive(writer_lock);
@@ -379,6 +335,5 @@ void DigitalOutputs_GetStatus(DigitalOutputStatus *out)
     {
         out->confirmed_valid = false;
         out->write_ack_valid = false;
-        out->vfd_acknowledged = false;
     }
 }

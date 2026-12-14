@@ -111,8 +111,8 @@ typedef struct
 {
     uint32_t now_ms;
     /* Diagnostic copies only; never used as new safety predicates. */
-    uint64_t timestamp_us, do1_shutdown_requested_us, do_last_ack_us;
-    bool do1_requested, do1_acknowledged, do_ack_valid;
+    uint64_t timestamp_us, do_last_ack_us;
+    bool do_ack_valid;
     float motor_hz;
     uint16_t v20_status;
     bool v20_status_valid;

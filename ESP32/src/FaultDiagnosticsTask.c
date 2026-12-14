@@ -90,12 +90,11 @@ static void PrintFaultEvidence(const FaultRecord *record)
     }
     printf("FAULT_DETAIL reason=%s source=%s interlock_mask=0x%08lx"
            " safety_age_ms=%lu safety_valid=%u relay=%u stop_ok=%u outputs_ok=%u"
-           " do1_req=%u do1_ack=%u do1_ack_valid=%u\n",
+           " do_ack_valid=%u\n",
            FaultReason_Name(f->code), f->source ? f->source : "unknown",
            (unsigned long)f->interlock_reason, (unsigned long)f->safety_age_ms,
            (unsigned)f->safety.valid, (unsigned)f->safety.relay_ok, (unsigned)f->safety.stop_ok,
-           (unsigned)f->safety.outputs_ok, (unsigned)f->do1_requested,
-           (unsigned)f->do1_acknowledged, (unsigned)f->do1_valid);
+           (unsigned)f->safety.outputs_ok, (unsigned)f->do_ack_valid);
     if (f->output_unhealthy_event.valid)
     {
         const OutputDiagnosticEvent *output_event = &f->output_unhealthy_event;

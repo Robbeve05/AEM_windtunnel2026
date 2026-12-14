@@ -573,32 +573,18 @@ _Static_assert(AUTO_TRACKING_FEEDBACK_MAX_AGE_MS <= MOTOR_STATUS_TIMEOUT_MS,
 // unresponsive device.
 #define I2C_TIMEOUT_MS 10
 
-// [ms, safety-critical] An output ACK older than this is unhealthy.
+// [ms, diagnostic] An output ACK older than this is reported as missing. The
+// expander drives indicator lamps only; a missing ACK is a warning, not an
+// interlock (DO1/relay 11K3 removed from the hardware, owner 2026-12-14).
 #define OUTPUT_ACK_TIMEOUT_MS 100u
 
-// [0/1, safety-critical] Output acknowledgement interlock (fault 0303,
-// DIGITAL_OUTPUT_UNHEALTHY). DISABLED by owner decision 2026-12-09: shared-I2C
-// interference (NACK/bus busy while RUNNING) caused nuisance trips.
-// With 0, a failed or unacknowledged DO write no longer marks the safety
-// snapshot unhealthy, so it does not trip FAULT, block READY/START or stop
-// the V20. RISK: software no longer detects a failed DO expander; it may
-// believe DO1 is off while relay 11K3 still enables the V20, and only the
-// hardware E-stop chain protects then. Unchanged with 0: every DO write and
-// the immediate DO1 de-energise, the first-initialization requirement, and
-// all output diagnostics (write errors, ACK fields, OUTPUT_ACK_MISSING).
-// Set to 1 to restore the interlock.
-#ifndef OUTPUT_ACK_INTERLOCK_ENABLED
-#define OUTPUT_ACK_INTERLOCK_ENABLED 0
-#endif
-
-// [ms, safety-critical] Re-acknowledge unchanged output images before the
+// [ms, diagnostic] Re-acknowledge unchanged output images before the
 // 100 ms unhealthy threshold to leave room for task and I2C response latency.
 #define OUTPUT_ACK_HEARTBEAT_MS 60u
 
-// [ms, safety-critical] Longest wait for the output writer mutex. One holder
+// [ms, adjustable] Longest wait for the output writer mutex. One holder
 // needs at most one bus acquisition plus one transaction (2 x I2C_TIMEOUT_MS).
-// On timeout the write reports failure (outputs_ok false, existing output
-// failure path); a DO1 de-energise image is still written on the I2C bus.
+// On timeout the write reports a missing ACK and is retried next cycle.
 #define OUTPUT_WRITER_LOCK_TIMEOUT_MS (2u * I2C_TIMEOUT_MS)
 
 // [7-bit I2C address, fixed] Output expander address; changing selects a
@@ -659,9 +645,8 @@ _Static_assert(AUTO_TRACKING_FEEDBACK_MAX_AGE_MS <= MOTOR_STATUS_TIMEOUT_MS,
 #define CONTACTOR_OK_ACTIVE_LEVEL (-1)
 #endif
 
-// Operational VFD-enable relay output polarity; physical DO bit is in
-// MachinePins.h. Software GPIO control is not a certified emergency-stop
-// function.
+// Output expander polarity; physical DO bits are in MachinePins.h. The
+// outputs drive indicator lamps only and are not a safety function.
 
 #ifndef BOARD_DO_ACTIVE_LEVEL
 // [Logic level, hardware-specific] The board's DO indicators and stack lights
@@ -674,14 +659,8 @@ _Static_assert(AUTO_TRACKING_FEEDBACK_MAX_AGE_MS <= MOTOR_STATUS_TIMEOUT_MS,
 #define BOARD_DO_ACTIVE_LEVEL 0
 #endif
 
-#ifndef VFD_ENABLE_ACTIVE_LEVEL
-// [Logic level, safety-critical] Expander level that activates the DO1/11K3
-// relay. Defaults to the board output polarity; inhibited until commissioning.
-#define VFD_ENABLE_ACTIVE_LEVEL BOARD_DO_ACTIVE_LEVEL
-#endif
-
 // A commissioning flag of 0 means NOT commissioned. Never enable these flags
-// automatically. Verify real relay/input polarity, OFF2 hardware path and V20
+// automatically. Verify real safety relay/input polarity and V20
 // settings with the motor unable to start unexpectedly. Physical active levels
 // must be measured (section 11); software does not replace a certified E-stop.
 
@@ -948,15 +927,14 @@ _Static_assert(AUTO_TRACKING_FEEDBACK_MAX_AGE_MS <= MOTOR_STATUS_TIMEOUT_MS,
 #if SAFETY_IO_COMMISSIONED &&                                                                      \
     (SAFETY_RELAY_OK_ACTIVE_LEVEL < 0 || ESTOP_PRESSED_ACTIVE_LEVEL < 0 ||                         \
      STOP_BUTTON_OK_ACTIVE_LEVEL < 0 || START_BUTTON_ACTIVE_LEVEL < 0 ||                           \
-     RESET_BUTTON_ACTIVE_LEVEL < 0 || VFD_ENABLE_DO_BIT < 0 || VFD_ENABLE_DO_BIT > 7 ||            \
-     VFD_ENABLE_ACTIVE_LEVEL < 0)
-#error Commission all input levels and the non-safety VFD-enable relay before enabling hardware
+     RESET_BUTTON_ACTIVE_LEVEL < 0)
+#error Commission all input levels before enabling hardware
 #endif
 
 #if SAFETY_IO_COMMISSIONED &&                                                                      \
     (SAFETY_RELAY_OK_ACTIVE_LEVEL > 1 || ESTOP_PRESSED_ACTIVE_LEVEL > 1 ||                         \
      STOP_BUTTON_OK_ACTIVE_LEVEL > 1 || START_BUTTON_ACTIVE_LEVEL > 1 ||                           \
-     RESET_BUTTON_ACTIVE_LEVEL > 1 || VFD_ENABLE_ACTIVE_LEVEL > 1)
+     RESET_BUTTON_ACTIVE_LEVEL > 1)
 #error Active levels must be zero or one
 #endif
 

@@ -4,7 +4,7 @@
 /*
  * InputHandlerTask.c
  *
- * Physical input validation and operational VFD-enable relay management.
+ * Physical input validation and indicator-lamp output updates.
  *
  * Author: R.E. van Eekelen
  */
@@ -117,7 +117,7 @@ static void Buttons_Update(Buttons *b, SafetySnapshot *s, uint32_t now)
 // InputHandlerTask()
 
 /*
- * Owns button validation and VFD-enable relay updates. Publishes notifications
+ * Owns button validation and indicator-lamp output updates. Publishes notifications
  * only after the matching sequence and timestamp are visible in safety_status.
  */
 void InputHandlerTask(void *argument)
@@ -129,9 +129,7 @@ void InputHandlerTask(void *argument)
     TickType_t wake = xTaskGetTickCount();
     bool initialized = false;
     bool init_failure_reported = false;
-#if !OUTPUT_ACK_INTERLOCK_ENABLED
     bool previous_output_written = true;
-#endif
     uint32_t last_init_retry_ms = 0;
     for (;;)
     {
@@ -141,10 +139,6 @@ void InputHandlerTask(void *argument)
         s.start_ms = previous.start_ms;
         s.reset_ms = previous.reset_ms;
         Buttons_Update(&buttons, &s, s.tick_ms);
-        MotorRequest request = {0};
-        xQueuePeek(motor_requests, &request, 0);
-        bool fresh = xTaskGetTickCount() - request.tick < pdMS_TO_TICKS(CONTROL_CLOCK_TIMEOUT_MS);
-        bool enable = fresh && request.permissive && !SafetyIO_Inhibited();
         /* Private to this single task. Telemetry includes large fault snapshots;
          * keep the full queue-sized destination in BSS, leaving stack for the
          * I2C driver and startup/error logging call chains. A failed peek is
@@ -160,27 +154,22 @@ void InputHandlerTask(void *argument)
             last_init_retry_ms = s.tick_ms;
             (void)I2CBus_Init();
         }
-        /* Changed images write immediately; unchanged images use an ACK heartbeat.
-         * The write, including an immediate DO1 de-energise, always happens. */
-        const bool output_written = DigitalOutputs_Set(enable, indicators);
-#if OUTPUT_ACK_INTERLOCK_ENABLED
-        s.outputs_ok = output_written;
-#else
-        /* Owner decision 2026-12-09: a missing output ACK no longer makes the
-         * safety snapshot unhealthy (no 0303). Only the first successful
-         * output initialization is still required. The failure stays visible
-         * as a warning and in the output diagnostics. */
+        /* Changed images write immediately; unchanged images use an ACK heartbeat. */
+        const bool output_written = DigitalOutputs_Set(indicators);
+        /* The expander drives indicator lamps only (DO1/relay 11K3 removed,
+         * owner 2026-12-14). A missing output ACK never makes the safety
+         * snapshot unhealthy; only the first successful output initialization
+         * is required. The failure stays visible as a warning and in the
+         * output diagnostics. */
         s.outputs_ok = initialized || output_written;
         if (initialized && output_written != previous_output_written)
         {
             if (output_written)
                 ESP_LOGW("InputHandler", "Output ACK restored");
             else
-                ESP_LOGW("InputHandler",
-                         "Output ACK missing; interlock disabled (OUTPUT_ACK_INTERLOCK_ENABLED 0)");
+                ESP_LOGW("InputHandler", "Output ACK missing (indicator lamps)");
         }
         previous_output_written = output_written;
-#endif
         s.snapshot_sequence = previous.snapshot_sequence + 1u;
         xQueueOverwrite(safety_status, &s);
         SafetyIO_PublishButtonEvents(&s, &previous);

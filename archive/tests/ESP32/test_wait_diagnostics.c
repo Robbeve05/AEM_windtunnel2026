@@ -263,8 +263,6 @@ int main(void)
         MachineInputs trigger = ready_inputs();
         trigger.timestamp_us = 1234567;
         trigger.safety.raw_levels = 0xa5;
-        trigger.do1_requested = true;
-        trigger.do1_acknowledged = true;
         trigger.do_ack_valid = true;
         if (k == 0)
             trigger.safety.valid = false;

@@ -696,10 +696,7 @@ static void Control_CheckSafety(ControlContext *ctx)
     ctx->inputs = (MachineInputs){
         .now_ms = ctx->now_ms,
         .timestamp_us = (uint64_t)esp_timer_get_time(),
-        .do1_shutdown_requested_us = ctx->decision_outputs.shutdown_requested_us,
         .do_last_ack_us = ctx->decision_outputs.last_ack_us,
-        .do1_requested = ctx->decision_outputs.vfd_requested,
-        .do1_acknowledged = ctx->decision_outputs.vfd_acknowledged,
         .do_ack_valid = ctx->decision_outputs.confirmed_valid,
         .motor_hz = ctx->motor.actual_hz,
         .v20_status = ctx->motor.status,
@@ -790,8 +787,8 @@ static void Control_UpdateStateMachine(ControlContext *ctx)
             Control_Fault(ctx, FAULT_MODBUS, "control");
     }
 
-    /* Disarm immediately on STOP or FAULT; the separate operational VFD-enable
-     * relay permissive is kept enabled through a healthy normal OFF1 ramp. */
+    /* Disarm immediately on STOP or FAULT; the machine permissive is kept
+     * through a healthy normal OFF1 ramp. */
     if (((previous_state == STATE_RUNNING || previous_state == STATE_STARTING) &&
          ctx->machine.state != STATE_RUNNING && ctx->machine.state != STATE_STARTING) ||
         (previous_state != STATE_FAULT && ctx->machine.state == STATE_FAULT))
@@ -1123,9 +1120,7 @@ static void Control_RecordEvent(ControlContext *ctx)
                               .state = ctx->machine.state,
                               .statusword = ctx->motor.status,
                               .status_valid = ctx->motor.status_valid,
-                              .do1_requested = outputs.vfd_requested,
-                              .do1_acknowledged = outputs.vfd_acknowledged,
-                              .do1_valid = outputs.confirmed_valid,
+                              .do_ack_valid = outputs.confirmed_valid,
                               .tcp_connected = ctx->heartbeat.tcp_connected,
                               .heartbeat_valid = ctx->status.pi_ok};
     const FaultEvent *previous =
@@ -1134,9 +1129,8 @@ static void Control_RecordEvent(ControlContext *ctx)
             : NULL;
     if (!previous || previous->state != event.state || previous->statusword != event.statusword ||
         previous->status_valid != event.status_valid ||
-        previous->do1_requested != event.do1_requested ||
-        previous->do1_acknowledged != event.do1_acknowledged ||
-        previous->do1_valid != event.do1_valid || previous->tcp_connected != event.tcp_connected ||
+        previous->do_ack_valid != event.do_ack_valid ||
+        previous->tcp_connected != event.tcp_connected ||
         previous->heartbeat_valid != event.heartbeat_valid)
     {
         ctx->history[ctx->history_next] = event;
@@ -1146,12 +1140,6 @@ static void Control_RecordEvent(ControlContext *ctx)
     }
     if (ctx->status.first_fault.valid && ctx->fault_episode_active)
     {
-        if (!ctx->status.fault_do1_shutdown_requested_us &&
-            outputs.shutdown_requested_us >= ctx->status.first_fault.timestamp_us)
-            ctx->status.fault_do1_shutdown_requested_us = outputs.shutdown_requested_us;
-        if (!ctx->status.fault_do1_off_observed_ms && outputs.confirmed_valid &&
-            !outputs.vfd_acknowledged)
-            ctx->status.fault_do1_off_observed_ms = now;
         if (!ctx->status.fault_off2_observed_ms && ctx->motor.status_valid &&
             ctx->motor.off2_active)
             ctx->status.fault_off2_observed_ms = now;
@@ -1176,8 +1164,6 @@ static void Control_CaptureFault(ControlContext *ctx, MachineState previous, con
     if (ctx->fault_episode_active || ctx->machine.state != STATE_FAULT)
         return;
     ctx->fault_episode_active = true;
-    ctx->status.fault_do1_off_observed_ms = 0;
-    ctx->status.fault_do1_shutdown_requested_us = 0;
     ctx->status.fault_off2_observed_ms = 0;
     /* Keep existing full evidence for explicit DETAIL requests, in static
      * telemetry storage; do not construct a full snapshot on this task stack. */
@@ -1202,9 +1188,7 @@ static void Control_CaptureFault(ControlContext *ctx, MachineState previous, con
     f->pi_last_message_ms = (uint32_t)ctx->heartbeat.last_message_tick * portTICK_PERIOD_MS;
     f->motor = ctx->motor;
     f->safety = ctx->safety;
-    f->do1_requested = outputs->vfd_requested;
-    f->do1_acknowledged = outputs->vfd_acknowledged;
-    f->do1_valid = outputs->confirmed_valid;
+    f->do_ack_valid = outputs->confirmed_valid;
     f->history_count = ctx->history_count;
     /* Pitot sample and the health verdict the decision used (same cycle). */
     f->pitot = ctx->sample;
@@ -1219,7 +1203,6 @@ static void Control_CaptureFault(ControlContext *ctx, MachineState previous, con
         ctx->machine.interlock_decision_valid ? ctx->machine.interlock_decision_us : 0;
     f->safety_age_ms =
         SafetyTime_Age(f->triggering_inputs.now_ms, f->triggering_inputs.safety.tick_ms);
-    f->do1_shutdown_requested_us = f->triggering_inputs.do1_shutdown_requested_us;
     f->output_event = ctx->decision_outputs.last_event;
     f->output_unhealthy_event = ctx->decision_outputs.last_unhealthy_event;
     f->safety_gpio_event = ctx->decision_gpio_event;
@@ -1227,9 +1210,7 @@ static void Control_CaptureFault(ControlContext *ctx, MachineState previous, con
     {
         f->previous_state = ctx->machine.interlock_previous_state;
         f->safety = f->triggering_inputs.safety;
-        f->do1_requested = f->triggering_inputs.do1_requested;
-        f->do1_acknowledged = f->triggering_inputs.do1_acknowledged;
-        f->do1_valid = f->triggering_inputs.do_ack_valid;
+        f->do_ack_valid = f->triggering_inputs.do_ack_valid;
     }
     const unsigned first =
         (ctx->history_next + FAULT_HISTORY_SIZE - ctx->history_count) % FAULT_HISTORY_SIZE;
@@ -1315,7 +1296,6 @@ static void Control_PublishStatus(ControlContext *ctx)
     diag->reset_pending = ctx->machine.reset_pending;
     diag->safety_commissioned = ctx->safety.commissioned;
     diag->safety_relay_ok = ctx->safety.relay_ok;
-    diag->relay_feedback_ok = ctx->safety.relay_ok;
     diag->safety_outputs_healthy = ctx->safety.outputs_ok;
     diag->modbus_initialized = ctx->motor.initialized;
     diag->modbus_response_received = ctx->motor.status_valid;
@@ -1365,9 +1345,6 @@ static void Control_PublishStatus(ControlContext *ctx)
     DigitalOutputs_GetStatus(&outputs);
     diag->digital_outputs_initialized = outputs.initialized;
     diag->digital_outputs_healthy = outputs.initialized && outputs.confirmed_valid;
-    diag->do1_requested = outputs.vfd_requested;
-    diag->do1_acknowledged = outputs.vfd_acknowledged;
-    diag->do1_ack_valid = outputs.confirmed_valid;
     /* Final actuator bound: only RUNNING and STARTING may command a
      * frequency, never above the band of the current state. */
     const FrequencyLimits limits = Control_FrequencyLimits(ctx);

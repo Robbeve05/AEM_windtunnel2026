@@ -47,10 +47,6 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t m)
 {
     return ReleaseMutex(m) ? pdTRUE : pdFALSE;
 }
-bool SafetyIO_Inhibited(void)
-{
-    return false;
-}
 esp_err_t i2c_param_config(int p, const i2c_config_t *c)
 {
     (void)p;
@@ -117,20 +113,20 @@ static DWORD WINAPI sensor_thread(LPVOID ignored)
 static DWORD WINAPI output_thread(LPVOID ignored)
 {
     (void)ignored;
-    assert(DigitalOutputs_Set(true, (StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){.green = true}));
     return 0;
 }
 static DWORD WINAPI output_off_thread(LPVOID ignored)
 {
     (void)ignored;
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){0}));
     return 0;
 }
 int main(void)
 {
     InitializeCriticalSection(&critical);
     assert(I2CBus_Init());
-    assert(DigitalOutputs_Set(true, (StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){.green = true}));
     sensor_entered = CreateEvent(NULL, TRUE, FALSE, NULL);
     release_sensor = CreateEvent(NULL, TRUE, FALSE, NULL);
     output_waiting = CreateEvent(NULL, TRUE, FALSE, NULL);
@@ -150,16 +146,16 @@ int main(void)
     assert(I2CBus_TryRead(0x28, data, 4));
     fake_time_us += (int64_t)OUTPUT_ACK_HEARTBEAT_MS * 1000;
     fail_output = true;
-    assert(!DigitalOutputs_Set(true, (StatusIndicator){0}));
+    assert(!DigitalOutputs_Set((StatusIndicator){.green = true}));
     DigitalOutputStatus state;
     DigitalOutputs_GetStatus(&state);
-    assert(!state.confirmed_valid && !state.vfd_acknowledged);
-    /* STOP/FAULT request deasserts DO1 despite the preceding write fault. */
+    assert(!state.confirmed_valid);
+    /* The next lamp image recovers after the preceding write fault. */
     fail_output = false;
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
-    assert(DigitalOutputs_Set(false, (StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){0}));
+    assert(DigitalOutputs_Set((StatusIndicator){0}));
     DigitalOutputs_GetStatus(&state);
-    assert(!state.vfd_requested && !state.vfd_acknowledged);
+    assert(state.confirmed_valid);
     I2CBusDiagnostics d;
     assert(I2CBus_GetDiagnostics(0x20, &d));
     assert(d.results[I2C_RESULT_NACK] == 1 && d.retries == 0);
@@ -186,11 +182,11 @@ int main(void)
     pause_output = false;
     assert(WaitForSingleObject(output, 5000) == WAIT_OBJECT_0);
     DigitalOutputs_GetStatus(&state);
-    assert(state.confirmed_valid && !state.vfd_requested);
+    assert(state.confirmed_valid);
     assert(I2CBus_TryReadOnceObserved(0x28, data, 4, &event) && event.result == I2C_RESULT_OK);
     assert(I2CBus_GetDiagnostics(0x28, &d) && d.results[I2C_RESULT_BUSY] == 2);
-    puts("PASS real sensor/DO mutex contention, no busy sensor wire access, NACK fail closed, STOP "
-         "and recovery remain off, simultaneous output write + Pitot read reports BUSY without "
+    puts("PASS real sensor/DO mutex contention, no busy sensor wire access, NACK reported, "
+         "recovery after a write fault, simultaneous output write + Pitot read reports BUSY without "
          "waiting");
     return 0;
 }

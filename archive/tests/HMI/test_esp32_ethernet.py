@@ -131,8 +131,6 @@ class ParserTests(unittest.TestCase):
             " diag_v20_switch_on_inhibited=1"
             " diag_v20_control_word_requested=1150 diag_v20_control_word_requested_valid=1"
             " diag_v20_control_word_acknowledged=1150 diag_v20_control_word_acknowledged_valid=1"
-            " diag_do1_requested=0 diag_do1_acknowledged=0 diag_do1_ack_valid=1"
-            " diag_11k3_feedback_ok=1"
             " diag_drive_communication_ok=1 diag_v20_run_commissioned=0"
             " diag_v20_diagnostics_complete=1 diag_drive_fault_free=1"
             " diag_v20_reference_value=5000 diag_v20_reference_valid=1"
@@ -315,7 +313,7 @@ class TCPTests(unittest.IsolatedAsyncioTestCase):
             'modbus_transaction_start_ms=1000 modbus_transaction_deadline_ms=1080 '
             'modbus_rx_bytes=3 modbus_expected_rx_bytes=8 modbus_tx_hex=011000630002 '
             'modbus_rx_hex=011000 '
-            'event0=1990,RUNNING,567,1,1,1,1,1,1'
+            'event0=1990,RUNNING,567,1,1,1,1'
         )
         result = parse_first_fault(line)
         self.assertEqual(result['heartbeat_age_ms'], 2000)
