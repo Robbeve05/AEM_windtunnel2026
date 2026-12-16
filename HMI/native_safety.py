@@ -14,18 +14,15 @@ import theme
 from native_components import Notice, text_label
 from theme import Tone
 
-PRE_RUN_CHECKS = (
-    "Test model is mounted on the balance or sting and every fastener is tightened and locked.",
-    "No loose objects, tools, tape or debris in the test section, contraction or diffuser.",
-    "Pressure tubing and sensor cables are secured and clear of the airflow and the fan.",
-    "All access panels and doors of the test section are closed and latched.",
-    "Inlet and outlet are unobstructed and nobody is inside the hazard zone.",
-    "Emergency stop has been checked and is within reach of the operator.",
+# Short label: QCheckBox does not wrap, so the inspected items are listed separately.
+PRE_RUN_CONFIRMATION = "I inspected the tunnel and it is safe to run."
+PRE_RUN_SCOPE = (
+    "Model secured · test section clear and closed · nobody in the hazard zone · emergency stop within reach."
 )
 
 
 class PreRunSafetyDialog(QDialog):
-    """Checklist dialog; ``Confirm and apply`` is enabled only when every item is checked."""
+    """Confirmation dialog; ``Confirm and apply`` is enabled only when the box is checked."""
 
     def __init__(self, request_summary: str, parent: QWidget | None = None):
         super().__init__(parent)
@@ -42,8 +39,7 @@ class PreRunSafetyDialog(QDialog):
         layout.addWidget(text_label("Pre-run safety check", "inspectorTitle"))
         layout.addWidget(
             text_label(
-                "Confirm each item before the setpoint is sent to the drive. "
-                "Inspect the tunnel yourself; do not confirm from memory.",
+                "Inspect the tunnel yourself before the setpoint is sent to the drive; do not confirm from memory.",
                 "secondaryText",
                 wrap=True,
             )
@@ -63,16 +59,11 @@ class PreRunSafetyDialog(QDialog):
         request_row.addWidget(self.request_label, 1)
         layout.addLayout(request_row)
 
-        self.checks: list[QCheckBox] = []
-        checklist = QVBoxLayout()
-        checklist.setSpacing(s.sm)
-        for text in PRE_RUN_CHECKS:
-            check = QCheckBox(text)
-            check.setObjectName("safetyCheck")
-            check.toggled.connect(self._update_confirm)
-            checklist.addWidget(check)
-            self.checks.append(check)
-        layout.addLayout(checklist)
+        layout.addWidget(text_label(PRE_RUN_SCOPE, "secondaryText", wrap=True))
+        self.confirmation = QCheckBox(PRE_RUN_CONFIRMATION)
+        self.confirmation.setObjectName("safetyCheck")
+        self.confirmation.toggled.connect(self._update_confirm)
+        layout.addWidget(self.confirmation)
 
         layout.addWidget(
             text_label(
@@ -96,7 +87,7 @@ class PreRunSafetyDialog(QDialog):
         buttons.addWidget(self.confirm_button)
         layout.addLayout(buttons)
 
-        # Cancel is the safe default: Enter must never confirm an unchecked list.
+        # Cancel is the safe default: Enter must never confirm an unchecked box.
         self.confirm_button.setAutoDefault(False)
         self.cancel_button.setAutoDefault(True)
         self.cancel_button.setDefault(True)
@@ -104,7 +95,7 @@ class PreRunSafetyDialog(QDialog):
         self._update_confirm()
 
     def all_checked(self) -> bool:
-        return all(check.isChecked() for check in self.checks)
+        return self.confirmation.isChecked()
 
     def _update_confirm(self) -> None:
         self.confirm_button.setEnabled(self.all_checked())

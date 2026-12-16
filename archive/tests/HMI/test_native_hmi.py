@@ -753,5 +753,50 @@ class NativeHMITests(unittest.TestCase):
             window.close()
 
 
+    def test_pre_run_dialog_has_single_confirmation(self):
+        from native_safety import PreRunSafetyDialog
+
+        dialog = PreRunSafetyDialog("MANUAL · V20 frequency 20.0 Hz")
+        self.assertEqual(len(dialog.findChildren(QCheckBox)), 1)
+        self.assertFalse(dialog.confirm_button.isEnabled())
+        dialog.accept()
+        self.assertEqual(dialog.result(), 0)  # Unchecked box never confirms.
+        dialog.confirmation.setChecked(True)
+        self.assertTrue(dialog.confirm_button.isEnabled())
+        dialog.deleteLater()
+
+    def test_pre_run_request_not_sent_when_machine_leaves_ready(self):
+        from PySide6.QtCore import QTimer
+
+        status = dict(
+            simulation=False,
+            sensor_fresh=False,
+            esp32=dict(connected=True, stale=False, state='READY', mode='MANUAL', fault='NONE'),
+        )
+        with patch.object(HMIWindow, '_get', lambda *args, **kwargs: None):
+            window = HMIWindow()
+            window._on_status(status, None)
+            self.assertEqual(window.mode_tag.text(), 'NO PITOT DATA')
+            window.manual_hz.setText('20')
+            errors, calls = [], []
+
+            def physical_start_while_open():
+                # Physical START pressed while the dialog is open: the dialog closes.
+                window._pre_run_dialog.confirmation.setChecked(True)
+                running = dict(status, esp32=dict(status['esp32'], state='RUNNING'))
+                window._on_status(running, None)
+
+            QTimer.singleShot(0, physical_start_while_open)
+            with (
+                patch.object(window, '_post', lambda *args: calls.append(args)),
+                patch.object(window, '_show_error', errors.append),
+            ):
+                window._apply_hz()
+            self.assertEqual(calls, [])
+            self.assertIsNone(window._pre_run_dialog)
+            self.assertFalse(window._pre_run_confirmed)
+            window.close()
+
+
 if __name__ == "__main__":
     unittest.main()
