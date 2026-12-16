@@ -461,8 +461,10 @@ class HMIWindow(QMainWindow):
         self.poll_busy = False
         self.history = []
         self.last_events = None
-        # Pre-run checklist confirmed for the current READY period (cleared when READY is left).
+        # Pre-run check confirmed for the current READY period (cleared when READY is left).
         self._pre_run_confirmed = False
+        # Open pre-run dialog, closed automatically when the machine leaves READY.
+        self._pre_run_dialog = None
         self.last_refresh = 0.0
         self.last_sample_timestamp = None
         self.selected_run_id = None
@@ -1615,7 +1617,7 @@ class HMIWindow(QMainWindow):
         self._post("tunnel/frequency", {"hz": frequency}, self._command_result())
 
     def _confirm_pre_run_safety(self, request_summary):
-        """Ask the operator to confirm the pre-run checklist once per READY period.
+        """Ask the operator to confirm the pre-run check once per READY period.
 
         Operator check only; the ESP32 and the physical safety chain still decide
         whether the fan may run. Returns True when the request may be sent.
@@ -1623,10 +1625,25 @@ class HMIWindow(QMainWindow):
         if self._pre_run_confirmed:
             return True
         dialog = PreRunSafetyDialog(request_summary, self)
-        confirmed = dialog.exec() == QDialog.DialogCode.Accepted
-        dialog.deleteLater()
+        self._pre_run_dialog = dialog
+        try:
+            confirmed = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self._pre_run_dialog = None
+            dialog.deleteLater()
+        # Status polling continues while the dialog is open: re-check READY before sending.
+        if confirmed and not self._machine_ready_for_apply():
+            self._show_error("The machine left READY while the pre-run check was open; nothing was sent.")
+            confirmed = False
         self._pre_run_confirmed = confirmed
         return confirmed
+
+    def _machine_ready_for_apply(self):
+        """True when fresh hardware telemetry reports READY; used after the modal dialog."""
+        drive = self.state.get("esp32") or {}
+        return (
+            not self.state.get("simulation", False) and not drive.get("stale", True) and drive.get("state") == "READY"
+        )
 
     def _command_result(self, prefix=None):
         """Callback for tunnel commands: report rejection, otherwise render the returned status."""
@@ -1722,6 +1739,9 @@ class HMIWindow(QMainWindow):
         estop_pressed = drive.get("estop_pressed") == 1
         if is_sim or stale or machine_state != "READY":
             self._pre_run_confirmed = False
+            if self._pre_run_dialog is not None:
+                # The request was prepared for READY; never send it in another state.
+                self._pre_run_dialog.reject()
         waiting_for, _ = wait_diagnostics(drive)
         waiting = not stale and not is_sim and machine_state in {"INIT", "WAIT"}
         self.waiting_for_heading.setVisible(waiting)
@@ -1834,6 +1854,9 @@ class HMIWindow(QMainWindow):
             self.mode_tag.set_status("LIVE HARDWARE", Tone.NORMAL)
         elif connection_status == "OFFLINE":
             self.mode_tag.set_status("ESP32 OFFLINE", Tone.ALARM)
+        elif online:
+            # ESP32 STATUS is fresh; only the Pitot sample feed is missing.
+            self.mode_tag.set_status("NO PITOT DATA", Tone.WARNING)
         else:
             self.mode_tag.set_status("WAITING FOR ESP32", Tone.WARNING)
         enabled = self.config["flow_metrics_enabled"]
